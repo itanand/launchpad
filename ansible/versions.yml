@@ -1,13 +1,95 @@
-# Supported Frappe versions — the single source of truth.
+# Supported Frappe versions and their dependency versions: the single source of truth.
 #
-# The deployment wizard offers every key under `frappe_versions` (Phase 2).
-# Dependency versions per frappe_version (python, node, mariadb, redis,
-# wkhtmltopdf) are added in Phase 4 from the official Frappe requirements and
-# must never be hardcoded anywhere else.
+# Source: 8848 Digital DevOps runbooks in docs/refrences/
+#   "Frappe v15 ERPNext v15 Installation & Operations Guide" (2026-11-04)
+#   "Frappe v16 ERPNext v16 Installation & Operations Guide" (2026-11-03)
+# Supported OS (decided 2026-11-04): v15 on Ubuntu 22.04 and 24.04; v16 on Ubuntu 24.04 only.
+# The top-level values for each version are for Ubuntu 24.04. `os_overrides` replaces them
+# on other releases. Never hardcode these versions anywhere else.
+#
+# The deployment wizard offers every key under `frappe_versions`.
+
 frappe_versions:
   version-15:
     label: Frappe / ERPNext v15
-    branch: version-15
+    branch: version-15            # frappe, erpnext and hrms branch
+    ubuntu: ["22.04", "24.04"]
+    python:
+      version: "3.12"             # ships with Ubuntu 24.04 (runbook: 3.11+)
+      source: system              # apt: python3-dev, python3.12-venv
+      packages: [python3-dev, python3-setuptools, python3-pip, python3.12-venv]
+      bench_init_python: python3  # bench init without --python
+    node:
+      version: "18"               # via nvm, as the frappe user
+    yarn: ">=1.12"
+    redis:
+      source: system              # Ubuntu apt redis-server
+      min_version: "5"
+    mariadb:
+      version: "10.11"            # ships with Ubuntu 24.04 (runbook: 10.3+)
+      source: system
+      config_file: /etc/mysql/mariadb.conf.d/50-server.cnf
+      client_dev_package: libmysqlclient-dev
+      secure_command: mysql_secure_installation
+    wkhtmltopdf:
+      version: "0.12.6.1-3"
+      build: jammy                # the jammy build works on 24.04, patched Qt
+    os_overrides:
+      # NOT in the v15 runbook. Derived from it; to be confirmed by 8848 DevOps.
+      "22.04":
+        python:
+          version: "3.11"         # 22.04 ships 3.10; the runbook requires 3.11+
+          source: deadsnakes
+          packages: [python3.11, python3.11-venv, python3.11-dev, python3-setuptools, python3-pip]
+          bench_init_python: python3.11
+        mariadb:
+          version: "10.6"         # ships with Ubuntu 22.04 (runbook: 10.3+)
+          source: system
+          config_file: /etc/mysql/mariadb.conf.d/50-server.cnf
+          client_dev_package: libmysqlclient-dev
+          secure_command: mysql_secure_installation
+
   version-16:
     label: Frappe / ERPNext v16
     branch: version-16
+    ubuntu: ["24.04"]
+    python:
+      version: "3.14"
+      source: deadsnakes          # ppa:deadsnakes/ppa
+      packages: [python3.14, python3.14-venv, python3.14-dev, python3-setuptools, python3-pip]
+      bench_init_python: python3.14   # bench init --python python3.14
+    node:
+      version: "24"
+    yarn: ">=1.22"
+    redis:
+      source: system
+      min_version: "6"
+    mariadb:
+      version: "11.8"
+      source: mariadb_repo        # official MariaDB apt repo (Ubuntu ships 10.11)
+      config_file: /etc/mysql/my.cnf
+      client_dev_package: libmariadb-dev
+      secure_command: mariadb-secure-installation
+    wkhtmltopdf:
+      version: "0.12.6.1-3"
+      build: jammy
+
+# Shared by every version (from the runbooks).
+common:
+  frappe_user: frappe
+  bench_dir: frappe-bench         # in the frappe user's home
+  bench_cli: frappe-bench         # sudo -H pip3 install frappe-bench --break-system-packages
+  nvm_version: "v0.40.3"          # pinned (the runbook installs from master)
+  pdf_packages: [xvfb, libfontconfig, xfonts-75dpi, xfonts-base]
+  production_packages: [nginx, supervisor, fail2ban, ansible]
+  mariadb_utf8mb4:
+    mysqld:
+      character-set-client-handshake: "FALSE"
+      character-set-server: utf8mb4
+      collation-server: utf8mb4_unicode_ci
+    mysql:
+      default-character-set: utf8mb4
+  # Must NOT be set: removed in MariaDB 10.3+, and they stop 10.11+ from starting.
+  mariadb_forbidden_options: [innodb-file-format, innodb-large-prefix, query_cache_size]
+  dns_multitenant: true
+  recommended_server: {vcpu: 4, ram_gb: 8, disk_gb: 40}

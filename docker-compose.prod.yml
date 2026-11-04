@@ -82,6 +82,9 @@ services:
       target: prod
       args:
         BACKEND_INTERNAL_URL: http://backend:8000
+    environment:
+      # Server-side fetches at runtime (landing page prerequisites).
+      BACKEND_INTERNAL_URL: http://backend:8000
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"

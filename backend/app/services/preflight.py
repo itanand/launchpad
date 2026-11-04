@@ -196,7 +196,9 @@ def _ssh_hint(msg: str, server: Server) -> str:
     return msg or "Unreachable"
 
 
-def evaluate_server(server: Server, report: dict | None, unreachable_msg: str | None, tier: int) -> list[dict]:
+def evaluate_server(
+    server: Server, report: dict | None, unreachable_msg: str | None, tier: int, frappe_version: str = "version-15"
+) -> list[dict]:
     if unreachable_msg is not None or report is None:
         msg = _ssh_hint(unreachable_msg or "", server) if unreachable_msg is not None else "No facts were reported."
         checks = [check("ssh", FAIL, msg)]
@@ -208,12 +210,12 @@ def evaluate_server(server: Server, report: dict | None, unreachable_msg: str | 
     checks = [check("ssh", PASS, f"Connected as {server.ssh_user}@{ssh_address(server)}:{server.ssh_port}")]
 
     dist, ver = str(report.get("distribution", "")), str(report.get("distribution_version", ""))
-    supported = standards.SUPPORTED_OS
-    if dist in supported and ver in supported[dist]:
+    releases = standards.supported_ubuntu(frappe_version)
+    allowed = ", ".join(f"{standards.OS_DISTRIBUTION} {r}" for r in releases)
+    if dist == standards.OS_DISTRIBUTION and ver in releases:
         checks.append(check("os", PASS, f"{dist} {ver}"))
     else:
-        allowed = ", ".join(f"{d} {v}" for d, vs in supported.items() for v in vs)
-        checks.append(check("os", FAIL, f"Found {dist or 'unknown'} {ver}. Supported: {allowed}."))
+        checks.append(check("os", FAIL, f"Found {dist or 'unknown'} {ver}. {frappe_version} needs {allowed}."))
 
     if _as_bool(report.get("sudo_ok")):
         checks.append(check("sudo", PASS, f"{server.ssh_user} can sudo without a password"))
@@ -299,7 +301,9 @@ def dns_check(deployment: Deployment, web: Server, resolver: Callable[[str], set
 def evaluate(deployment: Deployment, outcome: PlaybookOutcome, resolver: Callable[[str], set[str]] | None = None) -> dict:
     servers_out = []
     for s in sorted(deployment.servers, key=lambda x: x.hostname):
-        checks = evaluate_server(s, outcome.reports.get(s.hostname), outcome.unreachable.get(s.hostname), deployment.tier)
+        checks = evaluate_server(
+            s, outcome.reports.get(s.hostname), outcome.unreachable.get(s.hostname), deployment.tier, deployment.frappe_version
+        )
         if "web" in s.roles:
             checks.append(dns_check(deployment, s, resolver))
         servers_out.append({"hostname": s.hostname, "address": ssh_address(s), "roles": list(s.roles), "checks": checks})

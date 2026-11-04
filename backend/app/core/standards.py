@@ -13,8 +13,9 @@ MIN_DISK_GB = 24
 # Below this, a server is accepted but the wizard warns.
 RECOMMENDED_RAM_GB = 4
 
-# Target OS accepted by preflight.
-SUPPORTED_OS = {"Ubuntu": ["22.04", "24.04"]}
+# Target OS: Ubuntu only. Which releases depends on the Frappe version (ansible/versions.yml):
+# v15 on 22.04 and 24.04, v16 on 24.04 only.
+OS_DISTRIBUTION = "Ubuntu"
 
 DEFAULT_SSH_USER = "ubuntu"
 
@@ -43,3 +44,38 @@ def _versions_file() -> dict:
 def frappe_versions() -> dict[str, dict]:
     """Supported Frappe versions, from ansible/versions.yml."""
     return _versions_file().get("frappe_versions", {})
+
+
+def supported_ubuntu(frappe_version: str) -> list[str]:
+    """Ubuntu releases a Frappe version may be installed on."""
+    return list(frappe_versions().get(frappe_version, {}).get("ubuntu", []))
+
+
+def all_supported_ubuntu() -> list[str]:
+    return sorted({r for v in frappe_versions() for r in supported_ubuntu(v)})
+
+
+def _for_os(spec: dict, release: str) -> dict:
+    merged = {k: v for k, v in spec.items() if k != "os_overrides"}
+    merged.update(spec.get("os_overrides", {}).get(release, {}))
+    return merged
+
+
+def prerequisites() -> list[dict]:
+    """Human-readable prerequisites per Frappe version and Ubuntu release (public)."""
+    out = []
+    for key, spec in frappe_versions().items():
+        rows = []
+        for release in spec.get("ubuntu", []):
+            m = _for_os(spec, release)
+            rows.append({
+                "os": f"{OS_DISTRIBUTION} {release}",
+                "python": m.get("python", {}).get("version"),
+                "node": m.get("node", {}).get("version"),
+                "yarn": m.get("yarn"),
+                "mariadb": m.get("mariadb", {}).get("version"),
+                "redis": f"{m.get('redis', {}).get('min_version', '')}+",
+                "wkhtmltopdf": f"{m.get('wkhtmltopdf', {}).get('version', '')} (patched Qt)",
+            })
+        out.append({"value": key, "label": spec.get("label", key), "platforms": rows})
+    return out

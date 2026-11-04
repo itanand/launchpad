@@ -21,6 +21,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 
 import { Logo } from "@/components/brand";
+import { Prerequisites, getPrereqs } from "@/components/Prerequisites";
 import { TIER_INFO, TierDiagram } from "@/components/TierDiagram";
 import { SESSION_COOKIE } from "@/lib/api";
 
@@ -98,6 +99,7 @@ function RunPreview() {
 
 export default async function LandingPage() {
   const signedIn = (await cookies()).has(SESSION_COOKIE);
+  const prereqs = await getPrereqs();
   const cta = signedIn ? { href: "/dashboard", label: "Open dashboard" } : { href: "/login", label: "Sign in" };
 
   return (
@@ -113,6 +115,7 @@ export default async function LandingPage() {
           <nav className="hidden items-center gap-8 text-sm text-slate-300 md:flex">
             <a href="#how" className="hover:text-white">How it works</a>
             <a href="#tiers" className="hover:text-white">Tiers</a>
+            <a href="#prerequisites" className="hover:text-white">Prerequisites</a>
             <a href="#security" className="hover:text-white">Security</a>
           </nav>
           <Link href={cta.href} className="rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white ring-1 ring-white/20 backdrop-blur transition hover:bg-white/20">
@@ -224,6 +227,8 @@ export default async function LandingPage() {
           </div>
         </div>
       </section>
+
+      <Prerequisites versions={prereqs} />
 
       {/* Security */}
       <section id="security" className="mx-auto max-w-7xl scroll-mt-10 px-6 py-24">

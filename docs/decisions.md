@@ -7,13 +7,13 @@ answered by 8848 Digital before the phase that needs them.
 
 | Topic | Status | Decision | Needed by |
 |-------|--------|----------|-----------|
-| Supported OS / versions | Decided 2026-11-04 | Ubuntu 22.04 and 24.04 LTS. Anything else fails preflight | Phase 3 (preflight) |
+| Supported OS / versions | Decided 2026-11-04 | Per Frappe version: **v15 on Ubuntu 22.04 or 24.04; v16 on Ubuntu 24.04 only** (`ansible/versions.yml` → `ubuntu`). Anything else fails preflight | Phase 3 (preflight) |
 | SSH user for automation | Decided 2026-11-04 | Entered per server, default `ubuntu`. Must have passwordless sudo | Phase 3 |
-| Frappe system user name (e.g. `frappe`) | **Open** | — | Phase 4 |
-| Bench directory path (e.g. `/home/frappe/frappe-bench`) | **Open** | — | Phase 4 |
+| Frappe system user name (e.g. `frappe`) | Decided 2026-11-04 | `frappe` (runbooks). Sudo setup still open, see D11 | Phase 4 |
+| Bench directory path (e.g. `/home/frappe/frappe-bench`) | Decided 2026-11-04 | `/home/frappe/frappe-bench` (runbooks) | Phase 4 |
 | Supported `frappe_version` list | Decided 2026-11-04 | `version-15`, `version-16` | Phase 2 (wizard) |
 | Ports exposed / internal (SSH, HTTP/S, MariaDB, Redis) | Decided 2026-11-04 | 22/80/443 on the web (or web+app) server; 3306 (MariaDB) and 6379 (Redis) free, reachable only on private IPs between tier servers | Phase 3 |
-| SSL provider (Let's Encrypt via certbot?) | **Open** | — | Phase 4 |
+| SSL provider (Let's Encrypt via certbot?) | Decided 2026-11-04 | `bench setup lets-encrypt <site>` (runbooks) | Phase 4 |
 | Minimum resources per tier/role (vCPU, RAM, disk) | Decided 2026-11-04 | Every server, any role or tier: ≥ 1 vCPU, ≥ 2 GB RAM, ≥ 24 GB disk. Warn (don't reject) below 4 GB RAM | Phase 2 (validation) |
 | Backup target (S3 / S3-compatible / other) and retention | Partly decided 2026-11-04 | Target: S3. Retention and schedule still open | Phase 5 |
 | Monitoring stack | **Open** | — | Phase 5 |
@@ -98,3 +98,26 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   private key blocks, `*password*=` style assignments) before they're stored.
 - Phase 4 note: after Launchpad installs Nginx/Redis/MariaDB, the "ports free" check will see our own
   services. A re-run of preflight on an installed server needs to treat them as expected.
+
+### D11. Frappe install standard: 8848 DevOps runbooks, native install (2026-11-04)
+- The source of truth is the runbooks in `docs/refrences/` ("Frappe v15/v16 ERPNext Installation &
+  Operations Guide"). The Ansible roles reproduce their steps in order. Dependency versions are copied
+  into `ansible/versions.yml` and live nowhere else.
+- **Frappe/ERPNext is never installed in Docker.** It's a native install on the client servers, as in
+  the runbooks. Docker is only used to run Launchpad itself (D9).
+- Where commands run, by tier:
+  - Tier 1: every step on the single server.
+  - Tier 2: MariaDB steps (install, secure, utf8mb4, bind to private IP, firewall 3306 to the app
+    server only) on the **DB server**. Everything else (Python, Node/nvm, Redis, wkhtmltopdf, bench,
+    site, nginx, supervisor, fail2ban, SSL) on the **app server**. The app server gets only the MariaDB
+    *client* and dev libraries, of the same major version, so `bench backup/restore` work.
+  - Tier 3: as Tier 2, plus the nginx reverse proxy and SSL on the **web server** (Phase 6).
+- v15 on Ubuntu 22.04 isn't covered by the runbook. Launchpad uses Python 3.11 (deadsnakes, since
+  the runbook requires 3.11+) and MariaDB 10.6 (Ubuntu 22.04). **To be confirmed by DevOps.**
+- Interactive runbook steps are done non-interactively with the same result:
+  `mysql_secure_installation` becomes idempotent tasks (root password set, unix_socket off for root,
+  anonymous users, remote root and the test DB removed). nvm is pinned (`common.nvm_version`) instead
+  of installed from `master`. The MariaDB 11.8 apt repo is configured as an apt source with its
+  signing key instead of piping `mariadb_repo_setup` to bash.
+- Still open: MariaDB access from the app server in Tier 2/3, sudo for the `frappe` user, and size
+  warnings at the runbook's recommended 4 vCPU / 8 GB / 40 GB.

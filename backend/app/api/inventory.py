@@ -23,9 +23,17 @@ def meta(_: CurrentUser):
         "minimums": {"vcpu": standards.MIN_VCPU, "ram_gb": standards.MIN_RAM_GB, "disk_gb": standards.MIN_DISK_GB},
         "recommended_ram_gb": standards.RECOMMENDED_RAM_GB,
         "default_ssh_user": standards.DEFAULT_SSH_USER,
-        "supported_os": standards.SUPPORTED_OS,
+        "supported_os": {v: standards.supported_ubuntu(v) for v in standards.frappe_versions()},
+        "prerequisites": standards.prerequisites(),
         "csv_columns": inventory.CSV_COLUMNS,
     }
+
+
+@router.get("/versions")
+def versions():
+    """Public: supported Frappe versions and their prerequisites (shown on the landing page).
+    Contains no secrets; sourced from ansible/versions.yml."""
+    return {"versions": standards.prerequisites()}
 
 
 @router.post("/inventory/validate", response_model=ValidationResult)

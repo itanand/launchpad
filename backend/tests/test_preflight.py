@@ -98,7 +98,7 @@ def test_unreachable_fails_ssh_and_skips_rest_with_hint():
 @pytest.mark.parametrize(
     "patch,cid,status,fragment",
     [
-        ({"distribution_version": "20.04"}, "os", FAIL, "Supported: Ubuntu 22.04, Ubuntu 24.04"),
+        ({"distribution_version": "20.04"}, "os", FAIL, "version-15 needs Ubuntu 22.04, Ubuntu 24.04"),
         ({"distribution": "Debian", "distribution_version": "12"}, "os", FAIL, "Found Debian 12"),
         ({"distribution_version": "22.04"}, "os", PASS, "Ubuntu 22.04"),
         ({"sudo_ok": "False"}, "sudo", FAIL, "NOPASSWD"),
@@ -120,6 +120,28 @@ def test_disk_falls_back_to_df_and_never_reports_fake_zero():
     assert via_df["disk"]["status"] == PASS and "23 GB" in via_df["disk"]["detail"]
     unknown = {c["id"]: c for c in preflight.evaluate_server(srv(), {**GOOD, "root_size_bytes": "0"}, None, tier=1)}
     assert unknown["disk"]["status"] == WARN and "Couldn't measure" in unknown["disk"]["detail"]
+
+
+def test_os_support_depends_on_frappe_version():
+    jammy = {**GOOD, "distribution_version": "22.04"}
+    v15 = {c["id"]: c for c in preflight.evaluate_server(srv(), jammy, None, tier=1, frappe_version="version-15")}
+    v16 = {c["id"]: c for c in preflight.evaluate_server(srv(), jammy, None, tier=1, frappe_version="version-16")}
+    assert v15["os"]["status"] == PASS
+    assert v16["os"]["status"] == FAIL and "version-16 needs Ubuntu 24.04" in v16["os"]["detail"]
+    noble = {c["id"]: c for c in preflight.evaluate_server(srv(), GOOD, None, tier=1, frappe_version="version-16")}
+    assert noble["os"]["status"] == PASS
+
+
+def test_public_versions_endpoint(client):
+    """No login needed; used by the landing page."""
+    data = client.get("/api/versions").json()["versions"]
+    by = {v["value"]: v for v in data}
+    assert [p["os"] for p in by["version-15"]["platforms"]] == ["Ubuntu 22.04", "Ubuntu 24.04"]
+    assert [p["os"] for p in by["version-16"]["platforms"]] == ["Ubuntu 24.04"]
+    v15_jammy = by["version-15"]["platforms"][0]
+    assert v15_jammy["python"] == "3.11" and v15_jammy["mariadb"] == "10.6"
+    v16 = by["version-16"]["platforms"][0]
+    assert (v16["python"], v16["node"], v16["mariadb"], v16["redis"]) == ("3.14", "24", "11.8", "6+")
 
 
 def test_two_gb_instance_measured_ram_passes_with_warning():

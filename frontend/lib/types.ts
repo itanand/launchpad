@@ -125,7 +125,24 @@ export interface Meta {
   recommended_ram_gb: number;
   default_ssh_user: string;
   supported_os: Record<string, string[]>;
+  prerequisites: VersionPrereq[];
   csv_columns: string[];
+}
+
+export interface PlatformPrereq {
+  os: string;
+  python: string;
+  node: string;
+  yarn: string;
+  mariadb: string;
+  redis: string;
+  wkhtmltopdf: string;
+}
+
+export interface VersionPrereq {
+  value: string;
+  label: string;
+  platforms: PlatformPrereq[];
 }
 
 export type RunKind = "preflight" | "plan" | "execute" | "verify";

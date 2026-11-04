@@ -470,6 +470,20 @@ function Wizard() {
                       </option>
                     ))}
                   </Select>
+                  {(() => {
+                    const pre = meta.prerequisites.find((p) => p.value === form.frappe_version);
+                    if (!pre) return null;
+                    return (
+                      <div className="mt-2 space-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-200">
+                        {pre.platforms.map((p) => (
+                          <div key={p.os}>
+                            <span className="font-medium text-slate-800">{p.os}</span>: Python {p.python} · Node {p.node} · MariaDB {p.mariadb} · Redis {p.redis}
+                          </div>
+                        ))}
+                        <div className="text-slate-500">Servers must run {pre.platforms.map((p) => p.os).join(" or ")}. Preflight checks this.</div>
+                      </div>
+                    );
+                  })()}
                 </Field>
               </div>
             </Section>
