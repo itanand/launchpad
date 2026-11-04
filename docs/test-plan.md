@@ -115,3 +115,11 @@ Still to do for "Done when" (needs throwaway VMs, ≥ 2 GB RAM; the Launchpad ho
 4. Log in as Administrator. The password is
    `docker compose -f docker-compose.prod.yml exec backend python -m app.cli reveal-secret <site> site_admin_password <your-name>`,
    run on the Launchpad host. It's audited and never shown in the UI.
+
+Fixes from the first real v16 install on the 8848 test server (2026-11-04):
+- Plans on a fresh server: `apt update` is now real even in plan mode.
+- `install-app` needs bench's Redis queue (:11000), so production setup now runs before the site.
+- Ansible module crash (`_cffi_backend` / `_distutils_hack`, "Module result deserialization
+  failed") once python3.14 was installed: interpreter discovery picked deadsnakes 3.14 for
+  Ansible's own modules. Pinned `ansible_python_interpreter=/usr/bin/python3`. Reproduced on a
+  throwaway container with python3.14 pre-installed (old code fails at step 1, new code plans 9/9).

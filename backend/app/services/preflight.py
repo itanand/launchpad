@@ -55,6 +55,9 @@ def build_inventory(deployment: Deployment) -> dict:
             "ansible_host": ssh_address(s),
             "ansible_port": s.ssh_port,
             "ansible_user": s.ssh_user,
+            # Always Ubuntu's system Python for Ansible modules. v16 adds python3.14 (deadsnakes);
+            # auto-discovery would pick it, and system libs built for 3.12 then crash under it.
+            "ansible_python_interpreter": "/usr/bin/python3",
             "lp_roles": list(s.roles),
             "lp_peers": peers,
         }

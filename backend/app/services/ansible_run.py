@@ -81,7 +81,7 @@ def run(
                 "ANSIBLE_TIMEOUT": "30",
                 "ANSIBLE_NOCOLOR": "1",
                 "ANSIBLE_RETRY_FILES_ENABLED": "False",
-                "ANSIBLE_PYTHON_INTERPRETER": "auto_silent",
+                "ANSIBLE_PYTHON_INTERPRETER": "/usr/bin/python3",
                 "ANSIBLE_DEPRECATION_WARNINGS": "False",
                 "ANSIBLE_DISPLAY_SKIPPED_HOSTS": "False",
             },

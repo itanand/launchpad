@@ -191,6 +191,8 @@ def test_inventory_includes_peers_for_multi_server_tiers():
     assert hosts["app-01"]["lp_peers"] == ["10.0.0.20"]
     assert hosts["db-01"]["ansible_host"] == "10.0.0.20"
     assert hosts["app-01"]["ansible_user"] == "ubuntu"
+    # Never let Ansible auto-pick python3.14 (deadsnakes) for its modules.
+    assert all(h["ansible_python_interpreter"] == "/usr/bin/python3" for h in hosts.values())
 
 
 # ------------------------------------------------------------------ API flow
