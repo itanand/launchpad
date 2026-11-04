@@ -7,17 +7,17 @@ answered by 8848 Digital before the phase that needs them.
 
 | Topic | Status | Decision | Needed by |
 |-------|--------|----------|-----------|
-| Supported OS / versions | **Open** | — | Phase 3 (preflight) |
-| SSH user for automation | **Open** | — | Phase 3 |
+| Supported OS / versions | Decided 2026-11-04 | Ubuntu 22.04 and 24.04 LTS. Anything else fails preflight | Phase 3 (preflight) |
+| SSH user for automation | Decided 2026-11-04 | Entered per server, default `ubuntu`. Must have passwordless sudo | Phase 3 |
 | Frappe system user name (e.g. `frappe`) | **Open** | — | Phase 4 |
 | Bench directory path (e.g. `/home/frappe/frappe-bench`) | **Open** | — | Phase 4 |
-| Supported `frappe_version` list | **Open** | — | Phase 2 (wizard) |
-| Ports exposed / internal (SSH, HTTP/S, MariaDB, Redis) | **Open** | — | Phase 3 |
+| Supported `frappe_version` list | Decided 2026-11-04 | `version-15`, `version-16` | Phase 2 (wizard) |
+| Ports exposed / internal (SSH, HTTP/S, MariaDB, Redis) | Decided 2026-11-04 | 22/80/443 on the web (or web+app) server; 3306 (MariaDB) and 6379 (Redis) free, reachable only on private IPs between tier servers | Phase 3 |
 | SSL provider (Let's Encrypt via certbot?) | **Open** | — | Phase 4 |
-| Minimum resources per tier/role (vCPU, RAM, disk) | **Open** | — | Phase 2 (validation) |
-| Backup target (S3 / S3-compatible / other) and retention | **Open** | — | Phase 5 |
+| Minimum resources per tier/role (vCPU, RAM, disk) | Decided 2026-11-04 | Every server, any role or tier: ≥ 1 vCPU, ≥ 2 GB RAM, ≥ 24 GB disk. Warn (don't reject) below 4 GB RAM | Phase 2 (validation) |
+| Backup target (S3 / S3-compatible / other) and retention | Partly decided 2026-11-04 | Target: S3. Retention and schedule still open | Phase 5 |
 | Monitoring stack | **Open** | — | Phase 5 |
-| Server / hostname naming convention | **Open** | — | Phase 2 |
+| Server / hostname naming convention | **Open**, 8848 to decide | Until then, free-text hostnames are allowed (validated only as RFC 1123 hostnames) | Phase 2 |
 | Tier 3 shared files: NFS or S3 | **Open** | — | Phase 6 |
 
 ## Platform decisions (Phase 1)
@@ -62,3 +62,18 @@ Set `TEST_DATABASE_URL` to run the suite against PostgreSQL.
 
 ### D8. Dev ports bound to 127.0.0.1
 Postgres, Redis, API and frontend are reachable only from the local machine.
+
+### D9. Hosting: one EC2 host, Docker Compose behind host Nginx (2026-11-04)
+- `https://launchpad.8848digital.com` runs on an AWS EC2 Ubuntu 24.04 host (ap-south-1),
+  with `docker-compose.prod.yml` in `~/frappe-launchpad`.
+- Host Nginx terminates TLS (Let's Encrypt via certbot, auto-renew timer, registered
+  without an email) and proxies to the frontend on `127.0.0.1:3000`. The backend (`:8000`)
+  is never exposed. The browser reaches it only through the frontend's `/api` proxy.
+- Nginx **overwrites** `X-Forwarded-For` with the client IP. The backend trusts it
+  (`FORWARDED_ALLOW_IPS=*`), so the audit log records real client IPs.
+- HSTS, `X-Frame-Options: DENY`, `nosniff` and a referrer policy are set at Nginx.
+  `COOKIE_SECURE=true`.
+- ufw allows SSH + 80/443 only. 2 GB swap on the 2 GB instance.
+- This host runs Launchpad only. It must never be used as a Frappe deployment target.
+- TODO: restrict 80/443 (and 22) in the security group to 8848 office/VPN IPs; add a
+  git remote so deploys come from `git pull`; nightly `pg_dump` backup of Launchpad's own DB.

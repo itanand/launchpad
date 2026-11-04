@@ -94,7 +94,35 @@ curl -X POST localhost:8000/api/users -H "Authorization: Bearer $TOKEN" -H 'Cont
   -d '{"email":"jane@8848digital.com","full_name":"Jane","password":"at-least-12-chars","role":"engineer"}'
 ```
 
+## Deploying to a server (single host, production-style)
+
+`docker-compose.prod.yml` runs the same services without bind mounts or hot reload: the
+frontend is a built Next.js standalone server, the API docs are off, and services restart
+automatically. Every port binds to `127.0.0.1`.
+
+```bash
+# on the server (Ubuntu 24.04 with Docker installed), in the repo folder with a .env
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f backend
+```
+
+Live instance: **https://launchpad.8848digital.com** (host Nginx + Let's Encrypt in front
+of the frontend on `127.0.0.1:3000`; see `docs/decisions.md` D9).
+
+Without a domain, open the UI through an SSH tunnel:
+
+```bash
+ssh -i <key.pem> -L 3000:localhost:3000 ubuntu@<server>
+# then browse to http://localhost:3000
+```
+
+Set `COOKIE_SECURE=true` once it's served over HTTPS.
+
 ## Running without Docker
+
+**Windows step-by-step guide: [docs/local-dev.md](docs/local-dev.md)** (SQLite quick start,
+plus optional PostgreSQL + Redis). Short version:
 
 ```bash
 # backend (needs a reachable PostgreSQL; set DATABASE_URL in .env)
