@@ -1,0 +1,40 @@
+import uuid
+
+from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, Timestamps, UUIDPk, str_enum
+from app.models.enums import DeploymentStatus
+
+
+class Deployment(UUIDPk, Timestamps, Base):
+    __tablename__ = "deployments"
+    __table_args__ = (CheckConstraint("tier IN (1, 2, 3)", name="tier_valid"),)
+
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("clients.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
+    site_name: Mapped[str] = mapped_column(String(255))
+    frappe_version: Mapped[str] = mapped_column(String(32))
+    tier: Mapped[int] = mapped_column(Integer)
+    # e.g. [{"name": "erpnext"}, {"name": "custom", "repo": "...", "branch": "main"}]
+    apps: Mapped[list] = mapped_column(JSON, default=list)
+    ssl_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    ssl_email: Mapped[str | None] = mapped_column(String(255))
+    # Non-secret backup settings (schedule, retention, target). Keys live in Secret.
+    backup_config: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[DeploymentStatus] = mapped_column(
+        str_enum(DeploymentStatus, "deployment_status"), default=DeploymentStatus.draft
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    client: Mapped["Client"] = relationship(back_populates="deployments")  # noqa: F821
+    servers: Mapped[list["Server"]] = relationship(  # noqa: F821
+        back_populates="deployment", cascade="all, delete-orphan"
+    )
+    runs: Mapped[list["Run"]] = relationship(  # noqa: F821
+        back_populates="deployment", cascade="all, delete-orphan"
+    )

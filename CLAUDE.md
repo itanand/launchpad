@@ -1,0 +1,236 @@
+# CLAUDE.md — Frappe Launchpad
+
+Internal web platform for 8848 Digital LLP that automates Frappe/ERPNext server setup
+for client implementations. An engineer enters client and server details, picks a
+deployment tier (1, 2 or 3), approves the plan, and the platform performs the setup,
+verifies it and produces a handover report.
+
+Later phases add sizing, tier recommendation, multi-cloud cost comparison and cost
+optimization.
+
+---
+
+## How to work in this repo
+
+- Work **one phase at a time**, in order. At the end of each phase, stop, summarize what
+  was built and how to test it, and wait for review before starting the next phase.
+- Before starting a phase, re-read that phase's section and its "Done when" list.
+- Ask before assuming company standards (OS, ports, user names, backup target,
+  monitoring stack, naming). Record the answers in `docs/decisions.md`.
+- Keep changes small and focused. When fixing a failure, fix the specific file or role;
+  don't rewrite unrelated code.
+- Update the phase checklist in this file (`[ ]` → `[x]`) as items are completed.
+- Commit at the end of every phase with a clear message.
+
+## Stack
+
+| Layer      | Choice                                                  |
+|------------|---------------------------------------------------------|
+| Frontend   | Next.js (App Router, TypeScript) + Tailwind CSS         |
+| Backend    | FastAPI (Python 3.11+), SQLAlchemy, Alembic             |
+| Database   | PostgreSQL                                              |
+| Jobs       | Celery + Redis, Ansible executed via `ansible-runner`   |
+| Live logs  | Server-Sent Events (or WebSockets)                      |
+| Automation | Ansible roles + one playbook per tier                   |
+| Dev/deploy | Docker Compose                                          |
+
+## Folder structure
+
+```
+frappe-launchpad/
+├── CLAUDE.md
+├── README.md
+├── docker-compose.yml
+├── .env.example
+├── frontend/                 # Next.js app
+│   ├── app/                  # routes: login, clients, deployments, runs, reports
+│   ├── components/
+│   └── lib/                  # API client, types
+├── backend/                  # FastAPI app
+│   ├── app/
+│   │   ├── api/              # routers
+│   │   ├── models/           # SQLAlchemy models
+│   │   ├── schemas/          # Pydantic schemas (inventory schema lives here)
+│   │   ├── services/         # preflight, planner, runner, reports, crypto
+│   │   ├── workers/          # Celery tasks
+│   │   └── core/             # config, security, auth
+│   ├── alembic/
+│   └── tests/
+├── ansible/
+│   ├── roles/                # common, mariadb, redis, bench, frappe_site,
+│   │                         # nginx_ssl, supervisor, backups, monitoring
+│   ├── playbooks/            # tier1.yml, tier2.yml, tier3.yml, preflight.yml
+│   ├── group_vars/
+│   └── versions.yml          # dependency versions per frappe_version
+├── templates/                # downloadable inventory templates (YAML/CSV) per tier
+└── docs/
+    ├── decisions.md          # design choices and company standards
+    └── test-plan.md
+```
+
+## Tier definitions
+
+- **Tier 1 (single server):** Nginx + bench (gunicorn, workers, scheduler, socketio)
+  + Redis + MariaDB on one host.
+- **Tier 2 (app + DB):** app server runs Nginx, bench and Redis; a separate DB server
+  runs MariaDB, bound to its private IP, with the firewall allowing only the app server.
+- **Tier 3 (web / app / DB):** web server runs Nginx reverse proxy + SSL; app server(s)
+  run bench and Redis; a dedicated DB server runs MariaDB. With multiple app servers,
+  handle shared files (NFS or S3) and socketio sticky sessions.
+
+Validation must reject server lists that don't match the tier's required roles or
+minimum resources, with a clear message.
+
+## Non-negotiable rules
+
+### Security
+- Users **never upload private SSH keys**. The backend generates an ed25519 key pair
+  per client, stores the private key encrypted at rest, and shows the public key for
+  engineers to add to `authorized_keys`.
+- All secrets (DB root password, admin password, S3 keys, SSH keys) are encrypted in
+  the DB, **never logged**, and never returned to the frontend.
+- Mask secrets in every log line streamed or stored.
+- Keep an audit log of logins, runs, approvals and secret access.
+- Only admins can approve runs on servers marked `production`.
+
+### Automation
+- Use tested Ansible roles only. **Never generate ad-hoc shell commands at runtime.**
+- Everything must be idempotent: running twice is safe.
+- Keep dependency versions (Python, Node, MariaDB, Redis, wkhtmltopdf) per
+  `frappe_version` in `ansible/versions.yml`, based on official Frappe requirements.
+  Never hardcode them elsewhere.
+- **Never execute against servers without an explicit recorded approval.**
+- Test only against throwaway VMs (Multipass or Vagrant locally, or cheap cloud
+  instances) until a phase is signed off.
+
+### Execution flow (fixed order)
+1. Validate inventory and secrets
+2. Preflight checks
+3. Plan (`ansible --check --diff`)
+4. **Approval gate** (user + timestamp recorded)
+5. Execute with live, masked logs
+6. Post-install verification
+7. Handover report
+
+On failure, stop and show the failing step and log excerpt, suggest a fix, and allow
+resuming from the failed step.
+
+---
+
+## Phase plan
+
+### Phase 1 — Foundation
+- [x] Monorepo skeleton matching the folder structure above
+- [x] Docker Compose: frontend, backend, postgres, redis, celery worker
+- [x] `.env.example` with every required variable (no real values)
+- [x] Auth: email/password login, roles `admin` and `engineer`
+- [x] Data models + migrations: User, Client, Deployment, Server, Secret, Run,
+      RunStep, AuditLog
+- [x] README with local setup steps
+
+**Done when:** `docker compose up` starts everything, I can log in, and migrations run
+cleanly.
+
+### Phase 2 — Deployment wizard + inventory validation
+- [ ] Clients page (create, list)
+- [ ] Wizard step A: site_name, frappe_version (configurable list), apps (erpnext,
+      hrms, custom repo + branch), SSL option, backup settings
+- [ ] Wizard step B: tier selection with explanation and diagram for each tier
+- [ ] Wizard step C: add servers by form, or upload YAML/CSV
+- [ ] Inventory Pydantic schema + tier/resource validation with clear errors
+- [ ] Downloadable templates for each tier in `templates/`
+
+**Done when:** I can create a deployment for each tier, invalid inventories are
+rejected with useful messages, and valid ones are saved.
+
+### Phase 3 — SSH access + preflight
+- [ ] Per-client ed25519 key generation, encrypted storage
+- [ ] UI to show and copy the public key, with instructions
+- [ ] `preflight.yml` + service: SSH reachability, OS version, sudo, disk/RAM vs
+      tier minimums, required ports, DNS for site_name
+- [ ] Preflight results page: pass/fail per check per server
+
+**Done when:** preflight runs from the UI against a test VM and shows accurate results.
+
+### Phase 4 — Tier 1 end to end
+- [ ] Ansible roles: common, mariadb, redis, bench, frappe_site, nginx_ssl,
+      supervisor
+- [ ] `ansible/versions.yml` populated for supported frappe_versions
+- [ ] `tier1.yml` playbook, first tested from the command line against a fresh VM
+- [ ] Celery task running the playbook via ansible-runner
+- [ ] Live log streaming to the browser with secret masking and step progress
+- [ ] Plan view (`--check --diff`) and approval gate
+
+**Done when:** Tier 1 completes successfully from the UI three times in a row on fresh
+VMs, and a second run on the same server is a no-op.
+
+### Phase 5 — Verification, history, reports
+- [ ] Post-install checks: HTTPS loads, login works, workers/scheduler/socketio up,
+      DB and Redis reachable
+- [ ] Backups role + one successful test backup
+- [ ] Monitoring role (stack per `docs/decisions.md`)
+- [ ] Run history with full logs, resume from failed step
+- [ ] Handover report page + Markdown/PDF download (credentials referenced, not
+      printed)
+- [ ] Audit log page (admin only)
+
+**Done when:** a finished run produces a correct report, and a deliberately broken run
+can be fixed and resumed.
+
+### Phase 6 — Tier 2 and Tier 3
+- [ ] `tier2.yml`: separate DB server, private bind, firewall rules
+- [ ] `tier3.yml`: web/proxy server, app server(s), DB server
+- [ ] Multi-app-server support: shared files (NFS or S3), socketio sticky sessions
+- [ ] Production approval restricted to admins
+
+**Done when:** both tiers deploy cleanly on fresh VMs, and verification and reports
+work for each.
+
+### Phase 7 — Sizing and tier recommendation (v2)
+- [ ] Client intake form: total users, concurrent users, modules, integrations,
+      background job load, data volume and growth
+- [ ] Sizing rules engine → recommended tier + vCPU/RAM/disk per server
+- [ ] Claude-assisted intake: paste client notes or emails → structured intake
+- [ ] Recommendation pre-fills the deployment wizard
+
+**Done when:** an intake produces a sensible recommendation that flows into a deployment.
+
+### Phase 8 — Multi-cloud cost comparison (v2)
+- [ ] Pricing fetched from provider APIs (AWS, Azure, GCP, DigitalOcean, Hetzner) and
+      cached, never hardcoded
+- [ ] Map recommended sizes to the nearest instance types per provider
+- [ ] Comparison page: monthly cost per provider, per tier, exportable estimate
+- [ ] Optional: provision servers via Terraform or provider APIs from the chosen option
+
+**Done when:** an estimate shows current monthly costs across providers and can be
+exported for the client.
+
+### Phase 9 — Cost optimization (v3)
+- [ ] Pull actual usage for existing client servers (CPU, RAM, disk, traffic)
+- [ ] Flag oversized or idle resources and cheaper equivalents or providers
+- [ ] Optimization report per client
+
+**Done when:** for an existing client, the report shows concrete, defensible savings.
+
+---
+
+## Commands
+
+Fill these in during Phase 1 and keep them current.
+
+```
+# start everything
+docker compose up --build
+
+# backend tests
+docker compose exec backend pytest
+
+# migrations
+docker compose exec backend alembic upgrade head
+
+# frontend dev
+cd frontend && npm run dev
+
+# run a playbook manually against a test VM
+cd ansible && ansible-playbook -i <inventory> playbooks/tier1.yml --check --diff
+```

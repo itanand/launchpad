@@ -1,0 +1,33 @@
+# Env / secrets
+.env
+*.pem
+*.key
+id_ed25519*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+*.db
+*.sqlite3
+
+# Node
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Ansible runner artifacts
+ansible/artifacts/
+*.retry
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,41 @@
+from fastapi import Request
+from sqlalchemy.orm import Session
+
+from app.models import AuditLog, User
+
+
+class AuditAction:
+    LOGIN_SUCCESS = "auth.login"
+    LOGIN_FAILED = "auth.login_failed"
+    LOGOUT = "auth.logout"
+    USER_CREATED = "user.created"
+    USER_UPDATED = "user.updated"
+    SECRET_ACCESSED = "secret.accessed"
+    RUN_STARTED = "run.started"
+    RUN_APPROVED = "run.approved"
+
+
+def record(
+    db: Session,
+    action: str,
+    *,
+    actor: User | None = None,
+    actor_email: str | None = None,
+    target_type: str | None = None,
+    target_id: str | None = None,
+    details: dict | None = None,
+    request: Request | None = None,
+) -> AuditLog:
+    """Add an audit entry to the session. The caller commits."""
+    entry = AuditLog(
+        action=action,
+        actor_id=actor.id if actor else None,
+        actor_email=actor.email if actor else actor_email,
+        target_type=target_type,
+        target_id=target_id,
+        details=details or {},
+        ip_address=request.client.host if request and request.client else None,
+        user_agent=(request.headers.get("user-agent") or "")[:512] if request else None,
+    )
+    db.add(entry)
+    return entry
