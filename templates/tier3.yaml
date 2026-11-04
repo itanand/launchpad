@@ -1,0 +1,48 @@
+# Frappe Launchpad inventory: Tier 3 (web / app / database)
+# Web server: Nginx reverse proxy + SSL. App server(s): bench and Redis.
+# DB server: MariaDB. Every server has exactly one role and needs a private IP.
+# More than one app server needs shared files and socketio sticky sessions (Phase 6).
+# Secrets (S3 keys, passwords) are never put in this file. Enter them in the wizard.
+
+name: Acme ERP production
+site_name: erp.acme.example
+frappe_version: version-16
+apps:
+  - name: erpnext
+  - name: hrms
+ssl_enabled: true
+backup:
+  enabled: true
+  frequency: twice_daily
+  retention_days: 30
+  s3_bucket: acme-erp-backups
+  s3_region: ap-south-1
+tier: 3
+servers:
+  - hostname: acme-web-01
+    public_ip: 203.0.113.10
+    private_ip: 10.0.1.5
+    ssh_user: ubuntu
+    roles: [web]
+    vcpu: 2
+    ram_gb: 4
+    disk_gb: 40
+    environment: production
+  - hostname: acme-app-01
+    public_ip: 203.0.113.11
+    private_ip: 10.0.1.10
+    ssh_user: ubuntu
+    roles: [app]
+    vcpu: 4
+    ram_gb: 16
+    disk_gb: 80
+    environment: production
+  - hostname: acme-db-01
+    public_ip: 203.0.113.12
+    private_ip: 10.0.1.20
+    ssh_user: ubuntu
+    roles: [db]
+    vcpu: 4
+    ram_gb: 16
+    disk_gb: 200
+    environment: production

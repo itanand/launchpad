@@ -1,0 +1,36 @@
+# Frappe Launchpad inventory: Tier 1 (single server)
+# One server runs Nginx, bench (gunicorn, workers, scheduler, socketio), Redis and MariaDB.
+# Upload this in the deployment wizard (step "Servers"), or start from the form.
+# Secrets (S3 keys, passwords) are never put in this file. Enter them in the wizard.
+
+name: Acme ERP production
+site_name: erp.acme.example          # DNS A record must point at the server's public IP
+frappe_version: version-15           # version-15 | version-16
+apps:
+  - name: erpnext
+  - name: hrms                       # optional, needs erpnext
+  # - name: acme_custom              # custom app: needs repo + branch
+  #   repo: https://github.com/acme/acme_custom
+  #   branch: main
+ssl_enabled: true
+ssl_email: it@acme.example           # optional, for Let's Encrypt expiry notices
+backup:
+  enabled: true
+  frequency: daily                   # daily | twice_daily | weekly
+  retention_days: 14
+  s3_bucket: acme-erp-backups
+  s3_region: ap-south-1
+  # s3_endpoint_url: https://s3.wasabisys.com   # only for S3-compatible storage
+  s3_prefix: production
+tier: 1
+servers:
+  - hostname: acme-erp-01
+    public_ip: 203.0.113.10
+    private_ip: 10.0.1.10            # optional for Tier 1
+    ssh_port: 22
+    ssh_user: ubuntu                 # needs passwordless sudo
+    roles: [web, app, db]
+    vcpu: 2
+    ram_gb: 8
+    disk_gb: 80
+    environment: production          # production | staging | development

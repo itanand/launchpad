@@ -1,0 +1,13 @@
+# Supported Frappe versions — the single source of truth.
+#
+# The deployment wizard offers every key under `frappe_versions` (Phase 2).
+# Dependency versions per frappe_version (python, node, mariadb, redis,
+# wkhtmltopdf) are added in Phase 4 from the official Frappe requirements and
+# must never be hardcoded anywhere else.
+frappe_versions:
+  version-15:
+    label: Frappe / ERPNext v15
+    branch: version-15
+  version-16:
+    label: Frappe / ERPNext v16
+    branch: version-16

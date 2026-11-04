@@ -1,7 +1,7 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, users
+from app.api import auth, clients, deployments, health, inventory, users
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -26,4 +26,7 @@ api = APIRouter(prefix="/api")
 api.include_router(health.router)
 api.include_router(auth.router)
 api.include_router(users.router)
+api.include_router(clients.router)
+api.include_router(deployments.router)
+api.include_router(inventory.router)
 app.include_router(api)

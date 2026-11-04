@@ -15,3 +15,106 @@ export interface LoginResponse {
   access_token: string;
   token_type: string;
 }
+
+export interface Client {
+  id: string;
+  name: string;
+  code: string;
+  contact_name: string | null;
+  contact_email: string | null;
+  notes: string | null;
+  created_at: string;
+  deployment_count: number;
+}
+
+export type ServerRole = "web" | "app" | "db";
+export type Environment = "production" | "staging" | "development";
+export type Tier = 1 | 2 | 3;
+export type DeploymentStatus =
+  | "draft"
+  | "validated"
+  | "preflight_passed"
+  | "planned"
+  | "approved"
+  | "running"
+  | "succeeded"
+  | "failed";
+
+export interface AppSpec {
+  name: string;
+  repo?: string | null;
+  branch?: string | null;
+}
+
+export type BackupFrequency = "daily" | "twice_daily" | "weekly";
+
+export interface BackupSettings {
+  enabled: boolean;
+  frequency: BackupFrequency;
+  retention_days: number;
+  s3_bucket: string | null;
+  s3_region: string | null;
+  s3_endpoint_url: string | null;
+  s3_prefix: string | null;
+}
+
+export interface Server {
+  id: string;
+  hostname: string;
+  public_ip: string | null;
+  private_ip: string | null;
+  ssh_port: number;
+  ssh_user: string;
+  roles: ServerRole[];
+  vcpu: number | null;
+  ram_gb: number | null;
+  disk_gb: number | null;
+  environment: Environment;
+  os_name: string | null;
+  os_version: string | null;
+}
+
+export interface DeploymentSummary {
+  id: string;
+  client_id: string;
+  client_name: string;
+  name: string;
+  site_name: string;
+  frappe_version: string;
+  tier: Tier;
+  status: DeploymentStatus;
+  server_count: number;
+  is_production: boolean;
+  created_at: string;
+}
+
+export interface Deployment extends DeploymentSummary {
+  apps: AppSpec[];
+  ssl_enabled: boolean;
+  ssl_email: string | null;
+  backup: BackupSettings;
+  has_backup_credentials: boolean;
+  servers: Server[];
+}
+
+export interface Issue {
+  loc: string;
+  message: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: Issue[];
+  warnings: Issue[];
+}
+
+export interface Meta {
+  frappe_versions: { value: string; label: string; branch: string }[];
+  known_apps: { name: string; label: string; repo: string; requires?: string[] }[];
+  tiers: Record<string, string>;
+  minimums: { vcpu: number; ram_gb: number; disk_gb: number };
+  recommended_ram_gb: number;
+  default_ssh_user: string;
+  supported_os: Record<string, string[]>;
+  csv_columns: string[];
+}

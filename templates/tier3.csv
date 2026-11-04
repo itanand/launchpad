@@ -1,0 +1,4 @@
+hostname,public_ip,private_ip,ssh_port,ssh_user,roles,vcpu,ram_gb,disk_gb,environment
+acme-web-01,203.0.113.10,10.0.1.5,22,ubuntu,web,2,4,40,production
+acme-app-01,203.0.113.11,10.0.1.10,22,ubuntu,app,4,16,80,production
+acme-db-01,203.0.113.12,10.0.1.20,22,ubuntu,db,4,16,200,production

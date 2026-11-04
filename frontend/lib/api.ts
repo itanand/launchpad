@@ -1,4 +1,13 @@
-import type { LoginResponse, User } from "./types";
+import type {
+  Client,
+  Deployment,
+  DeploymentSummary,
+  Issue,
+  LoginResponse,
+  Meta,
+  User,
+  ValidationResult,
+} from "./types";
 
 export const SESSION_COOKIE = "launchpad_session";
 
@@ -6,6 +15,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public errors: Issue[] = [],
+    public warnings: Issue[] = [],
   ) {
     super(message);
   }
@@ -24,20 +35,49 @@ function detailMessage(body: unknown, fallback: string): string {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isForm = init.body instanceof FormData;
   const res = await fetch(`/api${path}`, {
     ...init,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+    headers: isForm ? init.headers : { "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
   if (res.status === 204) return undefined as T;
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, detailMessage(body, res.statusText));
+  if (!res.ok) {
+    const b = (body ?? {}) as { errors?: Issue[]; warnings?: Issue[] };
+    throw new ApiError(res.status, detailMessage(body, res.statusText), b.errors ?? [], b.warnings ?? []);
+  }
   return body as T;
 }
 
+const json = (method: string, data: unknown): RequestInit => ({ method, body: JSON.stringify(data) });
+
 export const auth = {
-  login: (email: string, password: string) =>
-    api<LoginResponse>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  login: (email: string, password: string) => api<LoginResponse>("/auth/login", json("POST", { email, password })),
   logout: () => api<void>("/auth/logout", { method: "POST" }),
   me: () => api<User>("/auth/me"),
+};
+
+export const clientsApi = {
+  list: () => api<Client[]>("/clients"),
+  get: (id: string) => api<Client>(`/clients/${id}`),
+  create: (data: Partial<Client> & { name: string; code: string }) => api<Client>("/clients", json("POST", data)),
+};
+
+export const deploymentsApi = {
+  list: (clientId?: string) => api<DeploymentSummary[]>(`/deployments${clientId ? `?client_id=${clientId}` : ""}`),
+  get: (id: string) => api<Deployment>(`/deployments/${id}`),
+  create: (data: unknown) => api<Deployment>("/deployments", json("POST", data)),
+  remove: (id: string) => api<void>(`/deployments/${id}`, { method: "DELETE" }),
+};
+
+export const inventoryApi = {
+  meta: () => api<Meta>("/meta"),
+  validate: (data: unknown) => api<ValidationResult>("/inventory/validate", json("POST", data)),
+  parse: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api<{ data: Record<string, unknown> }>("/inventory/parse", { method: "POST", body: form });
+  },
+  templateUrl: (tier: number, ext: "yaml" | "csv") => `/api/templates/tier${tier}.${ext}`,
 };

@@ -132,13 +132,13 @@ resuming from the failed step.
 cleanly.
 
 ### Phase 2 — Deployment wizard + inventory validation
-- [ ] Clients page (create, list)
-- [ ] Wizard step A: site_name, frappe_version (configurable list), apps (erpnext,
+- [x] Clients page (create, list)
+- [x] Wizard step A: site_name, frappe_version (configurable list), apps (erpnext,
       hrms, custom repo + branch), SSL option, backup settings
-- [ ] Wizard step B: tier selection with explanation and diagram for each tier
-- [ ] Wizard step C: add servers by form, or upload YAML/CSV
-- [ ] Inventory Pydantic schema + tier/resource validation with clear errors
-- [ ] Downloadable templates for each tier in `templates/`
+- [x] Wizard step B: tier selection with explanation and diagram for each tier
+- [x] Wizard step C: add servers by form, or upload YAML/CSV
+- [x] Inventory Pydantic schema + tier/resource validation with clear errors
+- [x] Downloadable templates for each tier in `templates/`
 
 **Done when:** I can create a deployment for each tier, invalid inventories are
 rejected with useful messages, and valid ones are saved.

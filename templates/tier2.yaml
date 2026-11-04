@@ -1,0 +1,38 @@
+# Frappe Launchpad inventory: Tier 2 (app server + database server)
+# App server: Nginx, bench and Redis. DB server: MariaDB bound to its private IP,
+# with the firewall allowing only the app server. Both servers need a private IP.
+# Secrets (S3 keys, passwords) are never put in this file. Enter them in the wizard.
+
+name: Acme ERP production
+site_name: erp.acme.example
+frappe_version: version-15
+apps:
+  - name: erpnext
+  - name: hrms
+ssl_enabled: true
+backup:
+  enabled: true
+  frequency: daily
+  retention_days: 14
+  s3_bucket: acme-erp-backups
+  s3_region: ap-south-1
+tier: 2
+servers:
+  - hostname: acme-app-01
+    public_ip: 203.0.113.10
+    private_ip: 10.0.1.10
+    ssh_user: ubuntu
+    roles: [web, app]
+    vcpu: 4
+    ram_gb: 8
+    disk_gb: 60
+    environment: production
+  - hostname: acme-db-01
+    public_ip: 203.0.113.11          # optional if Launchpad reaches it privately
+    private_ip: 10.0.1.20
+    ssh_user: ubuntu
+    roles: [db]
+    vcpu: 2
+    ram_gb: 8
+    disk_gb: 100
+    environment: production

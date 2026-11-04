@@ -1,0 +1,2 @@
+hostname,public_ip,private_ip,ssh_port,ssh_user,roles,vcpu,ram_gb,disk_gb,environment
+acme-erp-01,203.0.113.10,10.0.1.10,22,ubuntu,web;app;db,2,8,80,production

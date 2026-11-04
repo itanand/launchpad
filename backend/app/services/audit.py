@@ -11,6 +11,12 @@ class AuditAction:
     USER_CREATED = "user.created"
     USER_UPDATED = "user.updated"
     SECRET_ACCESSED = "secret.accessed"
+    SECRET_CREATED = "secret.created"
+    SECRET_ROTATED = "secret.rotated"
+    CLIENT_CREATED = "client.created"
+    CLIENT_UPDATED = "client.updated"
+    DEPLOYMENT_CREATED = "deployment.created"
+    DEPLOYMENT_DELETED = "deployment.deleted"
     RUN_STARTED = "run.started"
     RUN_APPROVED = "run.approved"
 

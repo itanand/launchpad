@@ -1,8 +1,12 @@
 "use client";
 
+import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 
+import { Logo } from "@/components/brand";
+import { Alert, Button, Field, Input } from "@/components/ui";
 import { ApiError, auth } from "@/lib/api";
 
 function LoginForm() {
@@ -21,7 +25,7 @@ function LoginForm() {
       await auth.login(email, password);
       // Only allow internal redirects.
       const next = params.get("next");
-      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not reach the server");
@@ -30,60 +34,57 @@ function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <div>
-        <label htmlFor="email" className="block text-sm font-medium text-slate-700">
-          Email
-        </label>
-        <input
-          id="email"
-          type="email"
-          autoComplete="username"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 focus:outline-none"
-        />
-      </div>
-      <div>
-        <label htmlFor="password" className="block text-sm font-medium text-slate-700">
-          Password
-        </label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 focus:outline-none"
-        />
-      </div>
-      {error && (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
-      )}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="w-full rounded-md bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60"
-      >
+    <form onSubmit={onSubmit} className="space-y-5">
+      <Field label="Email" htmlFor="email">
+        <Input id="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@8848digital.com" />
+      </Field>
+      <Field label="Password" htmlFor="password">
+        <Input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Field>
+      {error && <Alert tone="error">{error}</Alert>}
+      <Button type="submit" size="lg" loading={submitting} className="w-full">
         {submitting ? "Signing in…" : "Sign in"}
-      </button>
+      </Button>
     </form>
   );
 }
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <h1 className="text-xl font-semibold">Frappe Launchpad</h1>
-        <p className="mb-6 text-sm text-slate-500">Sign in with your 8848 Digital account</p>
-        <Suspense>
-          <LoginForm />
-        </Suspense>
+    <main className="grid min-h-screen lg:grid-cols-2">
+      <div className="relative hidden overflow-hidden bg-slate-950 p-12 lg:flex lg:flex-col">
+        <div className="bg-grid absolute inset-0 [mask-image:radial-gradient(ellipse_at_top_left,black,transparent_70%)]" />
+        <div className="absolute -top-32 -left-32 size-[30rem] rounded-full bg-brand-600/30 blur-3xl" />
+        <Link href="/" className="relative">
+          <Logo dark />
+        </Link>
+        <div className="relative mt-auto max-w-md">
+          <h2 className="text-3xl font-semibold tracking-tight text-white">From bare servers to a verified Frappe site.</h2>
+          <ul className="mt-8 space-y-3 text-slate-300">
+            {["Validated inventories for every tier", "Preflight checks before anything changes", "Approval gate with a full audit trail"].map((t) => (
+              <li key={t} className="flex items-center gap-3">
+                <CheckCircle2 className="size-5 text-brand-300" /> {t}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative mt-16 text-sm text-slate-500">8848 Digital LLP · Internal use only</p>
+      </div>
+
+      <div className="flex flex-col justify-center px-6 py-12 sm:px-16">
+        <div className="mx-auto w-full max-w-sm animate-fade-in">
+          <Link href="/" className="mb-10 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900">
+            <ArrowLeft className="size-4" /> Back
+          </Link>
+          <div className="mb-8 lg:hidden">
+            <Logo />
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
+          <p className="mt-1 mb-8 text-slate-500">Sign in with your 8848 Digital account</p>
+          <Suspense>
+            <LoginForm />
+          </Suspense>
+        </div>
       </div>
     </main>
   );

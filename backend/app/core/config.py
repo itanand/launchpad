@@ -1,9 +1,14 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _INSECURE_VALUES = {"", "change-me", "changeme", "secret"}
+
+# Repo root locally (backend/app/core -> repo); "/" inside the container, where
+# ansible/ and templates/ are mounted at /ansible and /templates.
+_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -30,6 +35,9 @@ class Settings(BaseSettings):
     first_admin_name: str = "Launchpad Admin"
 
     cors_origins: str = ""
+
+    ansible_dir: Path = _ROOT / "ansible"
+    templates_dir: Path = _ROOT / "templates"
 
     @field_validator("first_admin_email", "first_admin_password", mode="before")
     @classmethod

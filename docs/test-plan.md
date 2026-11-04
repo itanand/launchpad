@@ -30,3 +30,29 @@ Manual:
    It returns a task id, and the worker log shows `pong`.
 8. Run `docker compose exec postgres psql -U launchpad -c "select action, actor_email from audit_logs"`.
    Login, failed login and logout rows are there.
+
+## Phase 2 — Deployment wizard + inventory validation
+
+Automated (`backend/tests/test_inventory.py`, `test_clients_deployments.py`):
+- [x] A valid layout for each tier passes (including Tier 3 with 3 app servers)
+- [x] Each tier rejects wrong server counts or roles, with a message naming the expected layout
+- [x] Tier 2/3 servers without a private IP are rejected
+- [x] Below 1 vCPU / 2 GB RAM / 24 GB disk is rejected with the server's name in the message; below 4 GB RAM warns
+- [x] Field errors are located (`servers[1].ram_gb`, `apps[0].name`, …): versions, domains, IPs, hostnames,
+      SSH user, custom apps without repo/branch, HRMS without ERPNext, duplicates
+- [x] CSV/YAML uploads parse; bad files give clear errors (unknown columns, bad YAML, size, encoding)
+- [x] All six shipped templates validate
+- [x] API: create/list clients, create a deployment per tier, invalid → 422 and nothing saved,
+      duplicate site → 409, S3 keys encrypted and never returned or audited in plaintext
+
+Manual (browser):
+1. Clients → **New client** → "Acme Pvt Ltd" (code auto-fills `acme`) → opens the client page.
+2. **New deployment** → step 1: pick the client, name, site `erp.acme.example`, v15, ERPNext + HR.
+   Click Continue with the site name empty: inline "Required" errors appear and you stay on the step.
+3. Step 2: pick each tier in turn. The diagram updates. Pick Tier 2.
+4. Step 3: two server cards appear (web+app, db). Enter 1 GB RAM: Continue is blocked with
+   "has 1 GB RAM; every server needs at least 2 GB". Enter 2 GB: you get a warning, not an error.
+5. Download the Tier 2 YAML template, upload it: both servers and the site settings fill in.
+6. Remove the db server's private IP: you get "needs a private IP". Restore it → Review → **Save**.
+   The deployment page shows status **Validated**.
+7. Repeat for Tier 1 and Tier 3 (upload the CSV templates).
