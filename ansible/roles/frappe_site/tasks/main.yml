@@ -1,0 +1,84 @@
+# Create the site and install apps (runbooks Part D steps "new-site" / "install-app",
+# and the 22.04 runbook's "enable scheduler, maintenance off").
+#
+# Vars: lp_site_name, lp_apps, lp_db_root_password, lp_admin_password (secrets),
+#       lp_tier, lp_db_host (Tier 2/3: DB server private IP).
+
+- name: Site and apps
+  when: lp_bench_ready | bool
+  block:
+    - name: Create the site {{ lp_site_name }} (bench new-site)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        argv: >-
+          {{ ['bench', 'new-site', lp_site_name,
+              '--db-root-password', lp_db_root_password,
+              '--admin-password', lp_admin_password]
+             + (['--db-host', lp_db_host] if (lp_tier | int > 1) else []) }}
+        chdir: "{{ lp_bench_path }}"
+        creates: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+      environment: "{{ lp_bench_env }}"
+      no_log: true
+
+    - name: Make {{ lp_site_name }} the default site (bench use)
+      ansible.builtin.copy:
+        dest: "{{ lp_bench_path }}/sites/currentsite.txt"
+        content: "{{ lp_site_name }}"
+        owner: "{{ lp_c.frappe_user }}"
+        group: "{{ lp_c.frappe_user }}"
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: List apps installed on the site
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench --site {{ lp_site_name }} list-apps --format json
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      register: lp_site_apps
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Install apps on the site in order (ERPNext first)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench --site {{ lp_site_name }} install-app {{ item.name }}
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      loop: "{{ lp_apps }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - not ansible_check_mode
+        - item.name not in (lp_site_apps.stdout | default('{}') | from_json).get(lp_site_name, [])
+
+    - name: Read the site config
+      ansible.builtin.slurp:
+        src: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+      register: lp_site_config_raw
+      when: not ansible_check_mode
+      no_log: true   # contains db_password and encryption_key
+
+    - name: Note scheduler and maintenance state
+      ansible.builtin.set_fact:
+        lp_site_paused: "{{ ((lp_site_config_raw.content | b64decode | from_json).pause_scheduler | default(0) | int) == 1 }}"
+        lp_site_maintenance: "{{ ((lp_site_config_raw.content | b64decode | from_json).maintenance_mode | default(0) | int) == 1 }}"
+      when: not ansible_check_mode
+      no_log: true
+
+    - name: Enable the scheduler
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench --site {{ lp_site_name }} enable-scheduler
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      when: not ansible_check_mode and lp_site_paused | bool
+
+    - name: Turn maintenance mode off
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench --site {{ lp_site_name }} set-maintenance-mode off
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      when: not ansible_check_mode and lp_site_maintenance | bool

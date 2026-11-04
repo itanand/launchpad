@@ -1,0 +1,132 @@
+# Python, Node.js, Yarn, wkhtmltopdf, bench CLI, bench init and app download on the
+# app server (runbooks Parts A, C, D). Idempotent: every step checks before acting.
+#
+# Vars: lp_apps (ordered list of {name, repo?, branch?}).
+
+# ---------------------------------------------------------------- Python
+- name: Add the deadsnakes PPA (Python {{ lp_v.python.version }})
+  when: lp_v.python.source == 'deadsnakes'
+  ansible.builtin.apt_repository:
+    repo: ppa:deadsnakes/ppa
+    state: present
+  register: lp_deadsnakes
+
+# In plan mode a just-added repository is only simulated, so its packages can't be
+# resolved yet: that install is decided at install time.
+- name: Install Python {{ lp_v.python.version }}, headers, venv and pip
+  when: not (ansible_check_mode and lp_deadsnakes is changed)
+  ansible.builtin.apt:
+    name: "{{ lp_v.python.packages }}"
+    state: present
+    update_cache: "{{ lp_v.python.source == 'deadsnakes' }}"
+
+# ---------------------------------------------------------------- PDF
+- name: Install PDF dependencies and fonts
+  ansible.builtin.apt:
+    name: "{{ lp_c.pdf_packages }}"
+    state: present
+
+- name: Install wkhtmltopdf {{ lp_v.wkhtmltopdf.version }} (patched Qt, {{ lp_v.wkhtmltopdf.build }} build)
+  ansible.builtin.apt:
+    deb: >-
+      https://github.com/wkhtmltopdf/packaging/releases/download/{{ lp_v.wkhtmltopdf.version }}/wkhtmltox_{{
+      lp_v.wkhtmltopdf.version }}.{{ lp_v.wkhtmltopdf.build }}_{{ lp_deb_arch }}.deb
+    state: present
+
+# ---------------------------------------------------------------- bench CLI
+- name: Install the Frappe bench CLI
+  when: lp_pip_ready | bool
+  ansible.builtin.pip:
+    name: "{{ lp_c.bench_cli }}"
+    executable: pip3
+    extra_args: "{{ (lp_v.bench_pip_flags | default(lp_c.bench_pip_flags)) | join(' ') }}"
+  environment:
+    HOME: /root
+
+# ---------------------------------------------------------------- Node via nvm (as frappe)
+- name: Node.js, Yarn, bench init and apps (as the frappe user)
+  when: lp_user_ready | bool
+  block:
+    - name: Install nvm {{ lp_c.nvm_version }} for {{ lp_c.frappe_user }}
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail &&
+          curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/{{ lp_c.nvm_version }}/install.sh | bash
+        executable: /bin/bash
+        creates: "{{ lp_frappe_home }}/.nvm/nvm.sh"
+
+    - name: Install Node.js {{ lp_v.node.version }} with nvm
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.shell:
+        cmd: source ~/.nvm/nvm.sh && nvm install {{ lp_v.node.version }}
+        executable: /bin/bash
+        creates: "{{ lp_frappe_home }}/.nvm/versions/node/v{{ lp_v.node.version }}.*"
+
+    - name: Read the current nvm default
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.shell:
+        cmd: source ~/.nvm/nvm.sh && nvm alias default 2>/dev/null | head -1 || true
+        executable: /bin/bash
+      register: lp_nvm_default
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Make Node.js {{ lp_v.node.version }} the default
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.shell:
+        cmd: source ~/.nvm/nvm.sh && nvm alias default {{ lp_v.node.version }}
+        executable: /bin/bash
+      when:
+        - not ansible_check_mode
+        - ("default -> " ~ lp_v.node.version ~ " ") not in (lp_nvm_default.stdout | default(''))
+
+    - name: Find the Node.js bin directory
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.shell:
+        cmd: source ~/.nvm/nvm.sh && dirname "$(nvm which {{ lp_v.node.version }})"
+        executable: /bin/bash
+      register: lp_node_bin
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Remember the PATH for bench commands
+      ansible.builtin.set_fact:
+        lp_bench_env:
+          PATH: "{{ (lp_node_bin.stdout ~ ':') if lp_node_bin.stdout is defined else '' }}/usr/local/bin:/usr/bin:/bin"
+          HOME: "{{ lp_frappe_home }}"
+
+    - name: Install Yarn globally (npm, as {{ lp_c.frappe_user }})
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: npm install -g yarn
+        creates: "{{ lp_node_bin.stdout | default('/nonexistent') }}/yarn"
+      environment: "{{ lp_bench_env }}"
+      when: not ansible_check_mode
+
+    # ---------------------------------------------------------------- bench + apps
+    - name: Initialise the bench with Frappe {{ lp_v.branch }} (takes several minutes)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: >-
+          bench init {{ lp_c.bench_dir }}
+          --frappe-branch {{ lp_v.branch }}
+          --python {{ lp_v.python.bench_init_python }}
+        chdir: "{{ lp_frappe_home }}"
+        creates: "{{ lp_bench_path }}/apps/frappe"
+      environment: "{{ lp_bench_env }}"
+
+    - name: Download apps (bench get-app)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: >-
+          bench get-app {{ item.repo | default(item.name, true) }}
+          --branch {{ item.branch | default(lp_v.branch, true) }}
+        chdir: "{{ lp_bench_path }}"
+        creates: "{{ lp_bench_path }}/apps/{{ item.name }}"
+      environment: "{{ lp_bench_env }}"
+      loop: "{{ lp_apps }}"
+      loop_control:
+        label: "{{ item.name }}"

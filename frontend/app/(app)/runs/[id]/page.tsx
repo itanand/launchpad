@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 
+import { DeployRunView } from "@/components/DeployRunView";
 import { CheckIcon, RunStatusBadge, duration, isActive } from "@/components/runs";
 import { Alert, Badge, Button, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
 import { ApiError, runsApi } from "@/lib/api";
@@ -13,7 +14,7 @@ import type { Check, Run } from "@/lib/types";
 const CHECK_ORDER = ["ssh", "os", "sudo", "cpu", "ram", "disk", "ports", "network", "dns"];
 
 function Summary({ run }: { run: Run }) {
-  const s = run.result?.summary;
+  const s = run.result && "servers" in run.result ? run.result.summary : null;
   if (!s) return null;
   const items = [
     { n: s.pass, label: "passed", cls: "text-emerald-600 bg-emerald-50 ring-emerald-200" },
@@ -83,8 +84,9 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
 
   if (error) return <Alert tone="error">{error}</Alert>;
   if (!run) return <Spinner />;
+  if (run.kind !== "preflight") return <DeployRunView key={run.id} initial={run} />;
 
-  const servers = run.result?.servers ?? [];
+  const servers = run.result && "servers" in run.result ? run.result.servers : [];
   const checkIds = CHECK_ORDER.filter((cid) => servers.some((s) => s.checks.some((c) => c.id === cid)));
   const label = (cid: string) => servers.flatMap((s) => s.checks).find((c) => c.id === cid)?.label ?? cid;
   const find = (checks: Check[], cid: string) => checks.find((c) => c.id === cid);
@@ -139,7 +141,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         </Card>
       )}
 
-      {!active && run.result?.summary && (
+      {!active && run.result && "servers" in run.result && (
         <Alert
           tone={run.result.summary.passed ? (run.result.summary.warn ? "warning" : "success") : "error"}
           title={

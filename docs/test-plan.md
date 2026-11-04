@@ -82,3 +82,36 @@ Manual against your own test VM (Ubuntu 22.04/24.04, ≥ 2 GB / 24 GB):
 3. **Run preflight**. You're taken to the results page, which polls until done.
 4. Every check shows pass/warn/fail with a reason. Fix anything failing and use **Run again**.
 5. Remove the key from the VM and run again: SSH fails with the "Add the client's public key" hint.
+
+## Phase 4 — Tier 1 end to end
+
+Automated (`backend/tests/test_deploy.py`, fake ansible runner):
+- [x] Plan needs a passed preflight; Tier 2/3 refused until Phase 6
+- [x] Plan runs in check mode; per-role steps; predicted changes with diffs; deployment → `planned`
+- [x] DB root and Administrator passwords are generated once per deployment, encrypted, reused,
+      and masked in every log, stream frame and API response
+- [x] Approval records user + timestamp + plan; the same plan can't be approved twice; only the
+      latest successful plan can be approved; production needs an admin
+- [x] Execute refuses to run without a recorded approval (the runner is never called)
+- [x] Failure stops at the failing step, reports "Failed at step N (name): …", later steps stay pending
+- [x] Second install with no changes → `noop: true`
+- [x] SSE stream emits log/state/end frames; `reveal-secret` CLI is audited
+
+Real dry runs (2026-11-04, on the Launchpad host, against throwaway Ubuntu 24.04 containers
+that mirror a cloud image: python3-apt, gnupg, ufw):
+- Plan for v16 Tier 1 succeeds on a fresh server: 8/8 steps, 16 predicted changes, 47 decided at
+  install time.
+- Fixed along the way: an empty extra-packages list became a literal '[]' package (bug);
+  deb822_repository needs python3-debian (switched to apt_repository); packages from a repo
+  added in the same run can't be resolved in check mode (deferred to install time); plan mode
+  now stops early with a clear message if python3-apt is missing.
+- SSE through the public HTTPS URL (nginx → Next.js → FastAPI) delivers events live, unbuffered.
+
+Still to do for "Done when" (needs throwaway VMs, ≥ 2 GB RAM; the Launchpad host is too small):
+1. On a fresh Ubuntu 24.04 VM: preflight → **Create plan** → review → **Approve & install**.
+   Watch the steps and the live log. The site must load at http://<site> (or https if SSL is on).
+2. Install again on the same server: the result must be "Already up to date" (`noop`).
+3. Repeat step 1 on two more fresh VMs (three successful installs in a row).
+4. Log in as Administrator. The password is
+   `docker compose -f docker-compose.prod.yml exec backend python -m app.cli reveal-secret <site> site_admin_password <your-name>`,
+   run on the Launchpad host. It's audited and never shown in the UI.

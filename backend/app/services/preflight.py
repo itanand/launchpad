@@ -5,10 +5,7 @@ Rules live here (not in YAML) so they're unit-tested. The playbook only collects
 
 import ast
 import socket
-import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -17,7 +14,8 @@ from app.core import standards
 from app.core.config import get_settings
 from app.models import Deployment, DeploymentStatus, Run, RunStatus, RunStep, RunStepStatus, Server
 from app.models.base import utcnow
-from app.services import secrets, ssh_keys
+from app.services import ansible_run, secrets, ssh_keys
+from app.services.ansible_run import PlaybookOutcome  # noqa: F401  (re-exported for callers/tests)
 from app.services.masking import Masker
 
 REPORT_TASK = "Launchpad preflight report"
@@ -66,70 +64,19 @@ def build_inventory(deployment: Deployment) -> dict:
 # --------------------------------------------------------------------------- running ansible
 
 
-@dataclass
-class PlaybookOutcome:
-    reports: dict[str, dict] = field(default_factory=dict)  # host -> report facts
-    unreachable: dict[str, str] = field(default_factory=dict)  # host -> message
-    failed: dict[str, str] = field(default_factory=dict)  # host -> first failure message
-    stdout: str = ""
-    rc: int = 0
-    status: str = "successful"
-
-
-def _event_msg(res: dict) -> str:
-    return str(res.get("msg") or res.get("stderr") or res.get("module_stderr") or "")[:500]
-
-
 def run_playbook(playbook: str, inventory: dict, private_key: str, on_line: Callable[[str], None] | None = None) -> PlaybookOutcome:
-    """Run a playbook with ansible-runner. Imported lazily: ansible doesn't run on Windows."""
-    import ansible_runner  # noqa: PLC0415
+    """Run the preflight playbook and collect each host's report."""
+    reports: dict[str, dict] = {}
 
-    settings = get_settings()
-    outcome = PlaybookOutcome()
-    known_hosts = settings.ssh_known_hosts_file
-    known_hosts.parent.mkdir(parents=True, exist_ok=True)
-
-    def handle(event: dict) -> bool:
-        data = event.get("event_data", {})
-        host = data.get("host")
+    def on_event(event: dict) -> None:
         if event.get("stdout") and on_line:
             on_line(event["stdout"])
-        name = event.get("event")
-        res = data.get("res", {}) or {}
-        if name == "runner_on_ok" and data.get("task") == REPORT_TASK:
-            outcome.reports[host] = res.get("msg", {})
-        elif name == "runner_on_unreachable":
-            outcome.unreachable[host] = _event_msg(res)
-        elif name == "runner_on_failed" and not data.get("ignore_errors"):
-            outcome.failed.setdefault(host, _event_msg(res))
-        return True
+        data = event.get("event_data", {})
+        if event.get("event") == "runner_on_ok" and data.get("task") == REPORT_TASK:
+            reports[data.get("host")] = (data.get("res") or {}).get("msg", {})
 
-    with tempfile.TemporaryDirectory(prefix="lp-run-") as tmp:
-        r = ansible_runner.run(
-            private_data_dir=tmp,
-            playbook=str(Path(playbook).resolve()),
-            inventory=inventory,
-            ssh_key=private_key,
-            envvars={
-                "ANSIBLE_HOST_KEY_CHECKING": "True",
-                "ANSIBLE_SSH_ARGS": f"-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={known_hosts} "
-                "-o ControlMaster=auto -o ControlPersist=60s -o ConnectTimeout=15",
-                "ANSIBLE_TIMEOUT": "20",
-                "ANSIBLE_NOCOLOR": "1",
-                "ANSIBLE_RETRY_FILES_ENABLED": "False",
-                "ANSIBLE_PYTHON_INTERPRETER": "auto_silent",
-                "ANSIBLE_DEPRECATION_WARNINGS": "False",
-            },
-            event_handler=handle,
-            quiet=True,
-            timeout=900,
-        )
-        outcome.rc = r.rc
-        outcome.status = r.status
-        try:
-            outcome.stdout = r.stdout.read()
-        except Exception:  # noqa: BLE001
-            outcome.stdout = ""
+    outcome = ansible_run.run(playbook, inventory, private_key, on_event=on_event)
+    outcome.reports = reports
     return outcome
 
 

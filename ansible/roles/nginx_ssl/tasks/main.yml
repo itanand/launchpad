@@ -1,0 +1,37 @@
+# Nginx + Let's Encrypt on the web server (runbooks Part E: lets-encrypt, firewall).
+# Vars: lp_site_name, lp_ssl_enabled, lp_ssl_email.
+
+- name: Firewall - allow HTTP and HTTPS (ports 80 and 443, as 'Nginx Full')
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: ["80", "443"]
+
+- name: Check the nginx configuration
+  ansible.builtin.command:
+    cmd: nginx -t
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Install certbot (used by bench setup lets-encrypt)
+  when: lp_ssl_enabled | bool
+  ansible.builtin.apt:
+    name: [certbot, python3-certbot-nginx]
+    state: present
+
+- name: Issue the Let's Encrypt certificate (sudo bench setup lets-encrypt {{ lp_site_name }})
+  when: lp_ssl_enabled | bool and lp_bench_ready | bool
+  ansible.builtin.command:
+    cmd: bench setup lets-encrypt {{ lp_site_name }} --non-interactive
+    chdir: "{{ lp_bench_path }}"
+    creates: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
+  environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+
+- name: Reload nginx
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+  changed_when: false
+  when: not ansible_check_mode

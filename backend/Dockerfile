@@ -13,6 +13,10 @@ RUN apt-get update \
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install -r requirements-dev.txt
 
+# Ansible collections used by the roles (keep in sync with ansible/requirements.yml).
+RUN ansible-galaxy collection install -p /usr/share/ansible/collections \
+      'community.general:>=9.0.0,<12.0.0' 'community.mysql:>=3.9.0,<5.0.0'
+
 COPY . .
 RUN chmod +x /app/entrypoint.sh
 

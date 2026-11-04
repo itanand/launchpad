@@ -177,11 +177,14 @@ export interface RunSummary {
   kind: RunKind;
   status: RunStatus;
   requested_by_name: string | null;
+  approved_by_name: string | null;
+  approved_at: string | null;
+  plan_run_id: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
   error_summary: string | null;
-  summary: RunSummaryCounts | null;
+  summary: (RunSummaryCounts & Partial<DeployCounts>) | null;
   site_name: string | null;
   client_name: string | null;
 }
@@ -196,7 +199,28 @@ export interface RunStep {
   error_message: string | null;
 }
 
+export interface PlanTask {
+  step: string;
+  task: string;
+  host: string;
+  status: "changed" | "failed" | "skipped" | "unreachable";
+  diff: string;
+  message: string;
+}
+
+export interface DeployCounts {
+  changed: number;
+  ok: number;
+  skipped: number;
+  failed: number;
+  unreachable: number;
+  noop: boolean;
+}
+
 export interface Run extends RunSummary {
-  result: { servers: PreflightServer[]; summary: RunSummaryCounts } | null;
+  result:
+    | { servers: PreflightServer[]; summary: RunSummaryCounts }
+    | { tasks: PlanTask[]; summary: DeployCounts }
+    | null;
   steps: RunStep[];
 }

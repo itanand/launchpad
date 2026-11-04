@@ -1,0 +1,12 @@
+# Redis on the app server (runbooks Part B).
+- name: Install Redis
+  ansible.builtin.apt:
+    name: redis-server
+    state: present
+
+- name: Ensure Redis is running
+  ansible.builtin.service:
+    name: redis-server
+    state: started
+    enabled: true
+  when: not ansible_check_mode

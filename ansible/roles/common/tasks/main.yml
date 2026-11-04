@@ -1,0 +1,55 @@
+# Base system for every server (runbooks: Step 0, Part A steps 1-2, firewall, fail2ban).
+- name: Update the package cache and upgrade installed packages (runbook step 1)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: safe
+
+- name: Install base packages (git, curl, build tools)
+  ansible.builtin.apt:
+    name: "{{ lp_base_packages + (lp_v.extra_packages | default([])) }}"
+    state: present
+  vars:
+    lp_base_packages:
+      - git
+      - curl
+      - wget
+      - ca-certificates
+      - gnupg
+      - build-essential
+      - pkg-config
+      - software-properties-common
+
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+
+- name: Ensure fail2ban is running
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Allow SSH through the firewall (port {{ ansible_port | default(22) }})
+  community.general.ufw:
+    rule: allow
+    port: "{{ ansible_port | default(22) | string }}"
+    proto: tcp
+
+- name: Enable the firewall
+  community.general.ufw:
+    state: enabled
+
+- name: Create the {{ lp_c.frappe_user }} user (no password, not a sudoer; see decisions D11)
+  ansible.builtin.user:
+    name: "{{ lp_c.frappe_user }}"
+    shell: /bin/bash
+    create_home: true
+
+- name: Let nginx read static files in the bench user's home (chmod {{ lp_c.home_dir_mode }})
+  ansible.builtin.file:
+    path: "{{ lp_frappe_home }}"
+    mode: "{{ lp_c.home_dir_mode }}"
+    state: directory

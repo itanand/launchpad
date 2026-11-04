@@ -9,7 +9,7 @@ import yaml
 from pydantic import ValidationError
 
 from app.core import standards
-from app.models.enums import ServerRole
+from app.models.enums import Environment, ServerRole
 from app.schemas.inventory import DeploymentSpec, Issue, ServerSpec, ValidationResult
 
 WEB, APP, DB = ServerRole.web, ServerRole.app, ServerRole.db
@@ -133,6 +133,17 @@ def resource_issues(servers: list[ServerSpec]) -> tuple[list[Issue], list[Issue]
             )
         if s.disk_gb < standards.MIN_DISK_GB:
             errors.append(Issue(loc=f"servers[{i}].disk_gb", message=f"{n} has {s.disk_gb} GB disk; every server needs at least {standards.MIN_DISK_GB} GB."))
+        if s.environment == Environment.production:
+            rec = standards.RECOMMENDED_PRODUCTION
+            short = [
+                f"{have} {unit} (recommended {want})"
+                for have, want, unit in ((s.vcpu, rec["vcpu"], "vCPU"), (s.ram_gb, rec["ram_gb"], "GB RAM"), (s.disk_gb, rec["disk_gb"], "GB disk"))
+                if have < want
+            ]
+            if short:
+                warnings.append(
+                    Issue(loc=f"servers[{i}]", message=f"{n} is below the production recommendation: {', '.join(short)}.")
+                )
     return errors, warnings
 
 

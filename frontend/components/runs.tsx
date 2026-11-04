@@ -11,7 +11,7 @@ const RUN_STATUS: Record<RunStatus, { label: string; tone: BadgeTone }> = {
   awaiting_approval: { label: "Awaiting approval", tone: "violet" },
   approved: { label: "Approved", tone: "violet" },
   running: { label: "Running", tone: "amber" },
-  succeeded: { label: "Passed", tone: "green" },
+  succeeded: { label: "Succeeded", tone: "green" },
   failed: { label: "Failed", tone: "red" },
   cancelled: { label: "Cancelled", tone: "slate" },
 };

@@ -44,13 +44,42 @@ def ensure_admin() -> int:
         return 0
 
 
-COMMANDS = {"ensure-admin": ensure_admin}
+def reveal_secret(site_name: str, name: str, operator: str) -> int:
+    """Print one deployment credential to this terminal. Audited. Never exposed via the web UI."""
+    from app.models import Deployment, Secret  # noqa: PLC0415
+    from app.services import secrets as secret_svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        deps = db.scalars(select(Deployment).where(Deployment.site_name == site_name)).all()
+        if len(deps) != 1:
+            print(f"Expected exactly one deployment for {site_name}, found {len(deps)}.", file=sys.stderr)
+            return 1
+        secret = db.scalar(select(Secret).where(Secret.deployment_id == deps[0].id, Secret.name == name))
+        if secret is None:
+            names = [s.name for s in db.scalars(select(Secret).where(Secret.deployment_id == deps[0].id))]
+            print(f"No secret '{name}'. Available: {', '.join(names) or 'none (run a plan first)'}", file=sys.stderr)
+            return 1
+        value = secret_svc.read(db, secret, purpose=f"cli reveal by {operator}")
+        db.commit()
+        print(value)
+        return 0
+
+
+COMMANDS = {"ensure-admin": ensure_admin, "reveal-secret": reveal_secret}
+USAGE = """Usage:
+  python -m app.cli ensure-admin
+  python -m app.cli reveal-secret <site-name> <mariadb_root_password|site_admin_password> <your-name>"""
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1 or argv[0] not in COMMANDS:
-        print(f"Usage: python -m app.cli [{' | '.join(COMMANDS)}]", file=sys.stderr)
+    if not argv or argv[0] not in COMMANDS:
+        print(USAGE, file=sys.stderr)
         return 2
+    if argv[0] == "reveal-secret":
+        if len(argv) != 4:
+            print(USAGE, file=sys.stderr)
+            return 2
+        return reveal_secret(*argv[1:])
     return COMMANDS[argv[0]]()
 
 

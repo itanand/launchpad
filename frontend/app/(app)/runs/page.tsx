@@ -1,6 +1,6 @@
 "use client";
 
-import { PlayCircle, Radar } from "lucide-react";
+import { GitBranch, PlayCircle, Radar, Rocket } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -18,7 +18,7 @@ export default function RunsPage() {
 
   return (
     <>
-      <PageHeader title="Runs" description="Every preflight, plan and execution, newest first. Plan and execute arrive in Phase 4." />
+      <PageHeader title="Runs" description="Every preflight, plan and install, newest first." />
       {!runs ? (
         <Spinner />
       ) : runs.length === 0 ? (
@@ -32,11 +32,11 @@ export default function RunsPage() {
               <li key={r.id}>
                 <Link href={`/runs/${r.id}`} className="flex flex-wrap items-center gap-4 px-6 py-4 hover:bg-slate-50">
                   <div className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600">
-                    <Radar className="size-4" />
+                    {r.kind === "plan" ? <GitBranch className="size-4" /> : r.kind === "execute" ? <Rocket className="size-4" /> : <Radar className="size-4" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="font-medium">
-                      <span className="capitalize">{r.kind}</span> · <span className="font-mono">{r.site_name}</span>
+                      <span>{r.kind === "execute" ? "Install" : r.kind === "plan" ? "Plan" : "Preflight"}</span> · <span className="font-mono">{r.site_name}</span>
                     </div>
                     <div className="text-sm text-slate-500">
                       {r.client_name} · {formatDate(r.created_at)}
@@ -44,7 +44,7 @@ export default function RunsPage() {
                       {r.finished_at && <> · {duration(r.started_at, r.finished_at)}</>}
                     </div>
                   </div>
-                  {r.summary && (
+                  {r.summary && r.kind === "preflight" && (
                     <span className="flex gap-3 text-xs">
                       <span className="text-emerald-600">{r.summary.pass} pass</span>
                       {r.summary.warn > 0 && <span className="text-amber-600">{r.summary.warn} warn</span>}

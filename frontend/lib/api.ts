@@ -75,6 +75,9 @@ export const runsApi = {
   get: (id: string) => api<Run>(`/runs/${id}`),
   forDeployment: (deploymentId: string) => api<RunSummary[]>(`/deployments/${deploymentId}/runs`),
   startPreflight: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/preflight`, { method: "POST" }),
+  startPlan: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/plan`, { method: "POST" }),
+  approve: (planRunId: string) => api<Run>(`/runs/${planRunId}/approve`, { method: "POST" }),
+  streamUrl: (runId: string) => `/api/runs/${runId}/stream`,
 };
 
 export const deploymentsApi = {

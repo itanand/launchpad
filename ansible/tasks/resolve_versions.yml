@@ -1,0 +1,66 @@
+# Shared pre-tasks: check the OS for this Frappe version and resolve the versions
+# for this host from versions.yml (top-level values + os_overrides for its release).
+- name: Check the OS is supported for {{ lp_frappe_version }}
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version in frappe_versions[lp_frappe_version].ubuntu
+    fail_msg: >-
+      {{ lp_frappe_version }} needs Ubuntu {{ frappe_versions[lp_frappe_version].ubuntu | join(' or ') }};
+      this server runs {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}.
+    quiet: true
+
+- name: Resolve dependency versions for this host
+  ansible.builtin.set_fact:
+    lp_v: >-
+      {{ frappe_versions[lp_frappe_version]
+         | combine(frappe_versions[lp_frappe_version].os_overrides[ansible_facts.distribution_version] | default({})) }}
+    lp_c: "{{ common }}"
+    lp_frappe_home: "/home/{{ common.frappe_user }}"
+    lp_bench_path: "/home/{{ common.frappe_user }}/{{ common.bench_dir }}"
+    lp_mysql_socket: /run/mysqld/mysqld.sock
+    lp_deb_arch: "{{ 'arm64' if ansible_facts.architecture in ['aarch64', 'arm64'] else 'amd64' }}"
+
+# Plan mode (--check) installs nothing, so steps that need earlier installs can only be
+# predicted on servers where those installs already exist. Elsewhere they are skipped in
+# the plan ("decided at install time") and always run for real during the install.
+- name: Check whether the {{ common.frappe_user }} user exists
+  ansible.builtin.command:
+    cmd: id -u {{ common.frappe_user }}
+  register: lp_frappe_id
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check what is already installed
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/bin/pip3
+    - "{{ lp_bench_path }}/apps/frappe"
+  register: lp_installed
+  check_mode: false
+
+- name: Check python3-apt (needed for a dry run of package tasks)
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f=${Status} python3-apt
+  register: lp_python_apt
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Plan mode needs python3-apt on the server
+  ansible.builtin.assert:
+    that: "'install ok installed' in lp_python_apt.stdout"
+    fail_msg: >-
+      python3-apt isn't installed on {{ inventory_hostname }}. Ubuntu server and cloud images include it.
+      A plan never installs anything, so run 'sudo apt install python3-apt' on the server and plan again.
+      (The install itself would add it automatically.)
+    quiet: true
+  when: ansible_check_mode
+
+- name: Note what plan mode can check
+  ansible.builtin.set_fact:
+    lp_user_ready: "{{ not ansible_check_mode or lp_frappe_id.rc == 0 }}"
+    lp_pip_ready: "{{ not ansible_check_mode or lp_installed.results[0].stat.exists }}"
+    lp_bench_ready: "{{ not ansible_check_mode or lp_installed.results[1].stat.exists }}"

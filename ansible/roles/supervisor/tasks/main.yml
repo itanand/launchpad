@@ -1,0 +1,69 @@
+# Production setup: nginx + supervisor via bench (runbooks Part E).
+- name: Install production services (nginx, supervisor, fail2ban, ansible; runbook)
+  ansible.builtin.apt:
+    name: "{{ lp_c.production_packages }}"
+    state: present
+
+- name: Ensure nginx and supervisor are running
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [nginx, supervisor]
+  when: not ansible_check_mode
+
+- name: Bench production setup
+  when: lp_bench_ready | bool
+  block:
+    - name: Generate the bench Redis config (bench setup redis)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench setup redis
+        chdir: "{{ lp_bench_path }}"
+        creates: "{{ lp_bench_path }}/config/redis_queue.conf"
+      environment: "{{ lp_bench_env }}"
+
+    - name: Read the common site config
+      ansible.builtin.slurp:
+        src: "{{ lp_bench_path }}/sites/common_site_config.json"
+      register: lp_common_config
+      when: not ansible_check_mode
+
+    - name: Enable DNS-based multitenancy (bench config dns_multitenant on)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench config dns_multitenant on
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      when:
+        - lp_c.dns_multitenant | bool
+        - not ansible_check_mode
+        - not ((lp_common_config.content | b64decode | from_json).dns_multitenant | default(false) | bool)
+
+    - name: Set up production (sudo bench setup production {{ lp_c.frappe_user }})
+      ansible.builtin.command:
+        cmd: bench setup production {{ lp_c.frappe_user }} --yes
+        chdir: "{{ lp_bench_path }}"
+        creates: /etc/supervisor/conf.d/{{ lp_c.bench_dir }}.conf
+      environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+
+    - name: Wait until every bench process is RUNNING
+      ansible.builtin.command:
+        cmd: supervisorctl status
+      register: lp_supervisor
+      changed_when: false
+      check_mode: false
+      retries: 12
+      delay: 5
+      until: >-
+        lp_supervisor.stdout_lines | length > 0 and
+        (lp_supervisor.stdout_lines | reject('search', 'RUNNING') | list | length) == 0
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Fail with the process list if any bench process isn't RUNNING
+      ansible.builtin.fail:
+        msg: "Some bench processes are not RUNNING:\n{{ lp_supervisor.stdout }}"
+      when:
+        - not ansible_check_mode
+        - (lp_supervisor.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0

@@ -126,5 +126,19 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   anonymous users, remote root and the test DB removed). nvm is pinned (`common.nvm_version`) instead
   of installed from `master`. The MariaDB 11.8 apt repo is configured as an apt source with its
   signing key instead of piping `mariadb_repo_setup` to bash.
-- Still open: MariaDB access from the app server in Tier 2/3, sudo for the `frappe` user, and size
-  warnings at the runbook's recommended 4 vCPU / 8 GB / 40 GB.
+- Decided 2026-11-04 (the user accepted the recommendations):
+  - **Tier 2/3 DB access:** MariaDB `root` is allowed from `localhost` and from the app server's
+    private IP only. MariaDB binds to the DB server's private IP, and ufw allows 3306 from the app
+    server only. The bench flow (`--db-root-password`, `--db-host`) is unchanged.
+  - **`frappe` user:** no password and not in the `sudo` group. Ansible runs as the SSH user with
+    `become`, and `bench setup production` adds the narrow sudoers rules bench needs (supervisorctl,
+    nginx).
+  - **Size warnings:** production servers below the runbook's recommended 4 vCPU / 8 GB RAM / 40 GB
+    disk get a warning (not a rejection). Every server warns below 4 GB RAM. The hard minimum stays
+    1 vCPU / 2 GB / 24 GB.
+  - **fail2ban** is installed on every server (as in the 24.04 runbooks), and `dns_multitenant on` is
+    set before `bench setup production` everywhere (the 24.04 order).
+- Credentials: Launchpad generates the MariaDB root password and the site Administrator password per
+  deployment and stores them as encrypted Secrets. They're never shown in the UI. An engineer with
+  shell access to the Launchpad host can reveal one with `python -m app.cli reveal-secret`, which is
+  audited, until the Phase 5 handover report references them.

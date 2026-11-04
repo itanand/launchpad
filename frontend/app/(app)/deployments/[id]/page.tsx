@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
+import { InstallCard } from "@/components/InstallCard";
 import { PreflightCard } from "@/components/PreflightCard";
 import { TierDiagram } from "@/components/TierDiagram";
 import { Alert, Badge, Button, Card, CardHeader, Kbd, Spinner, formatDate } from "@/components/ui";
@@ -129,6 +130,7 @@ function Detail({ id }: { id: string }) {
 
         <div className="space-y-6">
           <PreflightCard deploymentId={dep.id} onStatusChange={load} />
+          <InstallCard key={dep.status} deploymentId={dep.id} status={dep.status} tier={dep.tier} />
           <Card className="p-6">
             <h3 className="font-semibold">Configuration</h3>
             <dl className="mt-4 space-y-3 text-sm">

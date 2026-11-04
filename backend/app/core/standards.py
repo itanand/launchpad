@@ -12,6 +12,8 @@ MIN_RAM_GB = 2
 MIN_DISK_GB = 24
 # Below this, a server is accepted but the wizard warns.
 RECOMMENDED_RAM_GB = 4
+# Runbook recommendation for a production site; production servers below it get a warning.
+RECOMMENDED_PRODUCTION = {"vcpu": 4, "ram_gb": 8, "disk_gb": 40}
 
 # Target OS: Ubuntu only. Which releases depends on the Frappe version (ansible/versions.yml):
 # v15 on 22.04 and 24.04, v16 on 24.04 only.
@@ -45,6 +47,11 @@ def _versions_file() -> dict:
 def frappe_versions() -> dict[str, dict]:
     """Supported Frappe versions, from ansible/versions.yml."""
     return _versions_file().get("frappe_versions", {})
+
+
+def versions_common() -> dict:
+    """Shared conventions from versions.yml (`common:`)."""
+    return _versions_file().get("common", {})
 
 
 def supported_ubuntu(frappe_version: str) -> list[str]:

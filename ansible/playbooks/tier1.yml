@@ -1,0 +1,30 @@
+# Tier 1: everything on one server (Nginx + bench + Redis + MariaDB).
+# Follows the 8848 DevOps runbooks (docs/refrences). Idempotent: running it twice is safe.
+#
+# Launchpad passes these extra vars (secrets marked *):
+#   lp_frappe_version, lp_site_name, lp_apps, lp_ssl_enabled, lp_ssl_email, lp_tier,
+#   lp_db_root_password*, lp_admin_password*
+#
+# Manual run against a throwaway VM:
+#   cd ansible && ansible-playbook -i <inventory> playbooks/tier1.yml -e @<vars.yml> --check --diff
+
+- name: Launchpad Tier 1 (single server)
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 1
+  pre_tasks:
+    - name: Prepare
+      ansible.builtin.import_tasks: ../tasks/resolve_versions.yml
+      tags: [always]
+  roles:
+    - { role: common, tags: [common] }
+    - { role: mariadb, tags: [mariadb] }
+    - { role: redis, tags: [redis] }
+    - { role: bench, tags: [bench] }
+    - { role: frappe_site, tags: [frappe_site] }
+    - { role: supervisor, tags: [supervisor] }
+    - { role: nginx_ssl, tags: [nginx_ssl] }

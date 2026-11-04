@@ -27,3 +27,22 @@ def enqueue_preflight(run_id: uuid.UUID) -> str:
     """Queue a preflight run. Returns the Celery task id. Patched in tests."""
     result = preflight.apply_async(args=[str(run_id)], retry=False)
     return result.id
+
+
+@celery_app.task(name="launchpad.deploy", acks_late=False)
+def deploy_run(run_id: str) -> str:
+    """Plan (check mode) or execute (approved) run. Not acks_late: never re-run an install twice."""
+    from app.services import deploy as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_deploy(run_id: uuid.UUID) -> str:
+    """Queue a plan/execute run. Returns the Celery task id. Patched in tests."""
+    result = deploy_run.apply_async(args=[str(run_id)], retry=False)
+    return result.id

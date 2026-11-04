@@ -26,6 +26,9 @@ class RunSummary(BaseModel):
     kind: RunKind
     status: RunStatus
     requested_by_name: str | None = None
+    approved_by_name: str | None = None
+    approved_at: datetime | None = None
+    plan_run_id: uuid.UUID | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

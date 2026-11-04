@@ -153,13 +153,13 @@ rejected with useful messages, and valid ones are saved.
 **Done when:** preflight runs from the UI against a test VM and shows accurate results.
 
 ### Phase 4 — Tier 1 end to end
-- [ ] Ansible roles: common, mariadb, redis, bench, frappe_site, nginx_ssl,
+- [x] Ansible roles: common, mariadb, redis, bench, frappe_site, nginx_ssl,
       supervisor
-- [ ] `ansible/versions.yml` populated for supported frappe_versions
+- [x] `ansible/versions.yml` populated for supported frappe_versions
 - [ ] `tier1.yml` playbook, first tested from the command line against a fresh VM
-- [ ] Celery task running the playbook via ansible-runner
-- [ ] Live log streaming to the browser with secret masking and step progress
-- [ ] Plan view (`--check --diff`) and approval gate
+- [x] Celery task running the playbook via ansible-runner
+- [x] Live log streaming to the browser with secret masking and step progress
+- [x] Plan view (`--check --diff`) and approval gate
 
 **Done when:** Tier 1 completes successfully from the UI three times in a row on fresh
 VMs, and a second run on the same server is a no-op.

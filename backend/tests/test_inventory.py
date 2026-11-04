@@ -265,3 +265,12 @@ def test_templates_are_valid(tier):
 
 def test_tier_layout_text_exists_for_each_tier():
     assert set(inventory.TIER_LAYOUTS) == {1, 2, 3}
+
+
+def test_production_below_runbook_recommendation_warns():
+    _, r = validate_inventory(inv(servers=[server(vcpu=2, ram_gb=8, disk_gb=30, environment="production")]))
+    assert r.valid
+    msg = [w.message for w in r.warnings if w.loc == "servers[0]"]
+    assert msg and "2 vCPU (recommended 4)" in msg[0] and "30 GB disk (recommended 40)" in msg[0]
+    _, r = validate_inventory(inv(servers=[server(vcpu=2, ram_gb=8, disk_gb=30, environment="staging")]))
+    assert not [w for w in r.warnings if w.loc == "servers[0]"]

@@ -1,0 +1,169 @@
+# MariaDB on the database server (runbooks Part B). Non-interactive equivalent of
+# mysql_secure_installation; idempotent.
+#
+# Vars: lp_db_root_password (secret), lp_tier, lp_db_bind_address (Tier 2/3),
+#       lp_app_private_ips (Tier 2/3: app servers allowed to connect as root).
+
+- name: Add the MariaDB {{ lp_v.mariadb.version }} repository signing key
+  when: lp_v.mariadb.source == 'mariadb_repo'
+  ansible.builtin.get_url:
+    url: https://supplychain.mariadb.com/mariadb-keyring-2019.gpg
+    dest: /etc/apt/keyrings/mariadb-keyring-2019.gpg
+    mode: "0644"
+
+# apt_repository (not deb822_repository): it needs only python3-apt, which Ubuntu ships,
+# so plan mode works on a fresh server.
+- name: Add the official MariaDB {{ lp_v.mariadb.version }} apt repository
+  when: lp_v.mariadb.source == 'mariadb_repo'
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [signed-by=/etc/apt/keyrings/mariadb-keyring-2019.gpg]
+      https://dlm.mariadb.com/repo/mariadb-server/{{ lp_v.mariadb.version }}/repo/ubuntu
+      {{ ansible_facts.distribution_release }} main
+    filename: mariadb
+    update_cache: false
+  register: lp_mariadb_repo
+
+- name: Refresh the package cache after adding the repository
+  when: lp_mariadb_repo is changed
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Install MariaDB server, client and development files
+  when: not (ansible_check_mode and lp_mariadb_repo is changed)   # repo only simulated in plan mode
+  ansible.builtin.apt:
+    name:
+      - mariadb-server
+      - mariadb-client
+      - "{{ lp_v.mariadb.client_dev_package }}"
+      - python3-pymysql   # used by Ansible's MariaDB modules
+    state: present
+
+- name: Check whether MariaDB is installed (plan mode on a fresh server can't configure it yet)
+  ansible.builtin.stat:
+    path: /usr/sbin/mariadbd
+  register: lp_mariadbd
+  check_mode: false
+
+- name: Configure and secure MariaDB
+  when: not ansible_check_mode or lp_mariadbd.stat.exists
+  block:
+    - name: Configure utf8mb4 for the server [mysqld] (runbook)
+      community.general.ini_file:
+        path: "{{ lp_v.mariadb.config_file }}"
+        section: mysqld
+        option: "{{ item.key }}"
+        value: "{{ item.value }}"
+        mode: "0644"
+      loop: "{{ lp_c.mariadb_utf8mb4.mysqld | dict2items }}"
+      notify: Restart MariaDB
+
+    - name: Configure utf8mb4 for the client [mysql] (runbook)
+      community.general.ini_file:
+        path: "{{ lp_v.mariadb.config_file }}"
+        section: mysql
+        option: "{{ item.key }}"
+        value: "{{ item.value }}"
+        mode: "0644"
+      loop: "{{ lp_c.mariadb_utf8mb4.mysql | dict2items }}"
+      notify: Restart MariaDB
+
+    - name: Remove options that stop MariaDB 10.3+ from starting
+      community.general.ini_file:
+        path: "{{ lp_v.mariadb.config_file }}"
+        section: mysqld
+        option: "{{ item }}"
+        state: absent
+      loop: "{{ lp_c.mariadb_forbidden_options }}"
+      notify: Restart MariaDB
+
+    - name: Bind MariaDB to the private IP (Tier 2/3)
+      when: lp_tier | int > 1
+      community.general.ini_file:
+        path: "{{ lp_v.mariadb.config_file }}"
+        section: mysqld
+        option: bind-address
+        value: "{{ lp_db_bind_address }}"
+        mode: "0644"
+      notify: Restart MariaDB
+
+    - name: Ensure MariaDB is running
+      ansible.builtin.service:
+        name: mariadb
+        state: started
+        enabled: true
+
+    - name: Apply configuration changes now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check whether the root password is already set
+      community.mysql.mysql_info:
+        login_user: root
+        login_password: "{{ lp_db_root_password }}"
+        login_host: localhost
+        filter: version
+      register: lp_root_pw_ok
+      failed_when: false
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Set the MariaDB root password (password login for bench; keeps local socket access)
+      when: lp_root_pw_ok.version is not defined
+      community.mysql.mysql_query:
+        login_unix_socket: "{{ lp_mysql_socket }}"
+        query: >-
+          ALTER USER 'root'@'localhost'
+          IDENTIFIED VIA mysql_native_password USING PASSWORD(%s) OR unix_socket
+        positional_args:
+          - "{{ lp_db_root_password }}"
+      no_log: true
+
+    - name: Remove anonymous users
+      community.mysql.mysql_user:
+        login_unix_socket: "{{ lp_mysql_socket }}"
+        name: ""
+        host_all: true
+        state: absent
+
+    - name: Remove the test database
+      community.mysql.mysql_db:
+        login_unix_socket: "{{ lp_mysql_socket }}"
+        name: test
+        state: absent
+
+    - name: Disallow remote root login (except the app servers in Tier 2/3)
+      community.mysql.mysql_query:
+        login_unix_socket: "{{ lp_mysql_socket }}"
+        query: >-
+          DELETE FROM mysql.global_priv WHERE User = 'root'
+          AND Host NOT IN ('localhost', '127.0.0.1', '::1'
+          {%- for ip in (lp_app_private_ips | default([]) if lp_tier | int > 1 else []) %}, '{{ ip }}'{% endfor %})
+      register: lp_remote_root
+      changed_when: (lp_remote_root.rowcount | default([0]) | sum) > 0
+
+    - name: Reload privileges
+      when: lp_remote_root is changed
+      community.mysql.mysql_query:
+        login_unix_socket: "{{ lp_mysql_socket }}"
+        query: FLUSH PRIVILEGES
+
+    - name: Allow root from each app server's private IP (Tier 2/3)
+      when: lp_tier | int > 1
+      community.mysql.mysql_user:
+        login_unix_socket: "{{ lp_mysql_socket }}"
+        name: root
+        host: "{{ item }}"
+        password: "{{ lp_db_root_password }}"
+        priv: "*.*:ALL,GRANT"
+      loop: "{{ lp_app_private_ips | default([]) }}"
+      no_log: true
+
+    - name: Firewall - allow MariaDB from the app servers only (Tier 2/3)
+      when: lp_tier | int > 1
+      community.general.ufw:
+        rule: allow
+        port: "3306"
+        proto: tcp
+        from_ip: "{{ item }}"
+      loop: "{{ lp_app_private_ips | default([]) }}"
