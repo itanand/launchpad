@@ -139,7 +139,7 @@ def test_public_versions_endpoint(client):
     assert [p["os"] for p in by["version-15"]["platforms"]] == ["Ubuntu 22.04", "Ubuntu 24.04"]
     assert [p["os"] for p in by["version-16"]["platforms"]] == ["Ubuntu 24.04"]
     v15_jammy = by["version-15"]["platforms"][0]
-    assert v15_jammy["python"] == "3.11" and v15_jammy["mariadb"] == "10.6"
+    assert v15_jammy["python"] == "3.10" and v15_jammy["mariadb"] == "10.6"
     v16 = by["version-16"]["platforms"][0]
     assert (v16["python"], v16["node"], v16["mariadb"], v16["redis"]) == ("3.14", "24", "11.8", "6+")
 

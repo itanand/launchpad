@@ -50,6 +50,7 @@ type Form = {
   site_name: string;
   frappe_version: string;
   erpnext: boolean;
+  payments: boolean;
   hrms: boolean;
   custom: CustomApp[];
   ssl_enabled: boolean;
@@ -93,6 +94,7 @@ const emptyForm = (clientId: string): Form => ({
   site_name: "",
   frappe_version: "version-15",
   erpnext: true,
+  payments: false,
   hrms: false,
   custom: [],
   ssl_enabled: true,
@@ -122,6 +124,7 @@ function toPayload(f: Form) {
     frappe_version: f.frappe_version,
     apps: [
       ...(f.erpnext ? [{ name: "erpnext" }] : []),
+      ...(f.payments ? [{ name: "payments" }] : []),
       ...(f.hrms ? [{ name: "hrms" }] : []),
       ...f.custom.map((c) => ({ name: c.name, repo: opt(c.repo), branch: opt(c.branch) })),
     ],
@@ -170,9 +173,10 @@ function fromUpload(f: Form, data: Record<string, unknown>): Form {
     const apps = data.apps as { name?: string; repo?: string; branch?: string }[];
     const names = apps.map((a) => String(a?.name ?? "").toLowerCase());
     out.erpnext = names.includes("erpnext");
+    out.payments = names.includes("payments");
     out.hrms = names.includes("hrms");
     out.custom = apps
-      .filter((a) => !["erpnext", "hrms"].includes(String(a?.name ?? "").toLowerCase()))
+      .filter((a) => !["erpnext", "payments", "hrms"].includes(String(a?.name ?? "").toLowerCase()))
       .map((a) => ({ key: newKey(), name: str(a?.name), repo: str(a?.repo), branch: str(a?.branch) }));
   }
   if (data.backup && typeof data.backup === "object") {
@@ -489,14 +493,15 @@ function Wizard() {
             </Section>
 
             <Section title="Apps" description="Frappe Framework is always installed.">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <AppTile checked={form.erpnext} onChange={(v) => setForm((f) => ({ ...f, erpnext: v, hrms: v ? f.hrms : false }))} title="ERPNext" subtitle="Accounting, inventory, sales, manufacturing" />
                 <AppTile checked={form.hrms} onChange={(v) => setForm((f) => ({ ...f, hrms: v, erpnext: v ? true : f.erpnext }))} title="Frappe HR" subtitle="HR & payroll (needs ERPNext)" />
+                <AppTile checked={form.payments} onChange={(v) => set("payments", v)} title="Payments" subtitle="Payment gateway integrations (optional)" />
               </div>
               {form.custom.map((c, i) => (
                 <div key={c.key} className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200 sm:grid-cols-[1fr_2fr_1fr_auto]">
                   {(() => {
-                    const idx = (form.erpnext ? 1 : 0) + (form.hrms ? 1 : 0) + i;
+                    const idx = (form.erpnext ? 1 : 0) + (form.payments ? 1 : 0) + (form.hrms ? 1 : 0) + i;
                     const e = (f: string) => err(`apps[${idx}].${f}`, 0) ?? (f === "name" ? err(`apps[${idx}]`, 0) : undefined);
                     const upd = (patch: Partial<CustomApp>) => set("custom", form.custom.map((x) => (x.key === c.key ? { ...x, ...patch } : x)));
                     return (

@@ -35,13 +35,15 @@ frappe_versions:
       version: "0.12.6.1-3"
       build: jammy                # the jammy build works on 24.04, patched Qt
     os_overrides:
-      # NOT in the v15 runbook. Derived from it; to be confirmed by 8848 DevOps.
+      # Source: "Frappe v15 ERPNext v15 Installation & Operations Guide" for Ubuntu 22.04 (2026-11-04)
       "22.04":
         python:
-          version: "3.11"         # 22.04 ships 3.10; the runbook requires 3.11+
-          source: deadsnakes
-          packages: [python3.11, python3.11-venv, python3.11-dev, python3-setuptools, python3-pip]
-          bench_init_python: python3.11
+          version: "3.10"         # ships with Ubuntu 22.04 (runbook: 3.10+)
+          source: system
+          packages: [python3-dev, python3.10-dev, python3-setuptools, python3-pip, python3-distutils, python3.10-venv]
+          bench_init_python: python3
+        extra_packages: [software-properties-common]
+        bench_pip_flags: []       # 22.04 pip has no PEP 668 "externally managed" guard
         mariadb:
           version: "10.6"         # ships with Ubuntu 22.04 (runbook: 10.3+)
           source: system
@@ -78,7 +80,11 @@ frappe_versions:
 common:
   frappe_user: frappe
   bench_dir: frappe-bench         # in the frappe user's home
-  bench_cli: frappe-bench         # sudo -H pip3 install frappe-bench --break-system-packages
+  bench_cli: frappe-bench         # sudo -H pip3 install frappe-bench <bench_pip_flags>
+  bench_pip_flags: ["--break-system-packages"]   # Ubuntu 24.04 (PEP 668); overridden per OS
+  home_dir_mode: "o+rx"           # chmod on /home/frappe so nginx can read static files
+  # Install order on the site: ERPNext first, then the others (runbooks).
+  app_install_order: [erpnext, payments, hrms]
   nvm_version: "v0.40.3"          # pinned (the runbook installs from master)
   pdf_packages: [xvfb, libfontconfig, xfonts-75dpi, xfonts-base]
   production_packages: [nginx, supervisor, fail2ban, ansible]

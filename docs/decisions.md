@@ -112,8 +112,15 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
     site, nginx, supervisor, fail2ban, SSL) on the **app server**. The app server gets only the MariaDB
     *client* and dev libraries, of the same major version, so `bench backup/restore` work.
   - Tier 3: as Tier 2, plus the nginx reverse proxy and SSL on the **web server** (Phase 6).
-- v15 on Ubuntu 22.04 isn't covered by the runbook. Launchpad uses Python 3.11 (deadsnakes, since
-  the runbook requires 3.11+) and MariaDB 10.6 (Ubuntu 22.04). **To be confirmed by DevOps.**
+- v15 on Ubuntu 22.04 follows its own runbook ("...GuideUbunut22.04.pdf", 2026-11-04): system
+  Python 3.10 (+ `python3.10-dev`, `python3-distutils`, `software-properties-common`), MariaDB 10.6,
+  and `pip3 install frappe-bench` *without* `--break-system-packages`. These differences are in
+  `versions.yml` → `version-15.os_overrides["22.04"]`.
+- Apps: ERPNext, Payments (optional) and Frappe HR (optional, needs ERPNext), installed in the order
+  ERPNext → Payments → HR (`common.app_install_order`), then any custom apps.
+- From the 22.04 runbook, applied on every OS (harmless and idempotent): `chmod o+rx /home/frappe` so
+  nginx can read static files; scheduler enabled and maintenance mode off before
+  `bench setup production`.
 - Interactive runbook steps are done non-interactively with the same result:
   `mysql_secure_installation` becomes idempotent tasks (root password set, unix_socket off for root,
   anonymous users, remote root and the test DB removed). nvm is pinned (`common.nvm_version`) instead

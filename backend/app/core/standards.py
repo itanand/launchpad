@@ -30,6 +30,7 @@ MEASURED_TOLERANCE = 0.9
 
 KNOWN_APPS = {
     "erpnext": {"label": "ERPNext", "repo": "https://github.com/frappe/erpnext"},
+    "payments": {"label": "Payments", "repo": "https://github.com/frappe/payments"},
     "hrms": {"label": "Frappe HR", "repo": "https://github.com/frappe/hrms", "requires": ["erpnext"]},
 }
 
