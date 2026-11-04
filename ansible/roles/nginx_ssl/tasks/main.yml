@@ -21,6 +21,16 @@
     name: [certbot, python3-certbot-nginx]
     state: present
 
+# bench's certbot config (letsencrypt.cfg) sets no email and doesn't accept the terms, and
+# --non-interactive runs `certbot -n`, which then fails on a fresh server. Register first.
+- name: Register the Let's Encrypt account (non-interactive)
+  when: lp_ssl_enabled | bool and not ansible_check_mode
+  ansible.builtin.command:
+    argv: >-
+      {{ ['certbot', 'register', '--non-interactive', '--agree-tos']
+         + (['--email', lp_ssl_email] if lp_ssl_email else ['--register-unsafely-without-email']) }}
+    creates: /etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org
+
 - name: Issue the Let's Encrypt certificate (sudo bench setup lets-encrypt {{ lp_site_name }})
   when: lp_ssl_enabled | bool and lp_bench_ready | bool
   ansible.builtin.command:
