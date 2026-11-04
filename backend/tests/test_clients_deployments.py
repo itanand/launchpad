@@ -99,7 +99,7 @@ def test_backup_credentials_encrypted_never_returned(client, db, engineer):
     got = client.get(f"/api/deployments/{resp.json()['id']}", headers=h)
     assert "super-secret-value" not in got.text
 
-    stored = db.scalars(select(Secret)).all()
+    stored = db.scalars(select(Secret).where(Secret.deployment_id.is_not(None))).all()
     assert len(stored) == 2
     assert all(b"super-secret-value" not in s.ciphertext for s in stored)
     assert "super-secret-value" in {crypto.decrypt(s.ciphertext) for s in stored}

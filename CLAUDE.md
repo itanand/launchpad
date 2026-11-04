@@ -144,11 +144,11 @@ cleanly.
 rejected with useful messages, and valid ones are saved.
 
 ### Phase 3 — SSH access + preflight
-- [ ] Per-client ed25519 key generation, encrypted storage
-- [ ] UI to show and copy the public key, with instructions
-- [ ] `preflight.yml` + service: SSH reachability, OS version, sudo, disk/RAM vs
+- [x] Per-client ed25519 key generation, encrypted storage
+- [x] UI to show and copy the public key, with instructions
+- [x] `preflight.yml` + service: SSH reachability, OS version, sudo, disk/RAM vs
       tier minimums, required ports, DNS for site_name
-- [ ] Preflight results page: pass/fail per check per server
+- [x] Preflight results page: pass/fail per check per server
 
 **Done when:** preflight runs from the UI against a test VM and shows accurate results.
 

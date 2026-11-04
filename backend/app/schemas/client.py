@@ -54,3 +54,12 @@ class ClientOut(BaseModel):
     notes: str | None
     created_at: datetime
     deployment_count: int = 0
+    has_ssh_key: bool = False
+
+
+class SshKeyOut(BaseModel):
+    exists: bool
+    public_key: str | None = None
+    fingerprint: str | None = None
+    comment: str | None = None
+    created_at: datetime | None = None

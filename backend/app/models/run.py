@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, Timestamps, UUIDPk, str_enum
@@ -39,6 +39,8 @@ class Run(UUIDPk, Timestamps, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_summary: Mapped[str | None] = mapped_column(Text)
+    # Structured outcome, e.g. preflight: {"servers": [{"hostname", "checks": [...]}], "summary": {...}}
+    result: Mapped[dict | None] = mapped_column(JSON)
 
     deployment: Mapped["Deployment"] = relationship(back_populates="runs")  # noqa: F821
     steps: Mapped[list["RunStep"]] = relationship(

@@ -25,6 +25,15 @@ export interface Client {
   notes: string | null;
   created_at: string;
   deployment_count: number;
+  has_ssh_key: boolean;
+}
+
+export interface SshKey {
+  exists: boolean;
+  public_key: string | null;
+  fingerprint: string | null;
+  comment: string | null;
+  created_at: string | null;
 }
 
 export type ServerRole = "web" | "app" | "db";
@@ -117,4 +126,60 @@ export interface Meta {
   default_ssh_user: string;
   supported_os: Record<string, string[]>;
   csv_columns: string[];
+}
+
+export type RunKind = "preflight" | "plan" | "execute" | "verify";
+export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
+export type CheckStatus = "pass" | "fail" | "warn" | "skip";
+
+export interface Check {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+export interface PreflightServer {
+  hostname: string;
+  address: string;
+  roles: ServerRole[];
+  checks: Check[];
+}
+
+export interface RunSummaryCounts {
+  pass: number;
+  fail: number;
+  warn: number;
+  skip: number;
+  passed: boolean;
+}
+
+export interface RunSummary {
+  id: string;
+  deployment_id: string;
+  kind: RunKind;
+  status: RunStatus;
+  requested_by_name: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_summary: string | null;
+  summary: RunSummaryCounts | null;
+  site_name: string | null;
+  client_name: string | null;
+}
+
+export interface RunStep {
+  position: number;
+  name: string;
+  status: "pending" | "running" | "succeeded" | "failed" | "skipped";
+  started_at: string | null;
+  finished_at: string | null;
+  log: string;
+  error_message: string | null;
+}
+
+export interface Run extends RunSummary {
+  result: { servers: PreflightServer[]; summary: RunSummaryCounts } | null;
+  steps: RunStep[];
 }

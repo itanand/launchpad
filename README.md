@@ -4,7 +4,7 @@ Internal platform for 8848 Digital LLP that automates Frappe/ERPNext server setu
 client implementations. See [CLAUDE.md](CLAUDE.md) for the full spec and phase plan,
 and [docs/decisions.md](docs/decisions.md) for design choices and company standards.
 
-**Status:** Phase 1 (Foundation): skeleton, auth, data models, migrations.
+**Status:** Phases 1–3 done: foundation, deployment wizard + inventory validation, SSH keys + preflight.
 
 ## Prerequisites
 

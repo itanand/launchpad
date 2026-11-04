@@ -31,3 +31,6 @@ ansible/artifacts/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local runtime data (known_hosts etc.)
+.data/

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
+import { SshKeyPanel } from "@/components/SshKeyPanel";
 import { Alert, Card, CardHeader, EmptyState, LinkButton, PageHeader, Spinner, formatDate } from "@/components/ui";
 import { ApiError, clientsApi, deploymentsApi } from "@/lib/api";
 import type { Client, DeploymentSummary } from "@/lib/types";
@@ -54,6 +55,10 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </LinkButton>
         }
       />
+
+      <div className="mb-6">
+        <SshKeyPanel clientId={client.id} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

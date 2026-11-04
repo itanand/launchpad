@@ -38,6 +38,8 @@ class Settings(BaseSettings):
 
     ansible_dir: Path = _ROOT / "ansible"
     templates_dir: Path = _ROOT / "templates"
+    # Host keys of client servers, trusted on first use. Must persist (volume in compose).
+    ssh_known_hosts_file: Path = _ROOT / ".data" / "known_hosts"
 
     @field_validator("first_admin_email", "first_admin_password", mode="before")
     @classmethod

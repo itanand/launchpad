@@ -5,6 +5,7 @@ x-backend-env: &backend-env
   environment:
     # Built from the POSTGRES_* vars so the password is defined once.
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    SSH_KNOWN_HOSTS_FILE: /data/known_hosts
 
 services:
   postgres:
@@ -58,6 +59,7 @@ services:
     volumes:
       - ./backend:/app
       - ./ansible:/ansible
+      - sshdata:/data
     depends_on:
       backend:
         condition: service_started
@@ -82,3 +84,4 @@ services:
 
 volumes:
   pgdata:
+  sshdata:

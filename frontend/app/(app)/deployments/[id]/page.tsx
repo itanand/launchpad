@@ -3,9 +3,10 @@
 import { ArrowLeft, Database, Globe, HardDrive, Layers, Lock, Server as ServerIcon, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, use, useEffect, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
+import { PreflightCard } from "@/components/PreflightCard";
 import { TierDiagram } from "@/components/TierDiagram";
 import { Alert, Badge, Button, Card, CardHeader, Kbd, Spinner, formatDate } from "@/components/ui";
 import { ApiError, deploymentsApi } from "@/lib/api";
@@ -20,12 +21,13 @@ function Detail({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     deploymentsApi
       .get(id)
       .then(setDep)
       .catch((e) => setError(e instanceof ApiError ? e.message : "Could not load deployment"));
   }, [id]);
+  useEffect(load, [load]);
 
   async function remove() {
     if (!dep || !confirm(`Delete the deployment for ${dep.site_name}? This can't be undone.`)) return;
@@ -50,7 +52,11 @@ function Detail({ id }: { id: string }) {
 
       {params.get("created") && (
         <Alert tone="success" title="Deployment saved" className="mb-6">
-          The inventory is valid. Next: add the client&apos;s SSH key to each server, then run preflight.
+          The inventory is valid. Next: add{" "}
+          <Link href={`/clients/${dep.client_id}`} className="font-medium underline">
+            the client&apos;s SSH key
+          </Link>{" "}
+          to each server, then run preflight.
         </Alert>
       )}
 
@@ -122,6 +128,7 @@ function Detail({ id }: { id: string }) {
         </Card>
 
         <div className="space-y-6">
+          <PreflightCard deploymentId={dep.id} onStatusChange={load} />
           <Card className="p-6">
             <h3 className="font-semibold">Configuration</h3>
             <dl className="mt-4 space-y-3 text-sm">

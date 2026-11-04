@@ -1,0 +1,248 @@
+"use client";
+
+import { ArrowLeft, ChevronDown, Clock, Radar, RotateCw, Server as ServerIcon, User } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { use, useEffect, useState } from "react";
+
+import { CheckIcon, RunStatusBadge, duration, isActive } from "@/components/runs";
+import { Alert, Badge, Button, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
+import { ApiError, runsApi } from "@/lib/api";
+import type { Check, Run } from "@/lib/types";
+
+const CHECK_ORDER = ["ssh", "os", "sudo", "cpu", "ram", "disk", "ports", "network", "dns"];
+
+function Summary({ run }: { run: Run }) {
+  const s = run.result?.summary;
+  if (!s) return null;
+  const items = [
+    { n: s.pass, label: "passed", cls: "text-emerald-600 bg-emerald-50 ring-emerald-200" },
+    { n: s.warn, label: "warnings", cls: "text-amber-700 bg-amber-50 ring-amber-200" },
+    { n: s.fail, label: "failed", cls: "text-red-600 bg-red-50 ring-red-200" },
+    { n: s.skip, label: "skipped", cls: "text-slate-500 bg-slate-50 ring-slate-200" },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {items.map((i) => (
+        <div key={i.label} className={cx("rounded-xl px-4 py-3 ring-1", i.cls)}>
+          <div className="text-2xl font-semibold tabular-nums">{i.n}</div>
+          <div className="text-xs font-medium opacity-80">{i.label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function RunPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const router = useRouter();
+  const [run, setRun] = useState<Run | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const [, tick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const r = await runsApi.get(id);
+        if (!alive) return;
+        setRun(r);
+        if (isActive(r.status)) timer = setTimeout(load, 2000);
+      } catch (e) {
+        if (alive) setError(e instanceof ApiError ? e.message : "Could not load run");
+      }
+    };
+    load();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [id]);
+
+  // Live elapsed time while running.
+  useEffect(() => {
+    if (!run || !isActive(run.status)) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [run]);
+
+  async function rerun() {
+    if (!run) return;
+    setRerunning(true);
+    try {
+      const next = await runsApi.startPreflight(run.deployment_id);
+      router.push(`/runs/${next.id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not start preflight");
+      setRerunning(false);
+    }
+  }
+
+  if (error) return <Alert tone="error">{error}</Alert>;
+  if (!run) return <Spinner />;
+
+  const servers = run.result?.servers ?? [];
+  const checkIds = CHECK_ORDER.filter((cid) => servers.some((s) => s.checks.some((c) => c.id === cid)));
+  const label = (cid: string) => servers.flatMap((s) => s.checks).find((c) => c.id === cid)?.label ?? cid;
+  const find = (checks: Check[], cid: string) => checks.find((c) => c.id === cid);
+  const active = isActive(run.status);
+  const log = run.steps.map((s) => s.log).join("\n").trim();
+
+  return (
+    <>
+      <Link href={`/deployments/${run.deployment_id}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900">
+        <ArrowLeft className="size-4" /> {run.site_name}
+      </Link>
+
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4 animate-fade-in">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-medium text-brand-600">
+            <Radar className="size-4" /> Preflight
+          </div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{run.site_name}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
+            <RunStatusBadge status={run.status} />
+            <span>{run.client_name}</span>
+            {run.requested_by_name && (
+              <span className="inline-flex items-center gap-1">
+                <User className="size-3.5" /> {run.requested_by_name}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1">
+              <Clock className="size-3.5" /> {formatDate(run.created_at)}
+              {run.started_at && <> · {duration(run.started_at, run.finished_at)}</>}
+            </span>
+          </div>
+        </div>
+        {!active && (
+          <Button variant="secondary" onClick={rerun} loading={rerunning}>
+            <RotateCw className="size-4" /> Run again
+          </Button>
+        )}
+      </div>
+
+      {active && (
+        <Card className="mb-6 overflow-hidden">
+          <div className="relative p-10 text-center">
+            <div className="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-brand-50">
+              <Radar className="size-7 animate-pulse text-brand-600" />
+            </div>
+            <div className="font-medium">{run.status === "pending" ? "Waiting for a worker…" : "Checking servers…"}</div>
+            <p className="mt-1 text-sm text-slate-500">Connecting over SSH and collecting facts. This usually takes under a minute.</p>
+          </div>
+          <div className="h-1 overflow-hidden bg-slate-100">
+            <div className="h-full w-1/3 animate-[pulse_1.5s_ease-in-out_infinite] bg-gradient-to-r from-brand-500 to-violet-500" />
+          </div>
+        </Card>
+      )}
+
+      {!active && run.result?.summary && (
+        <Alert
+          tone={run.result.summary.passed ? (run.result.summary.warn ? "warning" : "success") : "error"}
+          title={
+            run.result.summary.passed
+              ? run.result.summary.warn
+                ? "Preflight passed, with warnings"
+                : "All checks passed. The servers are ready for planning."
+              : "Preflight failed. Fix the failing checks below and run it again."
+          }
+          className="mb-6"
+        />
+      )}
+      {!active && !run.result && run.error_summary && (
+        <Alert tone="error" title="Preflight couldn't run" className="mb-6">
+          {run.error_summary}
+        </Alert>
+      )}
+
+      {servers.length > 0 && (
+        <div className="space-y-6">
+          <Summary run={run} />
+
+          <Card className="overflow-hidden">
+            <CardHeader title="Results by server" description="Pass/fail for each check on each server" />
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-xs font-medium tracking-wide text-slate-500 uppercase">
+                    <th className="px-6 py-3">Check</th>
+                    {servers.map((s) => (
+                      <th key={s.hostname} className="px-6 py-3 text-center">
+                        <div className="font-mono normal-case tracking-normal text-slate-700">{s.hostname}</div>
+                        <div className="mt-0.5 font-normal normal-case tracking-normal">{s.roles.join(" · ")}</div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {checkIds.map((cid) => (
+                    <tr key={cid}>
+                      <td className="px-6 py-3 font-medium text-slate-700">{label(cid)}</td>
+                      {servers.map((s) => {
+                        const c = find(s.checks, cid);
+                        return (
+                          <td key={s.hostname} className="px-6 py-3 text-center" title={c?.detail}>
+                            {c ? <CheckIcon status={c.status} className="mx-auto" /> : <span className="text-slate-300">—</span>}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            {servers.map((s) => {
+              const failed = s.checks.filter((c) => c.status === "fail").length;
+              return (
+                <Card key={s.hostname} className="overflow-hidden">
+                  <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+                    <div className={cx("grid size-9 place-items-center rounded-lg text-white", failed ? "bg-red-600" : "bg-slate-900")}>
+                      <ServerIcon className="size-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono font-medium">{s.hostname}</div>
+                      <div className="font-mono text-xs text-slate-500">{s.address}</div>
+                    </div>
+                    {failed ? <Badge tone="red">{failed} failed</Badge> : <Badge tone="green">Ready</Badge>}
+                  </div>
+                  <ul className="divide-y divide-slate-50">
+                    {CHECK_ORDER.map((cid) => find(s.checks, cid))
+                      .filter((c): c is Check => !!c)
+                      .map((c) => (
+                        <li key={c.id} className={cx("flex gap-3 px-6 py-3", c.status === "fail" && "bg-red-50/40")}>
+                          <CheckIcon status={c.status} className="mt-0.5 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-800">{c.label}</div>
+                            <div className={cx("text-sm", c.status === "fail" ? "text-red-700" : "text-slate-500")}>{c.detail}</div>
+                          </div>
+                        </li>
+                      ))}
+                  </ul>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {log && (
+        <Card className="mt-6 overflow-hidden">
+          <button onClick={() => setShowLog((v) => !v)} className="flex w-full items-center justify-between px-6 py-4 text-left">
+            <div>
+              <div className="font-semibold">Ansible log</div>
+              <div className="text-sm text-slate-500">Secrets are masked before the log is stored.</div>
+            </div>
+            <ChevronDown className={cx("size-5 text-slate-400 transition", showLog && "rotate-180")} />
+          </button>
+          {showLog && <pre className="max-h-[32rem] overflow-auto bg-slate-950 p-5 font-mono text-xs leading-relaxed text-slate-300">{log}</pre>}
+        </Card>
+      )}
+    </>
+  );
+}

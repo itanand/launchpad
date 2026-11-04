@@ -1,6 +1,7 @@
 import uuid
+from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, Timestamps, UUIDPk
@@ -18,6 +19,9 @@ class Client(UUIDPk, Timestamps, Base):
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # Public half of the client's ed25519 key (the private half is an encrypted Secret).
+    ssh_public_key: Mapped[str | None] = mapped_column(Text)
+    ssh_key_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     deployments: Mapped[list["Deployment"]] = relationship(  # noqa: F821
         back_populates="client", cascade="all, delete-orphan"

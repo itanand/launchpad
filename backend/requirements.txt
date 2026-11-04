@@ -13,3 +13,5 @@ celery[redis]>=5.4
 redis>=5.0
 pyyaml>=6.0
 python-multipart>=0.0.9
+ansible-core>=2.17,<2.21 ; sys_platform != "win32"
+ansible-runner>=2.4 ; sys_platform != "win32"

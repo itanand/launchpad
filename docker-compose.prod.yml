@@ -13,6 +13,7 @@ x-backend: &backend
     # Trust X-Forwarded-For from the frontend container so audit logs show the real
     # client IP. Safe because :8000 binds to 127.0.0.1 and nginx overwrites the header.
     FORWARDED_ALLOW_IPS: "*"
+    SSH_KNOWN_HOSTS_FILE: /data/known_hosts
   restart: unless-stopped
   volumes:
     - ./ansible:/ansible:ro
@@ -66,6 +67,11 @@ services:
   worker:
     <<: *backend
     command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency=1"]
+    volumes:
+      - ./ansible:/ansible:ro
+      - ./templates:/templates:ro
+      # Client servers' SSH host keys (trust on first use) must survive restarts.
+      - sshdata:/data
     depends_on:
       backend:
         condition: service_healthy
@@ -86,3 +92,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  sshdata:

@@ -5,6 +5,9 @@ import type {
   Issue,
   LoginResponse,
   Meta,
+  Run,
+  RunSummary,
+  SshKey,
   User,
   ValidationResult,
 } from "./types";
@@ -62,6 +65,16 @@ export const clientsApi = {
   list: () => api<Client[]>("/clients"),
   get: (id: string) => api<Client>(`/clients/${id}`),
   create: (data: Partial<Client> & { name: string; code: string }) => api<Client>("/clients", json("POST", data)),
+  sshKey: (id: string) => api<SshKey>(`/clients/${id}/ssh-key`),
+  generateKey: (id: string) => api<SshKey>(`/clients/${id}/ssh-key`, { method: "POST" }),
+  rotateKey: (id: string) => api<SshKey>(`/clients/${id}/ssh-key/rotate`, { method: "POST" }),
+};
+
+export const runsApi = {
+  list: () => api<RunSummary[]>("/runs"),
+  get: (id: string) => api<Run>(`/runs/${id}`),
+  forDeployment: (deploymentId: string) => api<RunSummary[]>(`/deployments/${deploymentId}/runs`),
+  startPreflight: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/preflight`, { method: "POST" }),
 };
 
 export const deploymentsApi = {
