@@ -32,7 +32,46 @@ const STEP_ICON = {
   skipped: <MinusCircle className="size-5 text-slate-300" />,
 };
 
-const STEP_KEYS = ["prepare", "common", "mariadb", "redis", "bench", "frappe_site", "supervisor", "nginx_ssl"];
+const STEP_KEYS = ["prepare", "common", "mariadb", "redis", "bench", "supervisor", "frappe_site", "nginx_ssl", "report"];
+
+function InstalledSoftware({ installed }: { installed: Record<string, { software: Record<string, string>; apps: { app: string; version: string }[] }> }) {
+  const hosts = Object.entries(installed);
+  if (!hosts.length) return null;
+  return (
+    <Card className="mt-6 overflow-hidden">
+      <CardHeader title="Installed software" description="Read from the server at the end of this run" />
+      <div className="grid gap-6 p-6 lg:grid-cols-2">
+        {hosts.map(([host, info]) => (
+          <div key={host} className="space-y-4">
+            <div className="font-mono text-sm font-medium text-slate-700">{host}</div>
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-slate-100">
+                {Object.entries(info.software).map(([name, version]) => (
+                  <tr key={name}>
+                    <td className="py-1.5 pr-4 text-slate-500">{name}</td>
+                    <td className="py-1.5 font-mono text-slate-900">{version}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {info.apps.length > 0 && (
+              <div>
+                <div className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">Frappe apps</div>
+                <div className="flex flex-wrap gap-2">
+                  {info.apps.map((a) => (
+                    <Badge key={a.app} tone="brand">
+                      {a.app} <span className="font-mono opacity-70">{a.version}</span>
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
 
 function TaskList({ tasks, steps }: { tasks: PlanTask[]; steps: RunStep[] }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -292,6 +331,8 @@ export function DeployRunView({ initial }: { initial: Run }) {
           <div className="border-t border-slate-800 bg-slate-950 px-5 py-2 text-[11px] text-slate-500">Secrets are masked before logs are stored or streamed.</div>
         </Card>
       </div>
+
+      {!active && run.result && "installed" in run.result && run.result.installed && <InstalledSoftware installed={run.result.installed} />}
 
       {isPlan && !active && run.result && "tasks" in run.result && (
         <Card className="mt-6 overflow-hidden">

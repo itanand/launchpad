@@ -4,7 +4,9 @@ Flow (CLAUDE.md): preflight -> plan -> approval gate -> execute. `execute` refus
 unless the run carries a recorded approval (user + timestamp) of a successful plan.
 """
 
+import ast
 import difflib
+import json
 import secrets as pysecrets
 import time
 from collections.abc import Callable
@@ -40,13 +42,16 @@ STEPS: list[tuple[str, str]] = [
     ("mariadb", "MariaDB"),
     ("redis", "Redis"),
     ("bench", "Python, Node.js, wkhtmltopdf & bench"),
+    # Production setup runs before the site: install-app needs bench's Redis queue running.
+    ("supervisor", "Production services (nginx, supervisor, bench Redis)"),
     ("frappe_site", "Site & apps"),
-    ("supervisor", "Production services"),
     ("nginx_ssl", "Nginx & SSL"),
+    ("report", "Installed software report"),
 ]
 STEP_INDEX = {key: i for i, (key, _) in enumerate(STEPS)}
 
 PLAYBOOKS = {1: "tier1.yml"}  # Tier 2/3 arrive in Phase 6.
+REPORT_TASK = "Report - installed versions"
 
 PLANNABLE = {
     DeploymentStatus.preflight_passed,
@@ -139,6 +144,36 @@ def requires_admin(dep: Deployment) -> bool:
 # --------------------------------------------------------------------------- recording
 
 
+def _as_list(v) -> list:
+    if isinstance(v, list):
+        return v
+    if isinstance(v, str) and v.strip().startswith("["):
+        try:
+            return ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            return []
+    return []
+
+
+def parse_installed(msg: dict) -> dict:
+    """Turn the report task's output into {"software": {name: version}, "apps": [...]}."""
+    software: dict[str, str] = {}
+    for line in _as_list(msg.get("system")) + _as_list(msg.get("user")):
+        name, sep, version = str(line).partition("=")
+        if sep and version.strip():
+            software[name.strip()] = version.strip()
+    raw = str(msg.get("apps") or "").strip()
+    apps: list = []
+    if raw:
+        try:
+            data = json.loads(raw)
+            apps = data if isinstance(data, list) else [{"app": k, "version": v} for k, v in data.items()]
+        except ValueError:
+            apps = [{"app": line.split()[0], "version": " ".join(line.split()[1:])} for line in raw.splitlines() if line.strip()]
+    return {"software": software, "apps": apps}
+
+
+
 def _diff_text(diff) -> str:
     """Render Ansible's diff result (dict or list of dicts) as text."""
     parts = []
@@ -168,10 +203,11 @@ class Recorder:
         self.tasks: list[dict] = []
         self.counts = {"changed": 0, "ok": 0, "skipped": 0, "failed": 0, "unreachable": 0}
         self.failed_step: RunStep | None = None
+        self.installed: dict[str, dict] = {}
         self._last_flush = 0.0
 
     def _step_for(self, data: dict) -> RunStep:
-        role = data.get("role") or "prepare"
+        role = data.get("role") or ("report" if str(data.get("task", "")).startswith("Report") else "prepare")
         return self.steps[STEP_INDEX.get(role, 0) + 1]
 
     def _enter(self, step: RunStep) -> None:
@@ -196,6 +232,8 @@ class Recorder:
             step.log = (step.log or "") + self.mask(text) + "\n"
 
         res = data.get("res") or {}
+        if name == "runner_on_ok" and data.get("task") == REPORT_TASK and isinstance(res.get("msg"), dict):
+            self.installed[data.get("host", "")] = parse_installed(res["msg"])
         status = {
             "runner_on_ok": "changed" if res.get("changed") else "ok",
             "runner_on_failed": "failed",
@@ -312,6 +350,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         run.result = {
             "summary": {**counts, "noop": ok and counts["changed"] == 0},
             "tasks": recorder.tasks[:500],
+            "installed": recorder.installed,
         }
         run.status = RunStatus.succeeded if ok else RunStatus.failed
         if not ok:

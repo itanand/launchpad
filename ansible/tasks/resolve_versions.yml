@@ -21,6 +21,15 @@
     lp_mysql_socket: /run/mysqld/mysqld.sock
     lp_deb_arch: "{{ 'arm64' if ansible_facts.architecture in ['aarch64', 'arm64'] else 'amd64' }}"
 
+# Always refresh the package lists first, even in plan mode (8848 DevOps: "start with
+# sudo apt update"). It doesn't change installed software, and without it a plan on a fresh
+# server can't see packages such as fail2ban or python3.14.
+- name: Refresh package lists (sudo apt update)
+  ansible.builtin.apt:
+    update_cache: true
+  check_mode: false
+  changed_when: false
+
 # Plan mode (--check) installs nothing, so steps that need earlier installs can only be
 # predicted on servers where those installs already exist. Elsewhere they are skipped in
 # the plan ("decided at install time") and always run for real during the install.

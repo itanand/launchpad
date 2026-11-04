@@ -48,6 +48,12 @@ class FakeRunner:
             on_event(ev("runner_on_ok", role=role, task=f"{role} main", res=res,
                         stdout=f"{'changed' if self.changed else 'ok'}: [erp-01] using {secret}"))
             on_event(ev("runner_on_skipped", role=role, task=f"{role} skip"))
+        on_event(ev("playbook_on_task_start", task=deploy.REPORT_TASK))
+        on_event(ev("runner_on_ok", task=deploy.REPORT_TASK, res={"msg": {
+            "system": ["Ubuntu=24.04.1 LTS (Noble Numbat)", "MariaDB=mariadb from 11.8.3-MariaDB", "Redis=7.0.15"],
+            "user": "['Node.js=v24.11.0', 'Yarn=1.22.22']",
+            "apps": '[{"app": "frappe", "version": "16.2.0"}, {"app": "erpnext", "version": "16.1.0"}]',
+        }}))
         return PlaybookOutcome(rc=0, status="successful", stdout="")
 
 
@@ -130,6 +136,10 @@ def test_full_flow_plan_approve_execute_then_noop(client, db, engineer, runner):
     ex = client.get(f"/api/runs/{ex.json()['id']}", headers=h).json()
     assert ex["kind"] == "execute" and ex["status"] == "succeeded"
     assert ex["approved_by_name"] == engineer.full_name and ex["approved_at"]
+    installed = ex["result"]["installed"]["erp-01"]
+    assert installed["software"]["Node.js"] == "v24.11.0" and installed["software"]["Redis"] == "7.0.15"
+    assert installed["apps"][1] == {"app": "erpnext", "version": "16.1.0"}
+    assert ex["steps"][-1]["name"] == "Installed software report" and ex["steps"][-1]["status"] == "succeeded"
     assert ex["plan_run_id"] == plan["id"]
     assert runner.calls[1]["check"] is False
     assert runner.calls[1]["extravars"]["lp_db_root_password"] == secret_value  # same creds reused
@@ -158,7 +168,8 @@ def test_failure_stops_and_reports_step(client, db, engineer, runner):
     assert ex["status"] == "failed"
     assert "step 5 (Python, Node.js, wkhtmltopdf & bench)" in ex["error_summary"]
     statuses = [s["status"] for s in ex["steps"]]
-    assert statuses[:4] == ["succeeded"] * 4 and statuses[4] == "failed" and statuses[5:] == ["pending"] * 3
+    assert statuses[:4] == ["succeeded"] * 4 and statuses[4] == "failed"
+    assert statuses[5:] == ["pending"] * (len(deploy.STEPS) - 5)
     secret_value = runner.calls[-1]["extravars"]["lp_db_root_password"]
     assert secret_value not in json.dumps(ex)
     assert client.get(f"/api/deployments/{dep['id']}", headers=h).json()["status"] == "failed"

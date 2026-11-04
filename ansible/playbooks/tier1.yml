@@ -1,6 +1,10 @@
 # Tier 1: everything on one server (Nginx + bench + Redis + MariaDB).
 # Follows the 8848 DevOps runbooks (docs/refrences). Idempotent: running it twice is safe.
 #
+# Order note: production setup (supervisor) runs BEFORE the site is created, so bench's Redis
+# queue (port 11000) is running when `install-app` needs it (Frappe v16 enqueues jobs during
+# install). nginx_ssl then runs `bench setup nginx` so nginx serves the new site.
+#
 # Launchpad passes these extra vars (secrets marked *):
 #   lp_frappe_version, lp_site_name, lp_apps, lp_ssl_enabled, lp_ssl_email, lp_tier,
 #   lp_db_root_password*, lp_admin_password*
@@ -25,6 +29,10 @@
     - { role: mariadb, tags: [mariadb] }
     - { role: redis, tags: [redis] }
     - { role: bench, tags: [bench] }
-    - { role: frappe_site, tags: [frappe_site] }
     - { role: supervisor, tags: [supervisor] }
+    - { role: frappe_site, tags: [frappe_site] }
     - { role: nginx_ssl, tags: [nginx_ssl] }
+  post_tasks:
+    - name: Installed versions
+      ansible.builtin.import_tasks: ../tasks/report_versions.yml
+      tags: [always]

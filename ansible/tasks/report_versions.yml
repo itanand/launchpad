@@ -1,0 +1,58 @@
+# Post-tasks: report what is installed on each server (read-only; runs in plan mode too).
+# Launchpad shows the "Report - installed versions" result on the run page.
+# Missing tools simply report nothing.
+
+- name: Report - system software versions
+  ansible.builtin.shell:
+    cmd: |
+      v() { "$@" 2>&1 | head -1; }
+      echo "Ubuntu=$(. /etc/os-release; echo "$VERSION")"
+      echo "Python (system)=$(v python3 --version | sed 's/Python //')"
+      command -v mariadb >/dev/null && echo "MariaDB=$(v mariadb --version)"
+      command -v redis-server >/dev/null && echo "Redis=$(v redis-server --version | sed -n 's/.*v=\([^ ]*\).*/\1/p')"
+      command -v wkhtmltopdf >/dev/null && echo "wkhtmltopdf=$(v wkhtmltopdf --version | sed 's/wkhtmltopdf //')"
+      command -v nginx >/dev/null && echo "nginx=$(v nginx -v | sed 's/.*nginx\///')"
+      command -v supervisord >/dev/null && echo "supervisor=$(v supervisord --version)"
+      command -v fail2ban-client >/dev/null && echo "fail2ban=$(v fail2ban-client --version | sed 's/Fail2Ban v//')"
+      command -v certbot >/dev/null && echo "certbot=$(v certbot --version | sed 's/certbot //')"
+      command -v bench >/dev/null && echo "bench CLI=$(v bench --version)"
+      exit 0
+    executable: /bin/bash
+  register: lp_ver_system
+  changed_when: false
+  check_mode: false
+
+- name: Report - bench user's software versions
+  become_user: "{{ common.frappe_user }}"
+  ansible.builtin.shell:
+    cmd: |
+      v() { "$@" 2>&1 | head -1; }
+      [ -s ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh >/dev/null 2>&1
+      command -v node >/dev/null && echo "Node.js=$(v node -v)"
+      command -v yarn >/dev/null && echo "Yarn=$(v yarn -v)"
+      [ -x ~/{{ common.bench_dir }}/env/bin/python ] && echo "Python (bench)=$(v ~/{{ common.bench_dir }}/env/bin/python --version | sed 's/Python //')"
+      exit 0
+    executable: /bin/bash
+  register: lp_ver_user
+  changed_when: false
+  check_mode: false
+  when: lp_frappe_id.rc == 0
+
+- name: Report - Frappe app versions
+  become_user: "{{ common.frappe_user }}"
+  ansible.builtin.command:
+    cmd: bench version --format json
+    chdir: "/home/{{ common.frappe_user }}/{{ common.bench_dir }}"
+  environment: "{{ lp_bench_env | default({}) }}"
+  register: lp_ver_apps
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: lp_installed.results[1].stat.exists or not ansible_check_mode
+
+- name: Report - installed versions
+  ansible.builtin.debug:
+    msg:
+      system: "{{ lp_ver_system.stdout_lines | default([]) }}"
+      user: "{{ lp_ver_user.stdout_lines | default([]) }}"
+      apps: "{{ lp_ver_apps.stdout | default('') }}"

@@ -8,6 +8,35 @@
     proto: tcp
   loop: ["80", "443"]
 
+- name: Regenerate the nginx config for the site (bench setup nginx, runbook 22.04 step 25)
+  when: lp_bench_ready | bool and not ansible_check_mode
+  block:
+    - name: Fingerprint the current bench nginx config
+      ansible.builtin.stat:
+        path: "{{ lp_bench_path }}/config/nginx.conf"
+        checksum_algorithm: sha256
+      register: lp_nginx_before
+
+    - name: Run bench setup nginx
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench setup nginx --yes
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      changed_when: false
+
+    - name: Fingerprint the new bench nginx config
+      ansible.builtin.stat:
+        path: "{{ lp_bench_path }}/config/nginx.conf"
+        checksum_algorithm: sha256
+      register: lp_nginx_after
+
+    - name: Reload nginx because its config changed
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+      when: lp_nginx_before.stat.checksum | default('') != lp_nginx_after.stat.checksum | default('')
+
 - name: Check the nginx configuration
   ansible.builtin.command:
     cmd: nginx -t

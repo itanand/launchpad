@@ -220,7 +220,11 @@ export interface DeployCounts {
 export interface Run extends RunSummary {
   result:
     | { servers: PreflightServer[]; summary: RunSummaryCounts }
-    | { tasks: PlanTask[]; summary: DeployCounts }
+    | {
+        tasks: PlanTask[];
+        summary: DeployCounts;
+        installed?: Record<string, { software: Record<string, string>; apps: { app: string; version: string }[] }>;
+      }
     | null;
   steps: RunStep[];
 }
