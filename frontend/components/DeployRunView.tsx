@@ -6,10 +6,14 @@ import {
   ChevronDown,
   CircleDashed,
   Clock,
+  Download,
+  FileText,
   GitBranch,
+  Lightbulb,
   Loader2,
   MinusCircle,
   Rocket,
+  RotateCw,
   ShieldCheck,
   User,
   XCircle,
@@ -19,10 +23,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RunStatusBadge, duration, isActive } from "@/components/runs";
-import { Alert, Badge, Button, Card, CardHeader, cx, formatDate } from "@/components/ui";
+import { Alert, Badge, Button, Card, CardHeader, LinkButton, Select, cx, formatDate } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
 import { ApiError, deploymentsApi, runsApi } from "@/lib/api";
-import type { DeployCounts, Deployment, PlanTask, Run, RunStep } from "@/lib/types";
+import type { DeployCounts, Deployment, InstalledInfo, PlanTask, Run, RunFailure, RunStep } from "@/lib/types";
 
 const STEP_ICON = {
   pending: <CircleDashed className="size-5 text-slate-300" />,
@@ -32,9 +36,87 @@ const STEP_ICON = {
   skipped: <MinusCircle className="size-5 text-slate-300" />,
 };
 
-const STEP_KEYS = ["prepare", "common", "mariadb", "redis", "bench", "supervisor", "frappe_site", "nginx_ssl", "report"];
+// Must match backend app/services/deploy.py STEPS.
+const STEP_KEYS = ["prepare", "common", "mariadb", "redis", "bench", "supervisor", "frappe_site", "nginx_ssl", "backups", "monitoring", "report"];
 
-function InstalledSoftware({ installed }: { installed: Record<string, { software: Record<string, string>; apps: { app: string; version: string }[] }> }) {
+function FailureCard({ run, failure, canResume }: { run: Run; failure: RunFailure | undefined; canResume: boolean }) {
+  const router = useRouter();
+  const failedAt = failure?.step ?? run.steps.find((s) => s.status === "failed")?.position ?? 1;
+  const [from, setFrom] = useState(failedAt);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function resume() {
+    const step = run.steps.find((s) => s.position === from);
+    if (!confirm(`Resume the install on ${run.site_name} from step ${from} (${step?.name})? This is recorded as an approval with your name and the time.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await runsApi.resume(run.id, from);
+      router.push(`/runs/${next.id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not resume");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="mb-6 overflow-hidden ring-2 ring-red-500/20">
+      <div className="flex items-start gap-4 border-b border-red-100 bg-red-50/60 p-6">
+        <XCircle className="mt-0.5 size-6 shrink-0 text-red-600" />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold text-red-900">
+            {run.kind === "plan" ? "The plan failed" : "The install stopped"}
+            {failure?.step_name && <> at step {failure.step}: {failure.step_name}</>}
+          </h3>
+          <p className="mt-1 text-sm whitespace-pre-wrap text-red-800">{run.error_summary}</p>
+        </div>
+      </div>
+      {failure?.hint && (
+        <div className="flex gap-3 border-b border-slate-100 bg-amber-50/50 px-6 py-4 text-sm text-amber-900">
+          <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-600" />
+          <div>
+            <div className="font-medium">Suggested fix</div>
+            <div className="mt-0.5">{failure.hint}</div>
+          </div>
+        </div>
+      )}
+      {failure?.excerpt && (
+        <div className="px-6 pt-4">
+          <div className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">Log excerpt (masked)</div>
+          <pre className="max-h-72 overflow-auto rounded-lg bg-slate-950 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-slate-300">{failure.excerpt}</pre>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3 p-6">
+        {run.kind === "execute" ? (
+          canResume ? (
+            <>
+              <span className="text-sm text-slate-600">Resume from</span>
+              <Select value={from} onChange={(e) => setFrom(Number(e.target.value))} className="w-auto">
+                {run.steps.filter((s) => s.position <= failedAt).map((s) => (
+                  <option key={s.position} value={s.position}>
+                    {s.position}. {s.name}{s.position === failedAt ? " (failed)" : ""}
+                  </option>
+                ))}
+              </Select>
+              <Button onClick={resume} loading={busy}>
+                <RotateCw className="size-4" /> Resume install
+              </Button>
+              <span className="text-xs text-slate-500">Earlier steps are skipped. Every step is idempotent, so starting earlier is also safe.</span>
+            </>
+          ) : (
+            <span className="text-sm text-slate-500">Production servers: only an admin can resume this install.</span>
+          )
+        ) : (
+          <span className="text-sm text-slate-600">Fix the cause, then create a new plan from the deployment page.</span>
+        )}
+        {error && <Alert tone="error" className="w-full">{error}</Alert>}
+      </div>
+    </Card>
+  );
+}
+
+function InstalledSoftware({ installed }: { installed: InstalledInfo }) {
   const hosts = Object.entries(installed);
   if (!hosts.length) return null;
   return (
@@ -193,6 +275,7 @@ export function DeployRunView({ initial }: { initial: Run }) {
   const pct = Math.round((done / run.steps.length) * 100);
   const production = dep?.is_production ?? false;
   const canApprove = isPlan && run.status === "succeeded" && (!production || user.role === "admin");
+  const failure = run.result && "failure" in run.result ? run.result.failure : undefined;
 
   async function approve() {
     if (!confirm(`Approve this plan and install on ${run.site_name}? Your name and the time are recorded.`)) return;
@@ -232,6 +315,11 @@ export function DeployRunView({ initial }: { initial: Run }) {
               <Clock className="size-3.5" /> {formatDate(run.created_at)}
               {run.started_at && <> · {duration(run.started_at, run.finished_at)}</>}
             </span>
+            {run.resumed_from_run_id && (
+              <Link href={`/runs/${run.resumed_from_run_id}`} className="inline-flex items-center gap-1 text-brand-600 hover:underline">
+                <RotateCw className="size-3.5" /> resumed from step {run.start_at_step}
+              </Link>
+            )}
           </div>
         </div>
         {!isPlan && run.approved_by_name && (
@@ -251,15 +339,16 @@ export function DeployRunView({ initial }: { initial: Run }) {
       {/* Outcome banners */}
       {!active && run.status === "succeeded" && !isPlan && (
         <Alert tone="success" title={counts?.noop ? "Already up to date. Nothing changed (idempotent re-run)." : "Installed successfully"} className="mb-6">
-          {!counts?.noop && <>The site should be reachable at <strong>{run.site_name}</strong>. Verification and the handover report arrive in Phase 5.</>}
+          <div>Verification started automatically: HTTPS, login, workers, scheduler, socket.io, database, Redis and backups.</div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <LinkButton href={`/deployments/${run.deployment_id}`} size="sm" variant="secondary">See verification</LinkButton>
+            <LinkButton href={`/reports/${run.deployment_id}`} size="sm" variant="secondary">
+              <FileText className="size-4" /> Handover report
+            </LinkButton>
+          </div>
         </Alert>
       )}
-      {!active && run.status === "failed" && (
-        <Alert tone="error" title={isPlan ? "The plan failed" : "The install stopped"} className="mb-6">
-          <div className="whitespace-pre-wrap">{run.error_summary}</div>
-          <div className="mt-2">Fix the cause, then create a new plan and approve it. Completed steps are skipped on the re-run, because every step is idempotent.</div>
-        </Alert>
-      )}
+      {!active && run.status === "failed" && <FailureCard run={run} failure={failure} canResume={!production || user.role === "admin"} />}
 
       {/* Approval gate */}
       {isPlan && run.status === "succeeded" && (
@@ -321,9 +410,16 @@ export function DeployRunView({ initial }: { initial: Run }) {
               {run.steps.find((s) => s.position === shown)?.name}
               {active && <span className="ml-2 inline-flex items-center gap-1 text-xs text-emerald-400"><span className="size-1.5 animate-pulse rounded-full bg-emerald-400" /> live</span>}
             </div>
-            <label className="flex items-center gap-2 text-xs text-slate-400">
-              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="accent-brand-500" /> follow
-            </label>
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-2 text-xs text-slate-400">
+                <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="accent-brand-500" /> follow
+              </label>
+              {!active && (
+                <a href={runsApi.logUrl(run.id)} className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white">
+                  <Download className="size-3.5" /> full log
+                </a>
+              )}
+            </div>
           </div>
           <pre ref={logRef} className="h-[30rem] overflow-auto bg-slate-950 p-5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-slate-300">
             {shownLog || (active ? "Waiting for output…" : "No output for this step.")}

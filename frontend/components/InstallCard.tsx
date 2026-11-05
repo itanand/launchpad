@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowRight, GitBranch, Rocket } from "lucide-react";
+import { ArrowRight, BadgeCheck, FileText, GitBranch, Rocket } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { RunStatusBadge, duration, isActive } from "@/components/runs";
-import { Alert, Button, Card, formatDate } from "@/components/ui";
+import { Alert, Button, Card, LinkButton, formatDate } from "@/components/ui";
 import { ApiError, runsApi } from "@/lib/api";
 import type { DeploymentStatus, RunSummary } from "@/lib/types";
 
@@ -21,6 +21,11 @@ function RunRow({ run, label }: { run: RunSummary; label: string }) {
         {formatDate(run.created_at)}
         {run.finished_at && <> · {duration(run.started_at, run.finished_at)}</>}
       </span>
+      {run.summary && run.kind === "verify" && (
+        <span className="ml-auto shrink-0 text-xs text-slate-500">
+          {run.summary.fail ? `${run.summary.fail} failed` : run.summary.warn ? `${run.summary.warn} warnings` : "all checks pass"}
+        </span>
+      )}
       {run.summary && typeof run.summary.changed === "number" && (
         <span className="ml-auto shrink-0 text-xs text-slate-500">
           {run.summary.noop ? "no changes" : `${run.summary.changed} change${run.summary.changed === 1 ? "" : "s"}`}
@@ -43,9 +48,24 @@ export function InstallCard({ deploymentId, status, tier }: { deploymentId: stri
 
   const plan = runs?.find((r) => r.kind === "plan");
   const exec = runs?.find((r) => r.kind === "execute");
+  const ver = runs?.find((r) => r.kind === "verify");
+  const installed = runs?.some((r) => r.kind === "execute" && r.status === "succeeded");
+  const [verifying, setVerifying] = useState(false);
   const busyRun = runs?.find((r) => r.kind !== "preflight" && isActive(r.status));
   const awaitingApproval = plan && plan.status === "succeeded" && !runs?.some((r) => r.plan_run_id === plan.id);
   const canPlan = PLANNABLE.includes(status) && !busyRun && tier === 1;
+
+  async function startVerify() {
+    setVerifying(true);
+    setError(null);
+    try {
+      const run = await runsApi.startVerify(deploymentId);
+      router.push(`/runs/${run.id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not start verification");
+      setVerifying(false);
+    }
+  }
 
   async function startPlan() {
     setBusy(true);
@@ -76,6 +96,7 @@ export function InstallCard({ deploymentId, status, tier }: { deploymentId: stri
         <div className="space-y-2 px-6 pb-4">
           {plan && <RunRow run={plan} label="Plan" />}
           {exec && <RunRow run={exec} label="Install" />}
+          {ver && <RunRow run={ver} label="Verify" />}
         </div>
       )}
       <div className="space-y-3 border-t border-slate-100 bg-slate-50/50 px-6 py-4">
@@ -93,6 +114,16 @@ export function InstallCard({ deploymentId, status, tier }: { deploymentId: stri
         <Button variant={awaitingApproval ? "secondary" : "primary"} onClick={startPlan} loading={busy} disabled={!canPlan} className="w-full">
           <GitBranch className="size-4" /> {plan ? "Create a new plan" : "Create plan"}
         </Button>
+        {installed && (
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" onClick={startVerify} loading={verifying} disabled={!!ver && isActive(ver.status)}>
+              <BadgeCheck className="size-4" /> Verify
+            </Button>
+            <LinkButton href={`/reports/${deploymentId}`} variant="secondary">
+              <FileText className="size-4" /> Report
+            </LinkButton>
+          </div>
+        )}
       </div>
     </Card>
   );

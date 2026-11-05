@@ -31,12 +31,14 @@ class FakeRunner:
         self.fail_in = None
         self.changed = True
 
-    def __call__(self, playbook, inventory, private_key, *, extravars, check, on_event, timeout):
-        self.calls.append({"playbook": playbook, "inventory": inventory, "extravars": extravars, "check": check})
+    def __call__(self, playbook, inventory, private_key, *, extravars, check, on_event, timeout, tags=None):
+        self.calls.append({"playbook": playbook, "inventory": inventory, "extravars": extravars, "check": check, "tags": tags})
         secret = extravars["lp_db_root_password"]
         on_event(ev("playbook_on_task_start", task="Gathering Facts"))
         on_event(ev("runner_on_ok", task="Gathering Facts", stdout="ok: [erp-01]"))
-        for role, _ in deploy.STEPS[1:]:
+        for role, _ in deploy.STEPS[1:-1]:
+            if tags is not None and role not in tags:
+                continue
             on_event(ev("playbook_on_task_start", role=role, task=f"{role} main"))
             if role == self.fail_in:
                 on_event(ev("runner_on_failed", role=role, task=f"{role} main",

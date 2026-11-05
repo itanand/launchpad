@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronDown, Clock, Radar, RotateCw, Server as ServerIcon, User } from "lucide-react";
+import { ArrowLeft, BadgeCheck, ChevronDown, Clock, Download, Globe, Radar, RotateCw, Server as ServerIcon, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
@@ -11,7 +11,13 @@ import { Alert, Badge, Button, Card, CardHeader, Spinner, cx, formatDate } from 
 import { ApiError, runsApi } from "@/lib/api";
 import type { Check, Run } from "@/lib/types";
 
-const CHECK_ORDER = ["ssh", "os", "sudo", "cpu", "ram", "disk", "ports", "network", "dns"];
+const CHECK_ORDER = [
+  // preflight
+  "ssh", "os", "sudo", "cpu", "ram", "disk", "ports", "network", "dns",
+  // verify
+  "services", "processes", "redis", "database", "scheduler", "backup", "db_bind", "monitoring",
+  "https", "certificate", "login", "socketio",
+];
 
 function Summary({ run }: { run: Run }) {
   const s = run.result && "servers" in run.result ? run.result.summary : null;
@@ -74,17 +80,19 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     if (!run) return;
     setRerunning(true);
     try {
-      const next = await runsApi.startPreflight(run.deployment_id);
+      const next = run.kind === "verify" ? await runsApi.startVerify(run.deployment_id) : await runsApi.startPreflight(run.deployment_id);
       router.push(`/runs/${next.id}`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not start preflight");
+      setError(e instanceof ApiError ? e.message : "Could not start the run");
       setRerunning(false);
     }
   }
 
   if (error) return <Alert tone="error">{error}</Alert>;
   if (!run) return <Spinner />;
-  if (run.kind !== "preflight") return <DeployRunView key={run.id} initial={run} />;
+  if (run.kind !== "preflight" && run.kind !== "verify") return <DeployRunView key={run.id} initial={run} />;
+  const isVerify = run.kind === "verify";
+  const title = isVerify ? "Verification" : "Preflight";
 
   const servers = run.result && "servers" in run.result ? run.result.servers : [];
   const checkIds = CHECK_ORDER.filter((cid) => servers.some((s) => s.checks.some((c) => c.id === cid)));
@@ -102,7 +110,8 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4 animate-fade-in">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium text-brand-600">
-            <Radar className="size-4" /> Preflight
+            {isVerify ? <BadgeCheck className="size-4" /> : <Radar className="size-4" />} {title}
+            {isVerify && <span className="font-normal text-slate-500">· post-install checks, read-only</span>}
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{run.site_name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
@@ -120,9 +129,14 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           </div>
         </div>
         {!active && (
-          <Button variant="secondary" onClick={rerun} loading={rerunning}>
-            <RotateCw className="size-4" /> Run again
-          </Button>
+          <div className="flex gap-2">
+            <a href={runsApi.logUrl(run.id)} className="inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-slate-600 hover:bg-slate-100">
+              <Download className="size-4" /> Log
+            </a>
+            <Button variant="secondary" onClick={rerun} loading={rerunning}>
+              <RotateCw className="size-4" /> Run again
+            </Button>
+          </div>
         )}
       </div>
 
@@ -132,8 +146,12 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             <div className="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-brand-50">
               <Radar className="size-7 animate-pulse text-brand-600" />
             </div>
-            <div className="font-medium">{run.status === "pending" ? "Waiting for a worker…" : "Checking servers…"}</div>
-            <p className="mt-1 text-sm text-slate-500">Connecting over SSH and collecting facts. This usually takes under a minute.</p>
+            <div className="font-medium">{run.status === "pending" ? "Waiting for a worker…" : isVerify ? "Verifying the install…" : "Checking servers…"}</div>
+            <p className="mt-1 text-sm text-slate-500">
+              {isVerify
+                ? "Checking services and bench processes over SSH, then loading the site, logging in and opening socket.io from Launchpad."
+                : "Connecting over SSH and collecting facts. This usually takes under a minute."}
+            </p>
           </div>
           <div className="h-1 overflow-hidden bg-slate-100">
             <div className="h-full w-1/3 animate-[pulse_1.5s_ease-in-out_infinite] bg-gradient-to-r from-brand-500 to-violet-500" />
@@ -147,15 +165,17 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           title={
             run.result.summary.passed
               ? run.result.summary.warn
-                ? "Preflight passed, with warnings"
-                : "All checks passed. The servers are ready for planning."
-              : "Preflight failed. Fix the failing checks below and run it again."
+                ? `${title} passed, with warnings`
+                : isVerify
+                  ? "Verified: the site, login, workers, scheduler, socket.io, database, Redis and backups all check out."
+                  : "All checks passed. The servers are ready for planning."
+              : `${title} failed. Fix the failing checks below and run it again.`
           }
           className="mb-6"
         />
       )}
       {!active && !run.result && run.error_summary && (
-        <Alert tone="error" title="Preflight couldn't run" className="mb-6">
+        <Alert tone="error" title={`${title} couldn't run`} className="mb-6">
           {run.error_summary}
         </Alert>
       )}
@@ -205,13 +225,13 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                 <Card key={s.hostname} className="overflow-hidden">
                   <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
                     <div className={cx("grid size-9 place-items-center rounded-lg text-white", failed ? "bg-red-600" : "bg-slate-900")}>
-                      <ServerIcon className="size-4" />
+                      {s.roles.includes("site") ? <Globe className="size-4" /> : <ServerIcon className="size-4" />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="font-mono font-medium">{s.hostname}</div>
                       <div className="font-mono text-xs text-slate-500">{s.address}</div>
                     </div>
-                    {failed ? <Badge tone="red">{failed} failed</Badge> : <Badge tone="green">Ready</Badge>}
+                    {failed ? <Badge tone="red">{failed} failed</Badge> : <Badge tone="green">{isVerify ? "Healthy" : "Ready"}</Badge>}
                   </div>
                   <ul className="divide-y divide-slate-50">
                     {CHECK_ORDER.map((cid) => find(s.checks, cid))

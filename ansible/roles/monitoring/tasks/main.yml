@@ -1,0 +1,121 @@
+# Monitoring on every server (decided 2026-11-05; docs/decisions.md D12):
+# - Prometheus node_exporter, on 127.0.0.1 by default. Launchpad reads it over SSH, so no
+#   port is opened. With lp_monitoring_allow_from (MONITORING_SCRAPE_IPS) it listens on all
+#   interfaces and ufw allows only those IPs.
+# - sysstat history (CPU, memory, disk, network every 10 minutes) for Phase 9 usage reports.
+#
+# Vars: lp_monitoring_allow_from (list of IPs, may be empty).
+
+- name: Resolve monitoring settings
+  ansible.builtin.set_fact:
+    lp_mon: "{{ lp_c.monitoring }}"
+    lp_mon_listen: >-
+      {{ ('0.0.0.0' if (lp_monitoring_allow_from | default([]) | length) > 0 else '127.0.0.1')
+         ~ ':' ~ lp_c.monitoring.node_exporter_port }}
+    lp_mon_dir: "node_exporter-{{ lp_c.monitoring.node_exporter_version }}.linux-{{ lp_deb_arch }}"
+
+# ---------------------------------------------------------------- sysstat
+- name: Install sysstat
+  ansible.builtin.apt:
+    name: sysstat
+    state: present
+
+- name: Enable sysstat collection
+  ansible.builtin.lineinfile:
+    path: /etc/default/sysstat
+    regexp: "^ENABLED="
+    line: 'ENABLED="true"'
+    create: true
+    mode: "0644"
+  notify: Restart sysstat
+
+- name: Check for the sysstat config (plan mode on a fresh server hasn't installed it)
+  ansible.builtin.stat:
+    path: /etc/sysstat/sysstat
+  register: lp_sysstat_conf
+
+- name: Keep {{ lp_mon.sysstat_history_days }} days of sysstat history
+  ansible.builtin.lineinfile:
+    path: /etc/sysstat/sysstat
+    regexp: "^HISTORY="
+    line: "HISTORY={{ lp_mon.sysstat_history_days }}"
+  when: not ansible_check_mode or lp_sysstat_conf.stat.exists
+
+- name: Ensure sysstat is running
+  ansible.builtin.service:
+    name: sysstat
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- node_exporter
+- name: Create the node_exporter system user
+  ansible.builtin.user:
+    name: node_exporter
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Download node_exporter {{ lp_mon.node_exporter_version }} (checksum verified)
+  ansible.builtin.get_url:
+    url: "https://github.com/prometheus/node_exporter/releases/download/v{{ lp_mon.node_exporter_version }}/{{ lp_mon_dir }}.tar.gz"
+    dest: "/opt/{{ lp_mon_dir }}.tar.gz"
+    checksum: "sha256:https://github.com/prometheus/node_exporter/releases/download/v{{ lp_mon.node_exporter_version }}/sha256sums.txt"
+    mode: "0644"
+
+- name: Unpack node_exporter
+  ansible.builtin.unarchive:
+    src: "/opt/{{ lp_mon_dir }}.tar.gz"
+    dest: /opt
+    remote_src: true
+    creates: "/opt/{{ lp_mon_dir }}/node_exporter"
+  when: not ansible_check_mode
+
+- name: Install the node_exporter binary
+  ansible.builtin.copy:
+    src: "/opt/{{ lp_mon_dir }}/node_exporter"
+    dest: /usr/local/bin/node_exporter
+    remote_src: true
+    mode: "0755"
+  when: not ansible_check_mode
+  notify: Restart node_exporter
+
+- name: Install the node_exporter service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/node_exporter.service
+    mode: "0644"
+    content: |
+      # Managed by Launchpad (role: monitoring)
+      [Unit]
+      Description=Prometheus node_exporter
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      User=node_exporter
+      Group=node_exporter
+      ExecStart=/usr/local/bin/node_exporter --web.listen-address={{ lp_mon_listen }} --collector.systemd --collector.processes
+      Restart=on-failure
+      NoNewPrivileges=true
+      ProtectSystem=strict
+      ProtectHome=read-only
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart node_exporter
+
+- name: Start node_exporter
+  ansible.builtin.systemd_service:
+    name: node_exporter
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Firewall - allow node_exporter from the monitoring IPs only
+  community.general.ufw:
+    rule: allow
+    port: "{{ lp_mon.node_exporter_port | string }}"
+    proto: tcp
+    from_ip: "{{ item }}"
+  loop: "{{ lp_monitoring_allow_from | default([]) }}"

@@ -50,6 +50,16 @@ def _clean_tables():
             conn.execute(table.delete())
 
 
+@pytest.fixture(autouse=True)
+def _no_real_queue(monkeypatch):
+    """Never talk to a real broker in tests. Queued verify runs are recorded, not executed."""
+    from app.workers import tasks
+
+    queued: list = []
+    monkeypatch.setattr(tasks, "enqueue_verify", lambda run_id: queued.append(run_id) or "verify-task")
+    return queued
+
+
 @pytest.fixture
 def db():
     with SessionLocal() as session:

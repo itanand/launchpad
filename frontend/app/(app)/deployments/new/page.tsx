@@ -58,6 +58,7 @@ type Form = {
   backup_enabled: boolean;
   frequency: BackupFrequency;
   retention_days: string;
+  local_retention_days: string;
   s3_bucket: string;
   s3_region: string;
   s3_endpoint_url: string;
@@ -101,7 +102,8 @@ const emptyForm = (clientId: string): Form => ({
   ssl_email: "",
   backup_enabled: true,
   frequency: "daily",
-  retention_days: "14",
+  retention_days: "30",
+  local_retention_days: "7",
   s3_bucket: "",
   s3_region: "",
   s3_endpoint_url: "",
@@ -134,6 +136,7 @@ function toPayload(f: Form) {
       enabled: f.backup_enabled,
       frequency: f.frequency,
       retention_days: num(f.retention_days),
+      local_retention_days: num(f.local_retention_days),
       s3_bucket: opt(f.s3_bucket),
       s3_region: opt(f.s3_region),
       s3_endpoint_url: opt(f.s3_endpoint_url),
@@ -184,6 +187,7 @@ function fromUpload(f: Form, data: Record<string, unknown>): Form {
     if (typeof b.enabled === "boolean") out.backup_enabled = b.enabled;
     if (typeof b.frequency === "string") out.frequency = b.frequency as BackupFrequency;
     if (b.retention_days !== undefined) out.retention_days = str(b.retention_days);
+    if (b.local_retention_days !== undefined) out.local_retention_days = str(b.local_retention_days);
     out.s3_bucket = str(b.s3_bucket) || out.s3_bucket;
     out.s3_region = str(b.s3_region) || out.s3_region;
     out.s3_endpoint_url = str(b.s3_endpoint_url) || out.s3_endpoint_url;
@@ -550,8 +554,11 @@ function Wizard() {
                         <option value="weekly">Weekly</option>
                       </Select>
                     </Field>
-                    <Field label="Keep for (days)" error={err("backup.retention_days", 0)}>
+                    <Field label="Keep in S3 (days)" error={err("backup.retention_days", 0)} hint="Runs at 02:00 server time.">
                       <Input type="number" min={1} max={365} value={form.retention_days} onChange={(e) => set("retention_days", e.target.value)} invalid={!!err("backup.retention_days", 0)} />
+                    </Field>
+                    <Field label="Keep on server (days)" error={err("backup.local_retention_days", 0)}>
+                      <Input type="number" min={1} max={90} value={form.local_retention_days} onChange={(e) => set("local_retention_days", e.target.value)} invalid={!!err("backup.local_retention_days", 0)} />
                     </Field>
                     <Field label="S3 region">
                       <Input value={form.s3_region} onChange={(e) => set("s3_region", e.target.value)} placeholder="ap-south-1" className="font-mono" />
@@ -844,7 +851,7 @@ function Wizard() {
                   <div className="mt-2 text-sm text-slate-700">
                     {form.backup_enabled ? (
                       <>
-                        {form.s3_bucket ? <Kbd>s3://{form.s3_bucket}/{form.s3_prefix}</Kbd> : "No bucket yet"} · keep {form.retention_days} days
+                        {form.s3_bucket ? <Kbd>s3://{form.s3_bucket}/{form.s3_prefix}</Kbd> : "No bucket yet"} · keep {form.retention_days} days in S3, {form.local_retention_days} on the server
                         {form.s3_access_key_id && <> · credentials provided</>}
                       </>
                     ) : (

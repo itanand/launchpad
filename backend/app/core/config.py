@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Host keys of client servers, trusted on first use. Must persist (volume in compose).
     ssh_known_hosts_file: Path = _ROOT / ".data" / "known_hosts"
 
+    # Monitoring: IPs allowed to scrape node_exporter on client servers (comma-separated).
+    # Empty = node_exporter listens on 127.0.0.1 only and Launchpad reads it over SSH.
+    monitoring_scrape_ips: str = ""
+
     @field_validator("first_admin_email", "first_admin_password", mode="before")
     @classmethod
     def _blank_to_none(cls, v):
@@ -53,6 +57,10 @@ class Settings(BaseSettings):
         if self.app_env == "production" and len(self.jwt_secret_key) < 32:
             raise ValueError("JWT_SECRET_KEY must be at least 32 characters in production")
         return self
+
+    @property
+    def monitoring_scrape_ip_list(self) -> list[str]:
+        return [ip.strip() for ip in self.monitoring_scrape_ips.split(",") if ip.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:

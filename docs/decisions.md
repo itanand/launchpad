@@ -15,10 +15,10 @@ answered by 8848 Digital before the phase that needs them.
 | Ports exposed / internal (SSH, HTTP/S, MariaDB, Redis) | Decided 2026-11-04 | 22/80/443 on the web (or web+app) server; 3306 (MariaDB) and 6379 (Redis) free, reachable only on private IPs between tier servers | Phase 3 |
 | SSL provider (Let's Encrypt via certbot?) | Decided 2026-11-04 | `bench setup lets-encrypt <site>` (runbooks) | Phase 4 |
 | Minimum resources per tier/role (vCPU, RAM, disk) | Decided 2026-11-04 | Every server, any role or tier: ≥ 1 vCPU, ≥ 2 GB RAM, ≥ 24 GB disk. Warn (don't reject) below 4 GB RAM | Phase 2 (validation) |
-| Backup target (S3 / S3-compatible / other) and retention | Partly decided 2026-11-04 | Target: S3. Retention and schedule still open | Phase 5 |
-| Monitoring stack | **Open** | — | Phase 5 |
+| Backup target (S3 / S3-compatible / other) and retention | Decided 2026-11-05 | S3 (or S3-compatible). Daily at 02:00 server time; 7 days on the server, 30 days in S3 (defaults, editable per deployment). See D12 | Phase 5 |
+| Monitoring stack | Decided 2026-11-05 | Prometheus node_exporter on every server (127.0.0.1 unless scrape IPs are configured) + sysstat history. See D12 | Phase 5 |
 | Server / hostname naming convention | **Open**, 8848 to decide | Until then, free-text hostnames are allowed (validated only as RFC 1123 hostnames) | Phase 2 |
-| Tier 3 shared files: NFS or S3 | **Open** | — | Phase 6 |
+| Tier 3 shared files: NFS or S3 | Decided 2026-11-05 | NFS: the first app server exports the bench `sites` directory to the other app servers. See D13 | Phase 6 |
 
 ## Platform decisions (Phase 1)
 
@@ -142,3 +142,42 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   deployment and stores them as encrypted Secrets. They're never shown in the UI. An engineer with
   shell access to the Launchpad host can reveal one with `python -m app.cli reveal-secret`, which is
   audited, until the Phase 5 handover report references them.
+
+### D12. Verification, backups, monitoring, resume, reports (Phase 5, 2026-11-05)
+- **Verification** (flow step 6) runs automatically after every successful install, and on demand.
+  It's read-only, so it needs no approval. `ansible/playbooks/verify.yml` only collects facts
+  (service states, `supervisorctl status`, Redis PING on the URLs in `common_site_config.json`,
+  `bench list-apps` as the DB check, the scheduler state, the last backup status, node_exporter).
+  `app/services/verify.py` decides pass/fail. The site itself is checked from the Launchpad host
+  the way a user reaches it: `/api/method/ping`, the TLS certificate's expiry (warn under 14 days),
+  an Administrator login with the stored password (then logout), and the socket.io polling
+  handshake through nginx.
+- **Backups**: `/usr/local/bin/lp-backup` (a fixed script in `roles/backups/files`, not generated
+  at runtime) runs `bench --site <site> backup --with-files` from the frappe user's cron, uploads the
+  new files with boto3 to `s3://<bucket>/<prefix>/<client code>/<site>/YYYY/MM/DD/`, deletes S3
+  objects older than the S3 retention, deletes local backups older than the local retention, and
+  writes `~frappe/.launchpad/last_backup.json` for verification. S3 keys live in
+  `/etc/launchpad/backup.json` (owner frappe, 0600). The install runs one test backup, and again
+  on later installs only if the last one failed (so a re-run stays a no-op). Without a bucket and keys,
+  backups stay on the server and verification warns.
+  Needed IAM permissions on the prefix: `s3:PutObject`, `s3:ListBucket`, `s3:DeleteObject`.
+- **Monitoring**: node_exporter (version in `versions.yml`, checksum-verified download, systemd
+  unit, `--collector.systemd --collector.processes`) on every server. It listens on `127.0.0.1:9100`
+  by default, so no port is opened; Launchpad reads it over SSH. With `MONITORING_SCRAPE_IPS` it
+  listens on all interfaces and ufw allows only those IPs. sysstat keeps 28 days of 10-minute
+  CPU/memory/disk/network samples, which Phase 9 usage reports read.
+- **Resume from a failed step**: "Resume" on a failed install creates a new execute run that
+  records its own approval (user + time), keeps the original plan link, and runs the playbook with
+  `--tags` for the failed step onwards. The prepare and report tasks are untagged, so they always
+  run. The two bench tasks that compute the Node/bench PATH are tagged `always`, because later roles
+  need it. You can't skip past the failed step, and only the latest install can be resumed.
+  Production still needs an admin. A failed run stores a log excerpt and a suggested fix
+  (`app/services/hints.py`, ordered regex rules).
+- **Run history**: every run keeps its masked per-step logs. `GET /api/runs/{id}/log` downloads
+  them as one text file (audited).
+- **Handover report**: built from the deployment, the latest successful install, the latest
+  verification and the secrets table. Credentials are *referenced* (label, secret name, when stored,
+  the audited `reveal-secret` command), never printed. Markdown and PDF (fpdf2, core fonts, so
+  non-Latin-1 characters are transliterated) render from the same section list. Downloads are audited.
+- **Audit log page**: `GET /api/audit-logs` (admin only), filter by action or action prefix
+  (`run.`), actor email, target, and time range; paginated.

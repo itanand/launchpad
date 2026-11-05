@@ -1,10 +1,13 @@
 import type {
+  AuditPage,
   Client,
   Deployment,
   DeploymentSummary,
+  HandoverReport,
   Issue,
   LoginResponse,
   Meta,
+  ReportListItem,
   Run,
   RunSummary,
   SshKey,
@@ -77,7 +80,25 @@ export const runsApi = {
   startPreflight: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/preflight`, { method: "POST" }),
   startPlan: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/plan`, { method: "POST" }),
   approve: (planRunId: string) => api<Run>(`/runs/${planRunId}/approve`, { method: "POST" }),
+  resume: (runId: string, startAtStep?: number) => api<Run>(`/runs/${runId}/resume`, json("POST", { start_at_step: startAtStep ?? null })),
+  startVerify: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/verify`, { method: "POST" }),
   streamUrl: (runId: string) => `/api/runs/${runId}/stream`,
+  logUrl: (runId: string) => `/api/runs/${runId}/log`,
+};
+
+export const reportsApi = {
+  list: () => api<ReportListItem[]>("/reports"),
+  get: (deploymentId: string) => api<HandoverReport>(`/deployments/${deploymentId}/report`),
+  markdownUrl: (deploymentId: string) => `/api/deployments/${deploymentId}/report.md`,
+  pdfUrl: (deploymentId: string) => `/api/deployments/${deploymentId}/report.pdf`,
+};
+
+export const auditApi = {
+  list: (params: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return api<AuditPage>(`/audit-logs?${q}`);
+  },
 };
 
 export const deploymentsApi = {

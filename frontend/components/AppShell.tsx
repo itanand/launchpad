@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, FileText, LayoutDashboard, LogOut, Menu, PlayCircle, Plus, Rocket, X } from "lucide-react";
+import { Building2, FileText, LayoutDashboard, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/runs", label: "Runs", icon: PlayCircle },
   { href: "/reports", label: "Reports", icon: FileText },
 ];
+const ADMIN_NAV = [{ href: "/audit", label: "Audit log", icon: ShieldCheck }];
 
 function initials(name: string) {
   return name
@@ -56,7 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
       </div>
       <nav className="flex-1 space-y-0.5 px-3">
-        {NAV.map(({ href, label, icon: Icon }) => {
+        {[...NAV, ...(user.role === "admin" ? ADMIN_NAV : [])].map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(href + "/");
           return (
             <Link

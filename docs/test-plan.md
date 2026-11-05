@@ -123,3 +123,38 @@ Fixes from the first real v16 install on the 8848 test server (2026-11-04):
   failed") once python3.14 was installed: interpreter discovery picked deadsnakes 3.14 for
   Ansible's own modules. Pinned `ansible_python_interpreter=/usr/bin/python3`. Reproduced on a
   throwaway container with python3.14 pre-installed (old code fails at step 1, new code plans 9/9).
+
+## Phase 5 — Verification, history, reports
+
+Automated (`backend/tests/test_phase5.py`):
+- [x] Install passes backup settings (prefix `<client>/<site>`, 30/7-day retention, 02:00) and
+      monitoring vars; S3 keys reach Ansible but never appear in a run, log or stream
+- [x] A successful install queues a verification run automatically
+- [x] A failed install stores the failing step, a masked log excerpt and a suggested fix
+- [x] Resume runs `--tags` from the failed step on, skips earlier steps, records the approval,
+      refuses to skip the failed step or resume an old run; production needs an admin
+- [x] Verification rules: bench processes (primary vs secondary app server), MariaDB binding per
+      tier, backup status (ok / local only / failed / missing / off), scheduler, Redis, DB
+- [x] Site checks from Launchpad (ping, certificate, login, socket.io), against a mock HTTP server
+- [x] Handover report: 409 before an install; JSON, Markdown and PDF never contain a secret value;
+      downloads are audited
+- [x] Audit log API is admin only and filters by action prefix and actor
+- [x] Full log download
+
+Manual (needs a throwaway VM, ≥ 2 GB RAM, plus a test S3 bucket and keys):
+1. Create a Tier 1 deployment with backups on, bucket + region + keys. Preflight, plan, approve.
+   The **Backups** step runs a test backup: check the files under
+   `s3://<bucket>/<client>/<site>/<today>/`.
+2. Verification starts by itself. Every check passes (site loads, certificate, login, processes,
+   scheduler, socket.io, Redis, DB, backup, node_exporter).
+3. On the server: `curl -s 127.0.0.1:9100/metrics | head` works; `curl <public-ip>:9100` from
+   outside doesn't (no port opened). `sar -u` shows samples after 10 minutes.
+4. Break a run on purpose: e.g. `sudo systemctl stop mariadb && sudo chattr +i /etc/mysql/mariadb.conf.d/50-server.cnf`
+   before installing on a fresh server, so the MariaDB step fails. The run shows the step, the log
+   excerpt and a suggestion. Undo the cause (`chattr -i`), click **Resume install**: steps 2–… are
+   skipped up to MariaDB, and the install completes.
+5. Open **Reports → the site**: the report shows servers, versions, verification, backups,
+   monitoring and credential *references*. Download Markdown and PDF; neither contains a password.
+6. As admin, open **Audit log**: logins, the approval, the resume, secret access and the report
+   downloads are listed. As an engineer, the page and API are refused.
+7. `sudo -u frappe crontab -l` on the server shows the `launchpad-backup` entry at 02:00.

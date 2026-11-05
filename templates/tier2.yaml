@@ -13,7 +13,8 @@ ssl_enabled: true
 backup:
   enabled: true
   frequency: daily
-  retention_days: 14
+  retention_days: 30          # days kept in S3
+  local_retention_days: 7     # days kept on the server
   s3_bucket: acme-erp-backups
   s3_region: ap-south-1
 tier: 2

@@ -21,6 +21,11 @@ OS_DISTRIBUTION = "Ubuntu"
 
 DEFAULT_SSH_USER = "ubuntu"
 
+# Backups (decided 2026-11-05): scheduled at 02:00 server time. Retention is per deployment
+# (BackupSettings defaults: 7 days on the server, 30 days in S3).
+BACKUP_HOUR = 2
+BACKUP_MINUTE = 0
+
 # Ports (decided 2026-11-04).
 PUBLIC_PORTS = [80, 443]  # on the server with the `web` role
 MARIADB_PORT = 3306  # db role, private network only

@@ -19,6 +19,10 @@ class AuditAction:
     DEPLOYMENT_DELETED = "deployment.deleted"
     RUN_STARTED = "run.started"
     RUN_APPROVED = "run.approved"
+    RUN_RESUMED = "run.resumed"
+    RUN_LOG_DOWNLOADED = "run.log_downloaded"
+    REPORT_DOWNLOADED = "report.downloaded"
+    AUDIT_VIEWED = "audit.viewed"
 
 
 def record(

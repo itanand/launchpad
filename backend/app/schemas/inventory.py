@@ -83,7 +83,9 @@ class BackupSettings(Strict):
 
     enabled: bool = True
     frequency: BackupFrequency = "daily"
-    retention_days: int = Field(default=14, ge=1, le=365)
+    # Decided 2026-11-05: daily at 02:00 server time, 7 days on the server, 30 days in S3.
+    retention_days: int = Field(default=30, ge=1, le=365, description="Days kept in S3")
+    local_retention_days: int = Field(default=7, ge=1, le=90, description="Days kept on the server")
     s3_bucket: str | None = None
     s3_region: str | None = None
     # For S3-compatible storage (e.g. Wasabi, MinIO). Empty = AWS S3.

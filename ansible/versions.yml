@@ -99,3 +99,24 @@ common:
   mariadb_forbidden_options: [innodb-file-format, innodb-large-prefix, query_cache_size]
   dns_multitenant: true
   recommended_server: {vcpu: 4, ram_gb: 8, disk_gb: 40}
+  # Monitoring (decided 2026-11-05): Prometheus node_exporter on every server, plus sysstat
+  # history that Phase 9 usage reports read. node_exporter listens on 127.0.0.1 unless
+  # Launchpad is given scrape IPs (MONITORING_SCRAPE_IPS), which ufw then allows.
+  monitoring:
+    node_exporter_version: "1.9.1"
+    node_exporter_port: 9100
+    sysstat_history_days: 28
+  # Backups (decided 2026-11-05): bench backup --with-files, uploaded to S3 by
+  # /usr/local/bin/lp-backup (role: backups). Schedule and retention are per deployment
+  # (defaults: daily at 02:00 server time, 7 days on the server, 30 days in S3).
+  backups:
+    python_packages: [python3-boto3]
+    script: /usr/local/bin/lp-backup
+    config_file: /etc/launchpad/backup.json
+    status_file: .launchpad/last_backup.json   # in the frappe user's home
+  # Tier 3 with several app servers (decided 2026-11-05): the first app server exports the
+  # bench sites directory over NFS to the others. Same uid/gid for the frappe user everywhere.
+  shared_files:
+    frappe_uid: 1500
+    server_packages: [nfs-kernel-server]
+    client_packages: [nfs-common]

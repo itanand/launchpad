@@ -61,6 +61,7 @@ export interface BackupSettings {
   enabled: boolean;
   frequency: BackupFrequency;
   retention_days: number;
+  local_retention_days: number;
   s3_bucket: string | null;
   s3_region: string | null;
   s3_endpoint_url: string | null;
@@ -159,7 +160,8 @@ export interface Check {
 export interface PreflightServer {
   hostname: string;
   address: string;
-  roles: ServerRole[];
+  // Verify runs add a pseudo-server for the site itself, with roles ["site"].
+  roles: (ServerRole | "site")[];
   checks: Check[];
 }
 
@@ -180,6 +182,8 @@ export interface RunSummary {
   approved_by_name: string | null;
   approved_at: string | null;
   plan_run_id: string | null;
+  resumed_from_run_id: string | null;
+  start_at_step: number | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -217,14 +221,72 @@ export interface DeployCounts {
   noop: boolean;
 }
 
+export interface RunFailure {
+  step: number | null;
+  step_name: string | null;
+  excerpt: string;
+  hint: string | null;
+}
+
+export type InstalledInfo = Record<string, { software: Record<string, string>; apps: { app: string; version: string }[] }>;
+
 export interface Run extends RunSummary {
   result:
     | { servers: PreflightServer[]; summary: RunSummaryCounts }
     | {
         tasks: PlanTask[];
         summary: DeployCounts;
-        installed?: Record<string, { software: Record<string, string>; apps: { app: string; version: string }[] }>;
+        installed?: InstalledInfo;
+        failure?: RunFailure;
       }
     | null;
   steps: RunStep[];
+}
+
+/* ------------------------------------------------------------------ reports */
+
+export interface ReportListItem {
+  deployment_id: string;
+  site_name: string;
+  client_name: string;
+  tier: Tier;
+  frappe_version: string;
+  installed_at: string | null;
+  verification: RunStatus | null;
+}
+
+export interface ReportSection {
+  title: string;
+  text?: string;
+  kv?: [string, string][];
+  table?: [string[], string[][]];
+}
+
+export interface HandoverReport {
+  generated_at: string;
+  client: { name: string; code: string; contact: string | null; email: string | null };
+  deployment: { id: string; name: string; site_name: string; url: string; frappe_version: string; tier: Tier; layout: string; apps: string[]; ssl: string; production: boolean };
+  verification: { run_id: string; status: RunStatus; finished_at: string; summary: RunSummaryCounts | null } | null;
+  install: { run_id: string; approved_by: string | null; approved_at: string; finished_at: string };
+  sections: ReportSection[];
+}
+
+/* ------------------------------------------------------------------ audit */
+
+export interface AuditEntry {
+  id: string;
+  created_at: string;
+  actor_email: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  details: Record<string, unknown>;
+  ip_address: string | null;
+  user_agent: string | null;
+}
+
+export interface AuditPage {
+  total: number;
+  actions: string[];
+  items: AuditEntry[];
 }

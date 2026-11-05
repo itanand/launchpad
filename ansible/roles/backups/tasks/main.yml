@@ -1,0 +1,98 @@
+# Scheduled backups of the site to S3 (decided 2026-11-05; docs/decisions.md D12).
+# Runs on the (primary) app server, after the site exists. Idempotent.
+#
+# Vars: lp_site_name, lp_backup = {enabled, frequency, hour, minute, local_retention_days,
+#       retention_days, s3_bucket, s3_region, s3_endpoint_url, s3_prefix},
+#       lp_backup_access_key_id*, lp_backup_secret_access_key* (empty when not configured).
+
+- name: Backups
+  when: lp_backup.enabled | default(false) | bool
+  block:
+    - name: Install boto3 (used for S3 uploads)
+      ansible.builtin.apt:
+        name: "{{ lp_c.backups.python_packages }}"
+        state: present
+
+    - name: Create the Launchpad config directory
+      ansible.builtin.file:
+        path: "{{ lp_c.backups.config_file | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: Install the backup script ({{ lp_c.backups.script }})
+      ansible.builtin.copy:
+        src: lp_backup.py
+        dest: "{{ lp_c.backups.script }}"
+        mode: "0755"
+
+    - name: Create the status directory in the frappe user's home
+      when: lp_user_ready | bool
+      ansible.builtin.file:
+        path: "{{ lp_frappe_home }}/{{ lp_c.backups.status_file | dirname }}"
+        state: directory
+        owner: "{{ lp_c.frappe_user }}"
+        group: "{{ lp_c.frappe_user }}"
+        mode: "0700"
+
+    - name: Write the backup configuration (contains the S3 keys; readable by frappe only)
+      when: lp_user_ready | bool
+      ansible.builtin.copy:
+        dest: "{{ lp_c.backups.config_file }}"
+        owner: "{{ lp_c.frappe_user }}"
+        group: "{{ lp_c.frappe_user }}"
+        mode: "0600"
+        content: "{{ lp_backup_config | to_nice_json }}\n"
+      vars:
+        lp_backup_config:
+          site: "{{ lp_site_name }}"
+          bench_path: "{{ lp_bench_path }}"
+          status_file: "{{ lp_frappe_home }}/{{ lp_c.backups.status_file }}"
+          local_retention_days: "{{ lp_backup.local_retention_days | int }}"
+          retention_days: "{{ lp_backup.retention_days | int }}"
+          s3_bucket: "{{ lp_backup.s3_bucket | default('', true) }}"
+          s3_region: "{{ lp_backup.s3_region | default('', true) }}"
+          s3_endpoint_url: "{{ lp_backup.s3_endpoint_url | default('', true) }}"
+          s3_prefix: "{{ lp_backup.s3_prefix | default(lp_site_name, true) }}"
+          access_key_id: "{{ lp_backup_access_key_id | default('') }}"
+          secret_access_key: "{{ lp_backup_secret_access_key | default('') }}"
+      no_log: true
+
+    - name: Schedule the backup ({{ lp_backup.frequency }}, {{ '%02d:%02d' | format(lp_backup.hour | int, lp_backup.minute | int) }} server time)
+      when: lp_user_ready | bool
+      ansible.builtin.cron:
+        name: launchpad-backup
+        user: "{{ lp_c.frappe_user }}"
+        minute: "{{ lp_backup.minute | string }}"
+        hour: >-
+          {{ (lp_backup.hour | string) ~ ',' ~ ((lp_backup.hour | int + 12) % 24 | string)
+             if lp_backup.frequency == 'twice_daily' else lp_backup.hour | string }}
+        weekday: "{{ '0' if lp_backup.frequency == 'weekly' else '*' }}"
+        job: "{{ lp_c.backups.script }} > {{ lp_frappe_home }}/{{ lp_c.backups.status_file | dirname }}/backup.log 2>&1"
+
+    # One test backup on the first install (or when the last one failed). Later runs see a
+    # successful status file and skip it, so a re-run stays a no-op.
+    - name: Read the last backup status
+      ansible.builtin.slurp:
+        src: "{{ lp_frappe_home }}/{{ lp_c.backups.status_file }}"
+      register: lp_backup_status
+      failed_when: false
+
+    - name: Run a test backup now
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: "{{ lp_c.backups.script }}"
+      register: lp_backup_run
+      when:
+        - not ansible_check_mode
+        - lp_bench_ready | bool
+        - >-
+          lp_backup_status.content is not defined or
+          not ((lp_backup_status.content | b64decode | from_json).ok | default(false) | bool)
+      failed_when: lp_backup_run.rc != 0
+
+- name: Remove the backup schedule (backups are off for this deployment)
+  when: not (lp_backup.enabled | default(false) | bool) and lp_user_ready | bool
+  ansible.builtin.cron:
+    name: launchpad-backup
+    user: "{{ lp_c.frappe_user }}"
+    state: absent

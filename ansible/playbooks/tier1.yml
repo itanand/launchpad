@@ -7,7 +7,8 @@
 #
 # Launchpad passes these extra vars (secrets marked *):
 #   lp_frappe_version, lp_site_name, lp_apps, lp_ssl_enabled, lp_ssl_email, lp_tier,
-#   lp_db_root_password*, lp_admin_password*
+#   lp_backup, lp_monitoring_allow_from,
+#   lp_db_root_password*, lp_admin_password*, lp_backup_access_key_id*, lp_backup_secret_access_key*
 #
 # Manual run against a throwaway VM:
 #   cd ansible && ansible-playbook -i <inventory> playbooks/tier1.yml -e @<vars.yml> --check --diff
@@ -32,6 +33,8 @@
     - { role: supervisor, tags: [supervisor] }
     - { role: frappe_site, tags: [frappe_site] }
     - { role: nginx_ssl, tags: [nginx_ssl] }
+    - { role: backups, tags: [backups] }
+    - { role: monitoring, tags: [monitoring] }
   post_tasks:
     - name: Installed versions
       ansible.builtin.import_tasks: ../tasks/report_versions.yml

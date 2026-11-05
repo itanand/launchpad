@@ -165,14 +165,15 @@ rejected with useful messages, and valid ones are saved.
 VMs, and a second run on the same server is a no-op.
 
 ### Phase 5 — Verification, history, reports
-- [ ] Post-install checks: HTTPS loads, login works, workers/scheduler/socketio up,
+- [x] Post-install checks: HTTPS loads, login works, workers/scheduler/socketio up,
       DB and Redis reachable
-- [ ] Backups role + one successful test backup
-- [ ] Monitoring role (stack per `docs/decisions.md`)
-- [ ] Run history with full logs, resume from failed step
-- [ ] Handover report page + Markdown/PDF download (credentials referenced, not
+- [ ] Backups role + one successful test backup (role built and runs the test backup on
+      install; the successful test backup against a VM + S3 bucket is still to do)
+- [x] Monitoring role (stack per `docs/decisions.md`)
+- [x] Run history with full logs, resume from failed step
+- [x] Handover report page + Markdown/PDF download (credentials referenced, not
       printed)
-- [ ] Audit log page (admin only)
+- [x] Audit log page (admin only)
 
 **Done when:** a finished run produces a correct report, and a deliberately broken run
 can be fixed and resumed.

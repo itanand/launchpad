@@ -1,0 +1,119 @@
+# Launchpad post-install verification: read-only fact collection. Changes nothing.
+#
+# Pass/fail decisions are made by backend/app/services/verify.py from the report printed by
+# the last task (same pattern as preflight.yml). HTTPS, login and socket.io are checked from
+# the Launchpad host itself, as a user would reach the site.
+#
+# Inventory host vars: lp_roles (web/app/db), lp_primary_app (the app server that runs the
+# scheduler and bench Redis). Extra vars: lp_site_name.
+#
+# Manual run against a test VM:
+#   ansible-playbook -i <inventory> playbooks/verify.yml -e lp_site_name=<site>
+
+- name: Launchpad verification
+  hosts: all
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_bench_path: "/home/{{ common.frappe_user }}/{{ common.bench_dir }}"
+    lp_is_app: "{{ 'app' in lp_roles }}"
+    lp_services: >-
+      {{ (['nginx'] if ('web' in lp_roles or 'app' in lp_roles) else [])
+         + (['supervisor'] if 'app' in lp_roles else [])
+         + (['mariadb'] if 'db' in lp_roles else [])
+         + ['node_exporter', 'fail2ban'] }}
+    lp_bench_env:
+      PATH: /usr/local/bin:/usr/bin:/bin
+
+  tasks:
+    - name: Service states
+      ansible.builtin.command:
+        cmd: systemctl is-active {{ item }}
+      loop: "{{ lp_services }}"
+      register: lp_svc
+      changed_when: false
+      failed_when: false
+
+    - name: node_exporter metrics endpoint
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ common.monitoring.node_exporter_port }}/metrics"
+        return_content: false
+      register: lp_metrics
+      failed_when: false
+
+    - name: Listening TCP ports
+      ansible.builtin.command: ss -Htln
+      register: lp_ss
+      changed_when: false
+      failed_when: false
+
+    - name: App server checks
+      when: lp_is_app | bool
+      block:
+        - name: Bench processes (supervisorctl status)
+          ansible.builtin.command: supervisorctl status
+          register: lp_supervisor
+          changed_when: false
+          failed_when: false
+
+        - name: Read the common site config (Redis URLs)
+          ansible.builtin.slurp:
+            src: "{{ lp_bench_path }}/sites/common_site_config.json"
+          register: lp_common_config
+          failed_when: false
+
+        - name: Ping bench Redis (cache and queue)
+          ansible.builtin.command:
+            argv: [redis-cli, -u, "{{ item }}", ping]
+          loop: >-
+            {{ [(lp_common_config.content | default('e30=') | b64decode | from_json).redis_cache | default(''),
+                (lp_common_config.content | default('e30=') | b64decode | from_json).redis_queue | default('')]
+               | select | list }}
+          register: lp_redis
+          changed_when: false
+          failed_when: false
+
+        - name: Database reachable from the app (bench list-apps reads the site DB)
+          become_user: "{{ common.frappe_user }}"
+          ansible.builtin.command:
+            cmd: bench --site {{ lp_site_name }} list-apps
+            chdir: "{{ lp_bench_path }}"
+          environment: "{{ lp_bench_env }}"
+          register: lp_db_apps
+          changed_when: false
+          failed_when: false
+
+        - name: Scheduler state for the site
+          become_user: "{{ common.frappe_user }}"
+          ansible.builtin.command:
+            cmd: bench --site {{ lp_site_name }} execute frappe.utils.scheduler.is_scheduler_inactive
+            chdir: "{{ lp_bench_path }}"
+          environment: "{{ lp_bench_env }}"
+          register: lp_scheduler
+          changed_when: false
+          failed_when: false
+
+        - name: Last backup status
+          ansible.builtin.slurp:
+            src: "/home/{{ common.frappe_user }}/{{ common.backups.status_file }}"
+          register: lp_backup_status
+          failed_when: false
+
+    - name: Launchpad verify report
+      ansible.builtin.debug:
+        msg:
+          services: >-
+            {{ dict(lp_svc.results | map(attribute='item')
+                    | zip(lp_svc.results | map(attribute='stdout', default='unknown'))) }}
+          metrics_status: "{{ lp_metrics.status | default(-1) }}"
+          listening: "{{ lp_ss.stdout_lines | default([]) }}"
+          supervisor: "{{ lp_supervisor.stdout_lines | default([]) }}"
+          redis: >-
+            {{ (lp_redis.results | default([])) | map(attribute='stdout', default='') | list }}
+          db_rc: "{{ lp_db_apps.rc | default(-1) }}"
+          db_out: "{{ ((lp_db_apps.stdout | default('')) ~ (lp_db_apps.stderr | default('')))[-600:] }}"
+          scheduler_out: "{{ (lp_scheduler.stdout | default(''))[-200:] }}"
+          scheduler_rc: "{{ lp_scheduler.rc | default(-1) }}"
+          backup: "{{ (lp_backup_status.content | b64decode) if (lp_backup_status.content is defined) else '' }}"

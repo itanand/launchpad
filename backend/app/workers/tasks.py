@@ -46,3 +46,22 @@ def enqueue_deploy(run_id: uuid.UUID) -> str:
     """Queue a plan/execute run. Returns the Celery task id. Patched in tests."""
     result = deploy_run.apply_async(args=[str(run_id)], retry=False)
     return result.id
+
+
+@celery_app.task(name="launchpad.verify", acks_late=True)
+def verify_run(run_id: str) -> str:
+    """Post-install verification. Read-only, so it is safe to retry."""
+    from app.services import verify as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_verify(run_id: uuid.UUID) -> str:
+    """Queue a verify run. Returns the Celery task id. Patched in tests."""
+    result = verify_run.apply_async(args=[str(run_id)], retry=False)
+    return result.id

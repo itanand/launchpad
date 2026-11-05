@@ -32,7 +32,7 @@ from app.models import (
     UserRole,
 )
 from app.models.base import utcnow
-from app.services import ansible_run, preflight, secrets, ssh_keys
+from app.services import ansible_run, hints, preflight, secrets, ssh_keys
 from app.services.masking import Masker
 
 # Steps = playbook roles, in order. "prepare" covers fact gathering and the OS/version check.
@@ -46,9 +46,15 @@ STEPS: list[tuple[str, str]] = [
     ("supervisor", "Production services (nginx, supervisor, bench Redis)"),
     ("frappe_site", "Site & apps"),
     ("nginx_ssl", "Nginx & SSL"),
+    ("backups", "Backups (S3) + test backup"),
+    ("monitoring", "Monitoring (node_exporter, sysstat)"),
     ("report", "Installed software report"),
 ]
 STEP_INDEX = {key: i for i, (key, _) in enumerate(STEPS)}
+# Steps that always run (untagged pre/post tasks), even when resuming from a later step.
+ALWAYS_STEPS = {"prepare", "report"}
+# Roles that report progress under another step (Tier 2/3 variants of a step).
+ROLE_STEP = {"mariadb_client": "mariadb", "web_proxy": "nginx_ssl"}
 
 PLAYBOOKS = {1: "tier1.yml"}  # Tier 2/3 arrive in Phase 6.
 REPORT_TASK = "Report - installed versions"
@@ -65,6 +71,11 @@ PLAN_MAX_AGE = timedelta(hours=24)
 CREDENTIALS = [
     (SecretKind.db_root_password, "mariadb_root_password"),
     (SecretKind.admin_password, "site_admin_password"),
+]
+# Optional: entered in the wizard (Phase 2) when backups go to S3.
+BACKUP_CREDENTIALS = [
+    (SecretKind.s3_access_key, "backup_s3_access_key_id", "lp_backup_access_key_id"),
+    (SecretKind.s3_secret_key, "backup_s3_secret_access_key", "lp_backup_secret_access_key"),
 ]
 
 
@@ -91,10 +102,19 @@ def ordered_apps(apps: list[dict]) -> list[dict]:
     return known + [a for a in apps if a["name"] not in order]
 
 
+def app_servers(dep: Deployment) -> list:
+    """App servers in a stable order. The first is the primary (scheduler, bench Redis, NFS)."""
+    return sorted((s for s in dep.servers if "app" in s.roles), key=lambda s: s.hostname)
+
+
 def build_inventory(dep: Deployment) -> dict:
     hosts = preflight.build_inventory(dep)["all"]["hosts"]
+    apps = app_servers(dep)
+    primary = apps[0].hostname if apps else None
     children: dict[str, dict] = {"web": {"hosts": {}}, "app": {"hosts": {}}, "db": {"hosts": {}}}
     for s in dep.servers:
+        hosts[s.hostname]["lp_primary_app"] = s.hostname == primary
+        hosts[s.hostname]["lp_private_ip"] = s.private_ip or ""
         for role in s.roles:
             children[role]["hosts"][s.hostname] = {}
     return {"all": {"hosts": hosts, "children": children}}
@@ -116,7 +136,29 @@ def read_credentials(db: Session, dep: Deployment, purpose: str) -> dict[str, st
     for kind, name in CREDENTIALS:
         secret = db.scalar(select(Secret).where(Secret.deployment_id == dep.id, Secret.kind == kind, Secret.name == name))
         out[name] = secrets.read(db, secret, purpose=purpose)
+    for kind, name, _ in BACKUP_CREDENTIALS:
+        secret = db.scalar(select(Secret).where(Secret.deployment_id == dep.id, Secret.kind == kind))
+        out[name] = secrets.read(db, secret, purpose=purpose) if secret else ""
     return out
+
+
+def backup_vars(dep: Deployment) -> dict:
+    """Backup settings for the backups role. The S3 prefix defaults to <client code>/<site>."""
+    cfg = dict(dep.backup_config or {})
+    base = (cfg.get("s3_prefix") or "").strip("/")
+    default = f"{dep.client.code}/{dep.site_name}"
+    return {
+        "enabled": bool(cfg.get("enabled", True)),
+        "frequency": cfg.get("frequency", "daily"),
+        "hour": standards.BACKUP_HOUR,
+        "minute": standards.BACKUP_MINUTE,
+        "retention_days": int(cfg.get("retention_days", 30)),
+        "local_retention_days": int(cfg.get("local_retention_days", 7)),
+        "s3_bucket": cfg.get("s3_bucket") or "",
+        "s3_region": cfg.get("s3_region") or "",
+        "s3_endpoint_url": cfg.get("s3_endpoint_url") or "",
+        "s3_prefix": f"{base}/{default}" if base else default,
+    }
 
 
 def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
@@ -134,6 +176,9 @@ def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
         "lp_app_private_ips": [s.private_ip for s in app_servers if s.private_ip] if dep.tier > 1 else [],
         "lp_db_root_password": creds["mariadb_root_password"],
         "lp_admin_password": creds["site_admin_password"],
+        "lp_backup": backup_vars(dep),
+        "lp_monitoring_allow_from": get_settings().monitoring_scrape_ip_list,
+        **{var: creds.get(name, "") for _, name, var in BACKUP_CREDENTIALS},
     }
 
 
@@ -208,6 +253,7 @@ class Recorder:
 
     def _step_for(self, data: dict) -> RunStep:
         role = data.get("role") or ("report" if str(data.get("task", "")).startswith("Report") else "prepare")
+        role = ROLE_STEP.get(role, role)
         return self.steps[STEP_INDEX.get(role, 0) + 1]
 
     def _enter(self, step: RunStep) -> None:
@@ -246,7 +292,7 @@ class Recorder:
             self.counts[status] += 1
             if status in ("changed", "failed", "unreachable") or (status == "skipped" and self.run.kind == RunKind.plan):
                 self.tasks.append({
-                    "step": data.get("role") or "prepare",
+                    "step": ROLE_STEP.get(data.get("role"), data.get("role")) or "prepare",
                     "task": data.get("task", ""),
                     "host": data.get("host", ""),
                     "status": status,
@@ -285,6 +331,24 @@ def create_run(db: Session, dep: Deployment, kind: RunKind, user: User, **extra)
     return run
 
 
+def resume_tags(start_at_step: int | None) -> list[str] | None:
+    """Ansible tags for a run that starts at `start_at_step` (1-based). None = the whole playbook."""
+    if not start_at_step or start_at_step <= 1:
+        return None
+    return [key for key, _ in STEPS[start_at_step - 1 :] if key not in ALWAYS_STEPS]
+
+
+def failure_details(step: RunStep | None, error: str | None) -> dict:
+    """What the UI shows for a failed run: the step, a log excerpt and a suggested fix."""
+    log_tail = hints.excerpt(step.log if step else "")
+    return {
+        "step": step.position if step else None,
+        "step_name": step.name if step else None,
+        "excerpt": log_tail,
+        "hint": hints.suggest(step.error_message if step else None, error, log_tail),
+    }
+
+
 def approve(db: Session, plan: Run, user: User) -> Run:
     """Record the approval of `plan` and create the execute run. Raises ApprovalError."""
     dep = plan.deployment
@@ -300,7 +364,7 @@ def approve(db: Session, plan: Run, user: User) -> Run:
         finished = finished.replace(tzinfo=utcnow().tzinfo)
     if finished is None or utcnow() - finished > PLAN_MAX_AGE:
         raise ApprovalError("This plan is older than 24 hours. Run a new plan")
-    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind != RunKind.preflight)):
+    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
         raise ApprovalError("Another plan or install is already running for this deployment")
     if requires_admin(dep) and user.role != UserRole.admin:
         raise ApprovalError("This deployment has production servers. Only an admin can approve it")
@@ -308,6 +372,43 @@ def approve(db: Session, plan: Run, user: User) -> Run:
         db, dep, RunKind.execute, user,
         status=RunStatus.approved, approved_by_id=user.id, approved_at=utcnow(), plan_run_id=plan.id,
     )
+
+
+def resume(db: Session, failed: Run, user: User, start_at_step: int | None = None) -> Run:
+    """Approve a new install that continues `failed` from its failed step. Raises ApprovalError.
+
+    Resuming is itself an approval: the user and time are recorded on the new run, which
+    keeps the original plan link. Steps before the start are skipped; every step is
+    idempotent, so starting earlier than the failed step is also safe.
+    """
+    dep = failed.deployment
+    if failed.kind != RunKind.execute or failed.status != RunStatus.failed:
+        raise ApprovalError("Only a failed install can be resumed")
+    latest = db.scalar(
+        select(Run).where(Run.deployment_id == dep.id, Run.kind == RunKind.execute).order_by(Run.created_at.desc())
+    )
+    if latest is None or latest.id != failed.id:
+        raise ApprovalError("A newer install exists for this deployment. Resume that one")
+    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
+        raise ApprovalError("Another plan or install is already running for this deployment")
+    if requires_admin(dep) and user.role != UserRole.admin:
+        raise ApprovalError("This deployment has production servers. Only an admin can approve it")
+    failed_step = next((st for st in failed.steps if st.status == RunStepStatus.failed), None)
+    start = start_at_step or (failed_step.position if failed_step else 1)
+    if not 1 <= start <= len(STEPS):
+        raise ApprovalError(f"Pick a step between 1 and {len(STEPS)}")
+    if failed_step and start > failed_step.position:
+        raise ApprovalError("You can't skip the failed step. Resume from it or from an earlier step")
+    run = create_run(
+        db, dep, RunKind.execute, user,
+        status=RunStatus.approved, approved_by_id=user.id, approved_at=utcnow(), plan_run_id=failed.plan_run_id,
+        resumed_from_run_id=failed.id, start_at_step=start,
+    )
+    for st in run.steps:
+        if st.position < start and STEPS[st.position - 1][0] not in ALWAYS_STEPS:
+            st.status = RunStepStatus.skipped
+            st.log = f"Skipped: this step finished in the run being resumed ({failed.id}).\n"
+    return run
 
 
 def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOutcome] = ansible_run.run) -> Run:
@@ -341,6 +442,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         outcome = runner(
             playbook, build_inventory(dep), private_key,
             extravars=build_extravars(dep, creds), check=is_plan, on_event=recorder, timeout=3600,
+            tags=None if is_plan else resume_tags(run.start_at_step),
         )
         del private_key, creds
 
@@ -358,11 +460,16 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             where = f" at step {failed.position} ({failed.name})" if failed else ""
             detail = (failed.error_message if failed else "") or outcome.status
             run.error_summary = masker(f"Failed{where}: {detail}")[:2000]
+            run.result["failure"] = failure_details(failed or recorder.current, run.error_summary)
         if is_plan:
             if ok and dep.status in PLANNABLE:
                 dep.status = DeploymentStatus.planned
         else:
             dep.status = DeploymentStatus.succeeded if ok else DeploymentStatus.failed
+            if ok:
+                run.status, run.finished_at = RunStatus.succeeded, utcnow()
+                db.commit()
+                _start_verification(db, run)
     except Exception as exc:  # noqa: BLE001 — any failure must end the run cleanly
         msg = masker(str(exc)) or exc.__class__.__name__
         recorder.finish(False)
@@ -373,7 +480,22 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         first = recorder.current or run.steps[0]
         first.status = RunStepStatus.failed
         first.error_message = first.error_message or msg[:2000]
+        run.result = {
+            "summary": {**recorder.counts, "noop": False}, "tasks": recorder.tasks[:500], "installed": recorder.installed,
+            **(run.result or {}), "failure": failure_details(first, msg),
+        }
     finally:
         run.finished_at = utcnow()
         db.commit()
     return run
+
+
+def _start_verification(db: Session, run: Run) -> None:
+    """Flow step 6: verify right after a successful install. Never fails the install itself."""
+    from app.services import verify  # noqa: PLC0415 (verify imports this module)
+
+    try:
+        requester = db.get(User, run.approved_by_id or run.requested_by_id) if (run.approved_by_id or run.requested_by_id) else None
+        verify.start(db, run.deployment, requester)
+    except Exception:  # noqa: BLE001 — verification can always be started again from the UI
+        db.rollback()

@@ -29,6 +29,8 @@ class RunSummary(BaseModel):
     approved_by_name: str | None = None
     approved_at: datetime | None = None
     plan_run_id: uuid.UUID | None = None
+    resumed_from_run_id: uuid.UUID | None = None
+    start_at_step: int | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

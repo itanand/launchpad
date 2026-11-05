@@ -17,7 +17,8 @@ ssl_email: it@acme.example           # optional, for Let's Encrypt expiry notice
 backup:
   enabled: true
   frequency: daily                   # daily | twice_daily | weekly
-  retention_days: 14
+  retention_days: 30          # days kept in S3
+  local_retention_days: 7     # days kept on the server
   s3_bucket: acme-erp-backups
   s3_region: ap-south-1
   # s3_endpoint_url: https://s3.wasabisys.com   # only for S3-compatible storage

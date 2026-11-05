@@ -91,12 +91,14 @@
       changed_when: false
       check_mode: false
       when: not ansible_check_mode
+      tags: [always]   # later roles need lp_bench_env, also when resuming from a later step
 
     - name: Remember the PATH for bench commands
       ansible.builtin.set_fact:
         lp_bench_env:
           PATH: "{{ (lp_node_bin.stdout ~ ':') if lp_node_bin.stdout is defined else '' }}/usr/local/bin:/usr/bin:/bin"
           HOME: "{{ lp_frappe_home }}"
+      tags: [always]
 
     - name: Install Yarn globally (npm, as {{ lp_c.frappe_user }})
       become_user: "{{ lp_c.frappe_user }}"

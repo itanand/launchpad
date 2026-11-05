@@ -2,8 +2,8 @@ import json
 import time
 import uuid
 
-from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Body, HTTPException, Request, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -12,7 +12,7 @@ from app.core.deps import CurrentUser, DbSession
 from app.db import SessionLocal
 from app.models import Deployment, Run, RunKind, RunStatus, User
 from app.schemas.run import RunOut, RunStepOut, RunSummary
-from app.services import audit, deploy, ssh_keys
+from app.services import audit, deploy, ssh_keys, verify
 from app.services.audit import AuditAction
 from app.workers import tasks
 
@@ -34,6 +34,8 @@ def _summary(db, run: Run) -> dict:
         approved_by_name=approver.full_name if approver else None,
         approved_at=run.approved_at,
         plan_run_id=run.plan_run_id,
+        resumed_from_run_id=run.resumed_from_run_id,
+        start_at_step=run.start_at_step,
         created_at=run.created_at,
         started_at=run.started_at,
         finished_at=run.finished_at,
@@ -126,7 +128,7 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Run preflight first. A plan needs a passed preflight")
     if not deploy.playbook_path(dep.tier):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Tier {dep.tier} installs arrive in Phase 6")
-    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(deploy.ACTIVE), Run.kind != RunKind.preflight)):
+    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(deploy.ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="A plan or install is already running for this deployment")
     deploy.ensure_credentials(db, dep, user)
     run = deploy.create_run(db, dep, RunKind.plan, user, status=RunStatus.pending)
@@ -165,6 +167,72 @@ def approve_plan(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbS
     _enqueue(db, run)
     db.refresh(run)
     return _out(db, run)
+
+
+@router.post("/runs/{run_id}/resume", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
+def resume_run(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession,
+               start_at_step: int | None = Body(default=None, embed=True)):
+    """Resume a failed install from its failed step (or an earlier one). Recorded as an approval."""
+    failed = db.get(Run, run_id)
+    if not failed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Run not found")
+    try:
+        run = deploy.resume(db, failed, user, start_at_step)
+    except deploy.ApprovalError as exc:
+        code = status.HTTP_403_FORBIDDEN if "admin" in str(exc) else status.HTTP_409_CONFLICT
+        raise HTTPException(code, detail=str(exc)) from None
+    details = {"resumed_from": str(failed.id), "start_at_step": run.start_at_step, "deployment": str(failed.deployment_id),
+               "site_name": failed.deployment.site_name, "production": deploy.requires_admin(failed.deployment)}
+    audit.record(db, AuditAction.RUN_APPROVED, actor=user, target_type="run", target_id=str(run.id), details=details, request=request)
+    audit.record(db, AuditAction.RUN_RESUMED, actor=user, target_type="run", target_id=str(run.id), details=details, request=request)
+    db.commit()
+    _enqueue(db, run)
+    db.refresh(run)
+    return _out(db, run)
+
+
+@router.post("/deployments/{deployment_id}/verify", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
+def start_verify(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
+    """Post-install verification. Read-only, so it needs no approval."""
+    dep = get_deployment_or_404(db, deployment_id)
+    if not db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.kind == RunKind.execute)):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Nothing to verify yet. Install first")
+    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.kind == RunKind.verify, Run.status.in_(_ACTIVE))):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="A verification is already running for this deployment")
+    try:
+        run = verify.start(db, dep, user, request=request)
+    except verify.QueueUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from None
+    db.refresh(run)
+    return _out(db, run)
+
+
+@router.get("/runs/{run_id}/log", response_class=PlainTextResponse)
+def download_log(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
+    """The full (already masked) log of a run, as a text file."""
+    run = db.get(Run, run_id)
+    if not run:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Run not found")
+    dep = run.deployment
+    head = [
+        f"# Launchpad {run.kind.value} run {run.id}",
+        f"# Site: {dep.site_name} (client {dep.client.name}), tier {dep.tier}, {dep.frappe_version}",
+        f"# Status: {run.status.value}; created {run.created_at.isoformat()}"
+        + (f"; finished {run.finished_at.isoformat()}" if run.finished_at else ""),
+        "# Secrets are masked before logs are stored.",
+        "",
+    ]
+    body = []
+    for st in run.steps:
+        body.append(f"===== Step {st.position}: {st.name} [{st.status.value}] =====")
+        body.append((st.log or "").rstrip())
+        if st.error_message:
+            body.append(f"!! {st.error_message}")
+        body.append("")
+    audit.record(db, AuditAction.RUN_LOG_DOWNLOADED, actor=user, target_type="run", target_id=str(run.id), request=request)
+    db.commit()
+    name = f"launchpad-{dep.site_name}-{run.kind.value}-{str(run.id)[:8]}.log"
+    return PlainTextResponse("\n".join(head + body), headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 def _sse(event: str, data: dict) -> str:
