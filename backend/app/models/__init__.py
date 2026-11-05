@@ -2,6 +2,7 @@ from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.client import Client
 from app.models.deployment import Deployment
+from app.models.intake import Intake
 from app.models.enums import (
     DeploymentStatus,
     Environment,
@@ -24,6 +25,7 @@ __all__ = [
     "Deployment",
     "DeploymentStatus",
     "Environment",
+    "Intake",
     "Run",
     "RunKind",
     "RunStatus",

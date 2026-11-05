@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     # Empty = node_exporter listens on 127.0.0.1 only and Launchpad reads it over SSH.
     monitoring_scrape_ips: str = ""
 
+    # Claude-assisted intake (Phase 7). Empty key: the SDK falls back to its own credential
+    # lookup (ANTHROPIC_API_KEY env var, auth token, `ant auth login` profile).
+    anthropic_api_key: str = ""
+    intake_model: str = "claude-opus-5-5"
+
     @field_validator("first_admin_email", "first_admin_password", mode="before")
     @classmethod
     def _blank_to_none(cls, v):

@@ -183,3 +183,24 @@ Manual (throwaway VMs on one private network, ≥ 2 GB RAM each):
    nginx on that app server (the web server fails over, and the file is there).
    Realtime updates keep working (sticky sessions).
 4. Re-run each tier: "Already up to date".
+
+## Phase 7 — Sizing and tier recommendation
+
+Automated (`backend/tests/test_phase7.py`):
+- [x] Small / mid / large / high-availability intakes → Tier 1 / 2 / 3 / 3 with two app servers
+- [x] Production sizes meet the runbook recommendation; non-production stay above the minimums
+- [x] Every tier's recommended layout passes the deployment inventory validation
+- [x] Intake API: create, list, preview, prefill (recommended tier or a chosen one), 422 on bad data
+- [x] Claude extraction request: `claude-opus-5-5`, strict JSON schema, `fallbacks: "default"`, no
+      sampling/thinking params, secrets masked out of the notes; unknown modules dropped
+- [x] Refusal → 422 with "fill it in by hand"; missing/invalid key → 503 naming `ANTHROPIC_API_KEY`
+- [x] Extraction is audited without logging the notes
+
+Manual (needs `ANTHROPIC_API_KEY` in `.env`):
+1. **Sizing → New intake**: paste a real (anonymised) client email. **Draft with Claude** fills
+   the fields and lists anything it couldn't find. Correct the fields, then **Save intake**.
+2. The recommendation names a tier and its reasons; the three tier cards show servers and sizes.
+3. **Create Tier N deployment** opens the wizard with the client, tier, apps and server sizes
+   filled in. Add hostnames/IPs and save: validation passes.
+4. Without `ANTHROPIC_API_KEY`, **Draft with Claude** shows "Claude isn't configured…", and
+   the manual form still works.

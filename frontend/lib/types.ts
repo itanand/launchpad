@@ -290,3 +290,71 @@ export interface AuditPage {
   actions: string[];
   items: AuditEntry[];
 }
+
+/* ------------------------------------------------------------------ sizing (Phase 7) */
+
+export const MODULES = [
+  "accounting", "selling", "buying", "stock", "manufacturing", "projects", "crm", "assets",
+  "quality", "support", "website", "ecommerce", "pos", "hr", "payroll", "other",
+] as const;
+export type Module = (typeof MODULES)[number];
+export type JobLoad = "low" | "medium" | "high";
+
+export interface IntakeSpec {
+  total_users: number;
+  concurrent_users: number;
+  modules: Module[];
+  integrations: string[];
+  background_jobs: JobLoad;
+  data_volume_gb: number;
+  yearly_growth_gb: number;
+  transactions_per_day: number | null;
+  production: boolean;
+  high_availability: boolean;
+  frappe_version: string | null;
+  notes: string | null;
+}
+
+export interface SizedServer {
+  role: "all" | "web" | "app" | "db";
+  roles: ServerRole[];
+  count: number;
+  vcpu: number;
+  ram_gb: number;
+  disk_gb: number;
+}
+
+export interface TierLayout {
+  servers: SizedServer[];
+  totals: { vcpu: number; ram_gb: number; disk_gb: number };
+  server_count: number;
+  notes?: string[];
+}
+
+export interface Recommendation {
+  recommended_tier: Tier;
+  reason: string;
+  reasons: string[];
+  demand: Record<string, number>;
+  tiers: Record<"1" | "2" | "3", TierLayout>;
+  warnings: string[];
+  apps: string[];
+}
+
+export interface Intake {
+  id: string;
+  client_id: string;
+  client_name: string;
+  name: string;
+  source: "form" | "claude";
+  data: IntakeSpec;
+  recommendation: Recommendation;
+  created_at: string;
+}
+
+export interface IntakeDraft {
+  data: Partial<Record<keyof IntakeSpec, unknown>>;
+  assumptions: string[];
+  missing: string[];
+  model: string;
+}

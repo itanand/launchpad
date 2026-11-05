@@ -23,6 +23,8 @@ class AuditAction:
     RUN_LOG_DOWNLOADED = "run.log_downloaded"
     REPORT_DOWNLOADED = "report.downloaded"
     AUDIT_VIEWED = "audit.viewed"
+    INTAKE_CREATED = "intake.created"
+    INTAKE_EXTRACTED = "intake.extracted"
 
 
 def record(

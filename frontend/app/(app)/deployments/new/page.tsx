@@ -23,7 +23,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import { TIER_INFO, TierDiagram } from "@/components/TierDiagram";
 import { Alert, Badge, Button, Card, Field, Input, Kbd, Select, Spinner, Toggle, cx } from "@/components/ui";
-import { ApiError, clientsApi, deploymentsApi, inventoryApi } from "@/lib/api";
+import { ApiError, clientsApi, deploymentsApi, intakesApi, inventoryApi } from "@/lib/api";
 import type { BackupFrequency, Client, Environment, Issue, Meta, ServerRole, Tier, ValidationResult } from "@/lib/types";
 
 /* ------------------------------------------------------------------ form model */
@@ -336,6 +336,20 @@ function Wizard() {
     clientsApi.list().then(setClients);
   }, []);
 
+  // Pre-fill from a sizing intake (Phase 7): /deployments/new?intake=<id>&tier=<n>
+  const intakeId = params.get("intake");
+  const intakeTier = params.get("tier");
+  useEffect(() => {
+    if (!intakeId) return;
+    intakesApi
+      .prefill(intakeId, intakeTier ? Number(intakeTier) : undefined)
+      .then((p) => {
+        setForm((f) => ({ ...fromUpload(f, p.data), client_id: p.client_id, name: f.name || p.name }));
+        setUploadMsg({ tone: "success", text: `Pre-filled from the sizing intake "${p.name}": tier, apps and server sizes. Add hostnames and IPs.` });
+      })
+      .catch(() => setUploadMsg({ tone: "error", text: "Couldn't load the sizing intake." }));
+  }, [intakeId, intakeTier]);
+
   // Live validation, debounced.
   const payload = useMemo(() => toPayload(form), [form]);
   useEffect(() => {
@@ -432,6 +446,12 @@ function Wizard() {
       <div className="my-8">
         <Stepper step={step} onJump={(s) => setStep(s)} errorSteps={errorSteps} />
       </div>
+
+      {intakeId && uploadMsg && step !== 2 && (
+        <Alert tone={uploadMsg.tone} className="mb-6">
+          {uploadMsg.text}
+        </Alert>
+      )}
 
       {stepIssues.length > 0 && step !== 2 && (
         <Alert tone="error" title={`Fix ${stepIssues.length} issue${stepIssues.length === 1 ? "" : "s"} to continue`} className="mb-6">

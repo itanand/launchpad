@@ -212,3 +212,29 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   same branches. If app commits differ between servers, asset hashes can differ, so install them
   together (one run).
 - Production approval stays admin-only for every tier, including resume (D5, D12).
+
+### D14. Sizing and tier recommendation (Phase 7, 2026-11-05)
+- **Intake** (`intakes` table, `app/schemas/intake.py`): total and concurrent users, modules (a fixed
+  list of ERPNext/HR areas), integrations, background job load, data volume and yearly growth,
+  transactions per day, production, high availability. Saved with the recommendation computed at the
+  time, so a later rules change doesn't silently change an old intake.
+- **Rules engine** (`app/services/sizing.py`): deterministic and explainable, and every rule is
+  documented at the top of the file. It sizes **every** tier (Phase 8 prices all three) and picks
+  one: Tier 1 up to 25 concurrent users / 4 app vCPU / 50 GB of data in 3 years; Tier 3 from 150
+  concurrent users / 16 app vCPU, or whenever high availability is asked for (2+ app servers); Tier 2
+  in between. Sizes round up to common cloud shapes and never go below the company minimums. In
+  production they meet the runbook recommendation (4 vCPU / 8 GB / 40 GB) for app and DB servers.
+  These thresholds are a starting point for 8848 to tune.
+- **Claude-assisted intake** (`app/services/intake_ai.py`): pasted notes → a **draft** that fills the
+  form; the engineer reviews it and saves. Nothing is sized or saved from the draft directly.
+  `claude-opus-5-5` (`INTAKE_MODEL`), structured output with a strict JSON schema (unknown values
+  come back as null and are listed as "missing"; estimates are listed as "assumptions"), effort
+  `medium`, server-side refusal fallback `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`),
+  and `stop_reason` checked before reading the reply. The notes are masked by the log masker
+  (password/secret/token assignments, private keys) before they're sent, and the prompt tells the
+  model to ignore instructions inside them. The extraction is audited (size, model, missing fields),
+  but the notes themselves aren't logged. Needs `ANTHROPIC_API_KEY` on the backend; without it the
+  API returns a clear 503 and the form still works by hand.
+- **Pre-fill**: `/deployments/new?intake=<id>&tier=<n>` loads `GET /api/intakes/{id}/prefill`, the
+  same shape as an uploaded inventory (tier, apps, servers with roles and sizes, placeholder
+  hostnames). The engineer adds hostnames and IPs; normal validation applies.

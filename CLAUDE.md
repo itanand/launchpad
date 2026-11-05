@@ -190,11 +190,11 @@ can be fixed and resumed.
 work for each.
 
 ### Phase 7 — Sizing and tier recommendation (v2)
-- [ ] Client intake form: total users, concurrent users, modules, integrations,
+- [x] Client intake form: total users, concurrent users, modules, integrations,
       background job load, data volume and growth
-- [ ] Sizing rules engine → recommended tier + vCPU/RAM/disk per server
-- [ ] Claude-assisted intake: paste client notes or emails → structured intake
-- [ ] Recommendation pre-fills the deployment wizard
+- [x] Sizing rules engine → recommended tier + vCPU/RAM/disk per server
+- [x] Claude-assisted intake: paste client notes or emails → structured intake
+- [x] Recommendation pre-fills the deployment wizard
 
 **Done when:** an intake produces a sensible recommendation that flows into a deployment.
 

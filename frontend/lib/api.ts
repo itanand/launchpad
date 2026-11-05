@@ -4,7 +4,11 @@ import type {
   Deployment,
   DeploymentSummary,
   HandoverReport,
+  Intake,
+  IntakeDraft,
+  IntakeSpec,
   Issue,
+  Recommendation,
   LoginResponse,
   Meta,
   ReportListItem,
@@ -117,4 +121,15 @@ export const inventoryApi = {
     return api<{ data: Record<string, unknown> }>("/inventory/parse", { method: "POST", body: form });
   },
   templateUrl: (tier: number, ext: "yaml" | "csv") => `/api/templates/tier${tier}.${ext}`,
+};
+
+export const intakesApi = {
+  list: (clientId?: string) => api<Intake[]>(`/intakes${clientId ? `?client_id=${clientId}` : ""}`),
+  get: (id: string) => api<Intake>(`/intakes/${id}`),
+  create: (data: { client_id: string; name: string; source: "form" | "claude"; data: IntakeSpec }) => api<Intake>("/intakes", json("POST", data)),
+  preview: (spec: IntakeSpec) => api<Recommendation>("/intakes/preview", json("POST", spec)),
+  extract: (text: string) => api<IntakeDraft>("/intakes/extract", json("POST", { text })),
+  prefill: (id: string, tier?: number) =>
+    api<{ client_id: string; name: string; data: Record<string, unknown> }>(`/intakes/${id}/prefill${tier ? `?tier=${tier}` : ""}`),
+  remove: (id: string) => api<void>(`/intakes/${id}`, { method: "DELETE" }),
 };
