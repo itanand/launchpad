@@ -24,7 +24,7 @@ from app.core.config import get_settings
 from app.models import Deployment, SecretKind, Server, User
 from app.models.base import utcnow
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
-from app.services import audit, integrations, secrets
+from app.services import audit, frappe_monitoring, integrations, secrets
 from app.services.audit import AuditAction
 
 TOKEN_PREFIX = "lpa_"
@@ -160,7 +160,8 @@ def install_vars(db: Session, dep: Deployment, masker=None, auto_register: bool 
             if masker is not None:
                 masker.add(token)
             hosts[s.hostname] = {"lp_agent_token": token, "lp_agent_server_id": str(s.id)}
-    return {"lp_agent_url": url, "lp_agent_interval": config(db, dep.client_id)["interval_seconds"]}, hosts
+    return {"lp_agent_url": url, "lp_agent_interval": config(db, dep.client_id)["interval_seconds"],
+            "lp_agent_frappe_interval": frappe_monitoring.interval(db, dep.client_id)}, hosts
 
 
 # --------------------------------------------------------------------------- ingestion
@@ -185,6 +186,7 @@ class Report(BaseModel):
     hostname: str = Field(default="", max_length=255)
     samples: list[dict] = Field(default_factory=list, max_length=100)
     errors: list[str] = Field(default_factory=list, max_length=50)
+    frappe: dict | None = None  # Frappe probe result (primary app server, every probe interval)
 
 
 def _clean_services(raw: dict) -> dict:
@@ -220,12 +222,21 @@ def ingest(db: Session, agent: MonitoringAgent, body: dict, ip: str | None = Non
         accepted += 1
         if agent.last_collection_at is None or at > _aware(agent.last_collection_at):
             agent.last_collection_at = at
+    frappe_note = None
+    if report.frappe is not None:
+        try:
+            frappe_monitoring.ingest(db, agent, report.frappe)
+        except ValueError as exc:
+            frappe_note = str(exc)[:300]
     agent.last_heartbeat_at = now
     agent.agent_version = report.agent_version or agent.agent_version
     agent.reported_hostname = report.hostname or agent.reported_hostname
     agent.last_ip = ip
-    agent.last_error = "; ".join(report.errors)[:1000] or (f"{rejected} sample(s) rejected" if rejected else None)
-    return {"accepted": accepted, "rejected": rejected, "interval_seconds": config(db, _client_id(agent.server))["interval_seconds"]}
+    notes = list(report.errors) + ([f"{rejected} sample(s) rejected"] if rejected else []) + ([frappe_note] if frappe_note else [])
+    agent.last_error = "; ".join(notes)[:1000] or None
+    cid = _client_id(agent.server)
+    return {"accepted": accepted, "rejected": rejected, "interval_seconds": config(db, cid)["interval_seconds"],
+            "frappe_interval_seconds": frappe_monitoring.interval(db, cid)}
 
 
 # --------------------------------------------------------------------------- status
@@ -350,6 +361,8 @@ def purge(db: Session, now: datetime | None = None) -> dict:
                         .execution_options(synchronize_session=False))
         removed["samples"] += r1.rowcount or 0
         removed["rollups"] += r2.rowcount or 0
+        removed["frappe_samples"] = removed.get("frappe_samples", 0) + frappe_monitoring.purge(
+            db, now - timedelta(days=cfg["raw_retention_days"]), ids)
     return removed
 
 

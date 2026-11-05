@@ -561,3 +561,72 @@ export interface MetricHistory {
   resolution: "raw" | "hourly";
   points: (MetricPoint | RollupPoint)[];
 }
+
+/* ------------------------------------------------------------------ Frappe monitoring (Phase 10) */
+
+export type HealthStatus = "ok" | "warn" | "fail" | "unknown";
+
+export interface HealthCheck { id: string; label: string; status: HealthStatus; detail: string }
+
+export interface FrappeJob {
+  id: string;
+  queue: string;
+  method: string;
+  site: string;
+  enqueued_at: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  running_seconds: number | null;
+  error: string;
+}
+
+export interface FrappeBenchInfo {
+  server_id: string;
+  collected_at: string | null;
+  probe_version: string | null;
+  queues: { name: string; queued: number; running: number; failed: number }[];
+  workers: { name: string; state: string; queues: string[]; current_job: string | null; last_heartbeat: string | null }[];
+  failed_jobs: FrappeJob[];
+  long_running: FrappeJob[];
+  errors: string[];
+}
+
+export interface FrappeSiteInfo {
+  id: string;
+  site_name: string;
+  deployment_id: string;
+  server_id: string | null;
+  first_seen_at: string;
+  collected_at: string | null;
+  apps: { app: string; version: string; branch: string }[];
+  frappe_version: string | null;
+  erpnext_version: string | null;
+  scheduler: { disabled?: boolean; inactive?: boolean; last_run_at?: string | null; maintenance_mode?: boolean; paused?: boolean };
+  error_log: { last_hour?: number; last_day?: number; latest?: { name: string; at: string; method: string; error: string }[] };
+  scheduled_job_failures: { last_day?: number; latest?: { job: string; at: string; error: string }[] };
+  checks: HealthCheck[];
+  status: HealthStatus;
+}
+
+export interface FrappeOverview {
+  deployments: {
+    deployment_id: string;
+    site_name: string;
+    client_name: string;
+    probe_interval_seconds: number;
+    bench: FrappeBenchInfo | null;
+    bench_checks: HealthCheck[];
+    sites: FrappeSiteInfo[];
+  }[];
+}
+
+export interface ServerFrappe {
+  server_id: string;
+  hostname: string;
+  probe_interval_seconds: number;
+  bench: FrappeBenchInfo | null;
+  bench_checks: HealthCheck[];
+  sites: FrappeSiteInfo[];
+  history: { collected_at: string; queued: number; running: number; failed: number; workers: number; busy_workers: number; long_running: number; errors_last_hour: number }[];
+  version_events: { site: string; app: string; old_version: string | null; new_version: string | null; note: string; at: string }[];
+}

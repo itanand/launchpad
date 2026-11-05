@@ -22,11 +22,14 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 CONFIG = os.environ.get("LP_AGENT_CONFIG", "/etc/launchpad/agent.json")
 MAX_QUEUE = 60
 TIMEOUT = 15
 COMMON_SITE_CONFIG = "/home/frappe/frappe-bench/sites/common_site_config.json"
+# Frappe probe (primary app server only): the one command the agent may run as frappe (sudoers).
+PROBE = ["sudo", "-n", "-u", "frappe", "/home/frappe/frappe-bench/env/bin/python", "/usr/local/lib/launchpad/lp_frappe_probe.py"]
+PROBE_TIMEOUT = 120
 
 
 # --------------------------------------------------------------------------- parsing (pure)
@@ -104,6 +107,19 @@ def redis_ports(config_text: str | None) -> list[int]:
     return sorted(ports)
 
 
+def parse_probe_output(rc: int, stdout: str, stderr: str = "") -> dict:
+    """The probe prints one JSON object as its last line; Frappe may print warnings before it."""
+    for line in reversed((stdout or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except ValueError:
+                break
+    tail = [ln for ln in ((stderr or "") + "\n" + (stdout or "")).splitlines() if ln.strip()]
+    return {"errors": [f"probe failed (exit {rc}): {(tail[-1] if tail else 'no output')[:300]}"], "sites": []}
+
+
 # --------------------------------------------------------------------------- probes
 
 
@@ -179,6 +195,17 @@ def check_supervisor() -> dict:
     return parse_supervisor(text)
 
 
+def run_frappe_probe() -> dict:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    try:
+        r = subprocess.run(PROBE, capture_output=True, text=True, timeout=PROBE_TIMEOUT, env=env)
+        return parse_probe_output(r.returncode, r.stdout, r.stderr)
+    except subprocess.TimeoutExpired:
+        return {"errors": [f"probe timed out after {PROBE_TIMEOUT}s"], "sites": []}
+    except OSError as exc:
+        return {"errors": [f"probe could not start: {exc}"], "sites": []}
+
+
 SERVICE_CHECKS = {"mariadb": check_mariadb, "redis": check_redis, "nginx": check_nginx, "supervisor": check_supervisor}
 
 
@@ -251,6 +278,9 @@ def main() -> int:
         print("refusing to send metrics over plain HTTP", file=sys.stderr)
         return 2
     interval = int(cfg.get("interval", 60))
+    frappe_probe = bool(cfg.get("frappe_probe"))
+    frappe_interval = int(cfg.get("frappe_interval", 300))
+    next_probe = 0.0
     collector = Collector(cfg.get("roles", []))
     queue: list[dict] = []
     time.sleep(1)  # first CPU/network delta
@@ -258,11 +288,15 @@ def main() -> int:
         started = time.monotonic()
         sample, errors = collector.collect()
         queue = (queue + [sample])[-MAX_QUEUE:]
+        body = {"agent_version": VERSION, "hostname": socket.gethostname(), "samples": queue, "errors": errors}
+        if frappe_probe and time.monotonic() >= next_probe:
+            body["frappe"] = run_frappe_probe()
+            next_probe = time.monotonic() + frappe_interval
         try:
-            reply = post(url, cfg["token"], {"agent_version": VERSION, "hostname": socket.gethostname(),
-                                             "samples": queue, "errors": errors})
+            reply = post(url, cfg["token"], body)
             queue = []
             interval = max(15, min(3600, int(reply.get("interval_seconds", interval))))
+            frappe_interval = max(60, min(3600, int(reply.get("frappe_interval_seconds", frappe_interval))))
         except urllib.error.HTTPError as exc:
             print(f"launchpad answered {exc.code}", file=sys.stderr)
             if exc.code in (401, 403):

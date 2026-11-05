@@ -123,8 +123,12 @@
 # ---------------------------------------------------------------- Launchpad agent (Phase 10)
 # Pushes metrics and service health to Launchpad over HTTPS with this server's own token.
 # Skipped when Launchpad has no public URL configured or the server has no agent registered.
-# Host vars: lp_agent_token* (per server), lp_agent_server_id, lp_roles.
+# Host vars: lp_agent_token* (per server), lp_agent_server_id, lp_roles, lp_primary_app.
 # Extra vars: lp_agent_url, lp_agent_interval.
+- name: Decide whether this server runs the Frappe probe (primary app server only)
+  ansible.builtin.set_fact:
+    lp_agent_frappe_probe: "{{ ('app' in (lp_roles | default([]))) and (lp_primary_app | default(false) | bool) }}"
+
 - name: Launchpad monitoring agent
   when:
     - lp_agent_url | default('') | length > 0
@@ -154,6 +158,16 @@
         mode: "0755"
       notify: Restart Launchpad agent
 
+    # Root-owned and not writable by frappe or lp-agent: sudo lets lp-agent run exactly this as frappe.
+    - name: Install the Frappe probe (primary app server)
+      ansible.builtin.copy:
+        src: lp_frappe_probe.py
+        dest: /usr/local/lib/launchpad/lp_frappe_probe.py
+        owner: root
+        group: root
+        mode: "0644"
+      when: lp_agent_frappe_probe | bool
+
     - name: Write the agent configuration (contains its token; readable by lp-agent only)
       ansible.builtin.copy:
         dest: /etc/launchpad/agent.json
@@ -168,6 +182,8 @@
           server_id: "{{ lp_agent_server_id }}"
           interval: "{{ lp_agent_interval | default(60) | int }}"
           roles: "{{ lp_roles | default([]) }}"
+          frappe_probe: "{{ lp_agent_frappe_probe | bool }}"
+          frappe_interval: "{{ lp_agent_frappe_interval | default(300) | int }}"
       no_log: true
       # Plan mode on a fresh server: the user doesn't exist yet, so ownership can't be checked.
       when: not ansible_check_mode or lp_agent_user is not changed
@@ -178,8 +194,11 @@
         dest: /etc/sudoers.d/launchpad-agent
         mode: "0440"
         content: |
-          # Managed by Launchpad (role: monitoring). Read-only status for the monitoring agent.
+          # Managed by Launchpad (role: monitoring). Read-only checks for the monitoring agent.
           lp-agent ALL=(root) NOPASSWD: /usr/bin/supervisorctl status
+          {% if lp_agent_frappe_probe | bool %}
+          lp-agent ALL=(frappe) NOPASSWD: /home/frappe/frappe-bench/env/bin/python /usr/local/lib/launchpad/lp_frappe_probe.py
+          {% endif %}
         validate: /usr/sbin/visudo -cf %s
 
     - name: Install the agent service
@@ -201,6 +220,8 @@
           RestartSec=30
           ProtectSystem=strict
           ProtectHome=read-only
+          # The Frappe probe (run as frappe) may write bench logs.
+          ReadWritePaths=-/home/frappe/frappe-bench/logs
           PrivateTmp=true
 
           [Install]

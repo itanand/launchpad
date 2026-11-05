@@ -346,3 +346,40 @@ that are already installed.
   to the install, so the normal approval gate (admin for production) applies.
 - **node_exporter stays** (D12): it remains for Phase 9 usage pulls and any external Prometheus. The
   agent is the push channel into Launchpad.
+
+### D19. Phase 10 Frappe-specific monitoring: the Frappe probe (2026-11-05)
+- **Where it runs**: on the primary app server only (the one with the scheduler and bench Redis; in
+  Tier 3 the other app servers share its sites and Redis, so their workers show up there too).
+  The agent runs `/usr/local/lib/launchpad/lp_frappe_probe.py` every `MONITORING_FRAPPE_INTERVAL_SECONDS`
+  (default 300, 60–3600, per client) as the `frappe` user, with the bench's own Python. Sudoers
+  allows exactly that command and nothing else. The script is root-owned and not writable by frappe
+  or lp-agent. It's read-only, apart from Frappe's own log lines (the systemd unit allows writes to
+  the bench `logs/` only).
+- **What it reports**:
+  - **Per site** (every directory with a `site_config.json`): installed apps with version and branch
+    (`get_installed_apps` + `change_log.get_versions`), and the scheduler (disabled or inactive,
+    paused, maintenance mode, last run = the newest `last_execution` of any active Scheduled Job Type).
+  - **Errors**: Error Log counts for the last hour and day with the 5 latest entries (method + the
+    last line of the trace), and failed Scheduled Job Logs in the last day.
+  - **Per bench** (RQ): every queue's waiting, running and failed counts, workers (state, queues,
+    current job), the 20 latest failed jobs, and jobs running longer than 10 minutes. For jobs it
+    sends metadata only: method, site, queue, times and the last line of the error.
+
+  Each section is guarded, so one broken site or API change reports an error and the rest still comes back.
+- **Time zones**: Frappe stores naive datetimes in the site's system time zone, so the probe filters
+  in site-local time and sends UTC. This was caught by a test using Asia/Kolkata; without it, a
+  healthy scheduler would look 5½ hours stale.
+- **Storage** (migration 0008): `frappe_benches` (latest RQ state per probed server), `frappe_sites`
+  (one per deployment + site, latest apps, versions, scheduler and errors), `frappe_samples` (counts
+  per probe for history, purged with the raw retention) and `frappe_version_events` (install, upgrade,
+  downgrade or removal per app, compared numerically, kept indefinitely). A site that fails to
+  connect keeps its last known apps. All text from servers passes the log masker before storage.
+- **Health rules** (fixed for now, documented in `app/services/frappe_monitoring.py`; configurable
+  thresholds and alerting belong to "Alerts and incidents"):
+  - Scheduler: fails when disabled, inactive or paused, or when the last scheduled job ran over
+    30 min ago. Maintenance mode is a warning.
+  - Workers: fail with none running; warn if any is suspended.
+  - Backlog: warn above 100 waiting jobs, fail above 500.
+  - Failed and long-running jobs: warn.
+  - Errors: warn on any in the last hour, fail at 50.
+  - Freshness: warn when the probe has missed 3 intervals.

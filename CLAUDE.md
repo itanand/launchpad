@@ -233,12 +233,14 @@ and operations intelligence platform.
 (Built and unit-tested, see docs/decisions.md D18. Running agents on real servers is still to do.)
 
 ### Frappe-specific monitoring
-- [ ] Discover sites and installed applications.
-- [ ] Monitor background workers and queue backlogs.
-- [ ] Monitor scheduler health.
-- [ ] Collect failed and long-running job metadata.
-- [ ] Monitor application errors.
-- [ ] Track Frappe and ERPNext versions.
+- [x] Discover sites and installed applications.
+- [x] Monitor background workers and queue backlogs.
+- [x] Monitor scheduler health.
+- [x] Collect failed and long-running job metadata.
+- [x] Monitor application errors.
+- [x] Track Frappe and ERPNext versions.
+
+(Built and unit-tested, see docs/decisions.md D19. Running the probe against a real bench is still to do.)
 
 ### Backup intelligence
 - [ ] Detect database backup status.

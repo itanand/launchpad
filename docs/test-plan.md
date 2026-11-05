@@ -298,3 +298,25 @@ Manual (needs `LAUNCHPAD_PUBLIC_URL` set on the Launchpad host, and test servers
 6. Set a client's interval to 30 s on its page: the agent switches on its next report.
 7. After an hour, the 7d range shows hourly rollups; `docker compose logs beat` shows
    `launchpad.monitoring_maintenance`.
+
+## Phase 10 — Frappe-specific monitoring
+
+Automated (`backend/tests/test_phase10_frappe.py`):
+- [x] The probe's real `main()` against fake `frappe`/`rq` modules: discovers sites (skips `assets`),
+      apps + versions, scheduler last run, Error Log and failed scheduled jobs, queues, workers,
+      failed jobs (last error line), long-running jobs (> 10 min only); a broken site reports its error
+- [x] Site time zone (Asia/Kolkata) → filters in local time, reports UTC
+- [x] Agent reads the probe's JSON past warnings; a failed probe becomes an error, not a crash
+- [x] Ingestion: sites/bench stored, secrets masked; first sighting isn't a version change; upgrade
+      and install recorded; failed connect keeps last known apps; bad probe data doesn't drop metrics
+- [x] Health: backlog, workers, failed jobs, scheduler stale/disabled/maintenance, errors, freshness
+- [x] Frappe samples follow raw retention; install vars carry the probe interval
+
+Manual (on a test server Launchpad installed, with the agent from **Install / update agent**):
+1. Within 5 minutes, **Monitoring** shows the site with its Frappe/ERPNext versions and Healthy.
+2. `bench --site <site> disable-scheduler`: the next probe shows Scheduler failing; re-enable it.
+3. `sudo supervisorctl stop all` for the workers group: Workers fails and the backlog grows
+   (`bench --site <site> execute frappe.enqueue --args "['frappe.ping']"` a few times); start them again.
+4. Trigger an error (e.g. a bad API call) and check it shows under Recent application errors.
+5. `bench update` (or install an app): the Version history lists the change.
+6. Set a client's probe interval to 60 s: the next report switches.

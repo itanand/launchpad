@@ -118,3 +118,61 @@ def server_metrics(server_id: uuid.UUID, _: CurrentUser, db: DbSession, range: s
         return {"server_id": str(s.id), "hostname": s.hostname, "range": range, **monitoring.history(db, s.id, range)}
     except monitoring.AgentError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from None
+
+
+# --------------------------------------------------------------------------- Frappe-specific monitoring
+
+
+@router.get("/monitoring/frappe")
+def frappe_overview(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None = None):
+    """Per deployment: discovered sites with versions and health, plus the bench (workers, queues, jobs)."""
+    from app.models.frappe_monitoring import FrappeBench, FrappeSite  # noqa: PLC0415
+    from app.services import frappe_monitoring as fm  # noqa: PLC0415
+
+    q = select(Deployment).options(selectinload(Deployment.client))
+    if client_id:
+        q = q.where(Deployment.client_id == client_id)
+    out = []
+    for dep in db.scalars(q.order_by(Deployment.site_name)):
+        sites = db.scalars(select(FrappeSite).where(FrappeSite.deployment_id == dep.id).order_by(FrappeSite.site_name)).all()
+        benches = db.scalars(select(FrappeBench).where(FrappeBench.deployment_id == dep.id)).all()
+        if not sites and not benches:
+            continue
+        interval = fm.interval(db, dep.client_id)
+        bench = fm.latest_bench(benches)
+        out.append({
+            "deployment_id": str(dep.id), "site_name": dep.site_name, "client_name": dep.client.name,
+            "probe_interval_seconds": interval,
+            "bench": fm.bench_out(bench) if bench else None,
+            "bench_checks": fm.bench_checks(bench, interval),
+            "sites": [fm.site_out(s, bench, interval) for s in sites],
+        })
+    return {"deployments": out}
+
+
+@router.get("/servers/{server_id}/frappe")
+def server_frappe(server_id: uuid.UUID, _: CurrentUser, db: DbSession):
+    """The bench probed on this server: sites, workers, queues, failed/long jobs, errors, version history."""
+    from app.models.frappe_monitoring import FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent  # noqa: PLC0415
+    from app.services import frappe_monitoring as fm  # noqa: PLC0415
+
+    s = _server(db, server_id)
+    bench = db.scalar(select(FrappeBench).where(FrappeBench.server_id == s.id))
+    interval = fm.interval(db, s.deployment.client_id)
+    sites = db.scalars(select(FrappeSite).where(FrappeSite.server_id == s.id).order_by(FrappeSite.site_name)).all()
+    since = monitoring.utcnow() - monitoring.timedelta(hours=24)
+    samples = db.scalars(select(FrappeSample).where(FrappeSample.server_id == s.id, FrappeSample.collected_at >= since)
+                         .order_by(FrappeSample.collected_at)).all()
+    events = db.scalars(select(FrappeVersionEvent).where(FrappeVersionEvent.site_id.in_([x.id for x in sites]))
+                        .order_by(FrappeVersionEvent.at.desc()).limit(50)).all() if sites else []
+    names = {x.id: x.site_name for x in sites}
+    return {
+        "server_id": str(s.id), "hostname": s.hostname, "probe_interval_seconds": interval,
+        "bench": fm.bench_out(bench) if bench else None, "bench_checks": fm.bench_checks(bench, interval),
+        "sites": [fm.site_out(x, bench, interval) for x in sites],
+        "history": [{"collected_at": x.collected_at, "queued": x.queued, "running": x.running, "failed": x.failed,
+                     "workers": x.workers, "busy_workers": x.busy_workers, "long_running": x.long_running,
+                     "errors_last_hour": x.errors_last_hour} for x in samples],
+        "version_events": [{"site": names.get(e.site_id), "app": e.app, "old_version": e.old_version,
+                            "new_version": e.new_version, "note": e.note, "at": e.at} for e in events],
+    }

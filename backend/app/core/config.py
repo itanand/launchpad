@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     monitoring_interval_seconds: int = 60
     monitoring_raw_retention_days: int = 7
     monitoring_rollup_retention_days: int = 90
+    monitoring_frappe_interval_seconds: int = 300
 
     # Claude-assisted intake (Phase 7). Empty key: the SDK falls back to its own credential
     # lookup (ANTHROPIC_API_KEY env var, auth token, `ant auth login` profile).

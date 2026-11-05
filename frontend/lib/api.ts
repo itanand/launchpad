@@ -4,6 +4,7 @@ import type {
   CostEstimate,
   Client,
   DashboardSummary,
+  FrappeOverview,
   Deployment,
   DeploymentSummary,
   HandoverReport,
@@ -21,6 +22,7 @@ import type {
   ReportListItem,
   Run,
   RunSummary,
+  ServerFrappe,
   SshKey,
   User,
   ValidationResult,
@@ -176,4 +178,6 @@ export const monitoringApi = {
   rotate: (serverId: string) => api<MonitoredServer>(`/servers/${serverId}/agent/rotate`, { method: "POST" }),
   revoke: (serverId: string) => api<MonitoredServer>(`/servers/${serverId}/agent/revoke`, { method: "POST" }),
   metrics: (serverId: string, range: string) => api<MetricHistory>(`/servers/${serverId}/metrics?range=${range}`),
+  frappe: (clientId?: string) => api<FrappeOverview>(`/monitoring/frappe${clientId ? `?client_id=${clientId}` : ""}`),
+  serverFrappe: (serverId: string) => api<ServerFrappe>(`/servers/${serverId}/frappe`),
 };

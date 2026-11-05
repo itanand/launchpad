@@ -4,10 +4,11 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 
+import { BenchDetail, CheckList, SiteDetail } from "@/components/FrappeHealth";
 import { AgentStateBadge, ServiceChips, ago, pct, rate } from "@/components/monitoring";
 import { Alert, Badge, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
 import { ApiError, monitoringApi } from "@/lib/api";
-import type { MetricHistory, MetricPoint, MonitoredServer, RollupPoint } from "@/lib/types";
+import type { MetricHistory, MetricPoint, MonitoredServer, RollupPoint, ServerFrappe } from "@/lib/types";
 
 const RANGES = ["1h", "6h", "24h", "7d", "30d", "90d"];
 
@@ -16,11 +17,13 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
   const [srv, setSrv] = useState<MonitoredServer | null>(null);
   const [range, setRange] = useState("1h");
   const [hist, setHist] = useState<MetricHistory | null>(null);
+  const [fr, setFr] = useState<ServerFrappe | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     monitoringApi.agent(id).then(setSrv).catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load the server"));
     monitoringApi.metrics(id, range).then(setHist).catch(() => setHist(null));
+    monitoringApi.serverFrappe(id).then(setFr).catch(() => setFr(null));
   }, [id, range]);
   useEffect(() => {
     load();
@@ -96,6 +99,36 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
           )}
         </Card>
       </div>
+
+      {fr && (fr.bench || fr.sites.length > 0) && (
+        <section className="mb-6 space-y-6">
+          <h2 className="font-semibold text-slate-900">Frappe</h2>
+          <Card className="overflow-hidden">
+            <CardHeader title="Bench health" description={`Probe every ${Math.round(fr.probe_interval_seconds / 60)} min${fr.bench?.probe_version ? ` · probe v${fr.bench.probe_version}` : ""}`} />
+            <CheckList checks={fr.bench_checks} />
+          </Card>
+          {fr.sites.map((s) => <SiteDetail key={s.id} site={s} />)}
+          {fr.bench && <BenchDetail bench={fr.bench} />}
+          <Card className="overflow-hidden">
+            <CardHeader title="Version history" description="App installs, upgrades and removals seen by the probe" />
+            {fr.version_events.length ? (
+              <table className="min-w-full text-sm">
+                <tbody className="divide-y divide-slate-100">
+                  {fr.version_events.map((e, i) => (
+                    <tr key={i}>
+                      <td className="px-6 py-2 text-xs text-slate-500">{formatDate(e.at)}</td>
+                      <td className="px-4 py-2 font-mono text-xs">{e.site}</td>
+                      <td className="px-4 py-2 font-medium">{e.app}</td>
+                      <td className="px-4 py-2 font-mono text-xs">{e.old_version ?? "—"} → {e.new_version ?? "—"}</td>
+                      <td className="px-4 py-2"><Badge tone={e.note === "upgraded" ? "green" : e.note === "removed" || e.note === "downgraded" ? "amber" : "slate"}>{e.note}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p className="px-6 py-4 text-sm text-slate-500">No changes since the site was first seen.</p>}
+          </Card>
+        </section>
+      )}
 
       <Card className="overflow-hidden">
         <CardHeader

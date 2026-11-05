@@ -5,20 +5,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { SiteSummary } from "@/components/FrappeHealth";
 import { AgentStateBadge, ServiceChips, ago, pct } from "@/components/monitoring";
 import { Alert, Button, Card, CardHeader, EmptyState, PageHeader, Select, Spinner, cx } from "@/components/ui";
 import { ApiError, monitoringApi, runsApi } from "@/lib/api";
-import type { AgentState, MonitoredServer } from "@/lib/types";
+import type { AgentState, FrappeOverview, MonitoredServer } from "@/lib/types";
 
 export default function MonitoringPage() {
   const router = useRouter();
   const [data, setData] = useState<{ public_url: string; servers: MonitoredServer[] } | null>(null);
+  const [frappe, setFrappe] = useState<FrappeOverview | null>(null);
   const [client, setClient] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     monitoringApi.agents().then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load monitoring"));
+    monitoringApi.frappe().then(setFrappe).catch(() => setFrappe(null));
   }, []);
   useEffect(() => {
     load();
@@ -163,6 +166,22 @@ export default function MonitoringPage() {
                       </tbody>
                     </table>
                   </div>
+                  {(() => {
+                    const f = frappe?.deployments.find((x) => x.deployment_id === d.deployment_id);
+                    if (!f) return (
+                      <div className="border-t border-slate-100 px-6 py-3 text-xs text-slate-500">
+                        Frappe sites: no probe data yet (the agent on the primary app server reports every 5 minutes).
+                      </div>
+                    );
+                    return (
+                      <div className="border-t border-slate-100">
+                        <div className="bg-slate-50/60 px-6 py-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                          Frappe sites · workers {f.bench?.workers.length ?? 0} · waiting {f.bench?.queues.reduce((n, q) => n + q.queued, 0) ?? 0} · failed {f.bench?.queues.reduce((n, q) => n + q.failed, 0) ?? 0}
+                        </div>
+                        <div className="divide-y divide-slate-50">{f.sites.map((s) => <SiteSummary key={s.id} site={s} />)}</div>
+                      </div>
+                    );
+                  })()}
                 </Card>
               );
             })}
