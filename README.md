@@ -4,7 +4,9 @@ Internal platform for 8848 Digital LLP that automates Frappe/ERPNext server setu
 client implementations. See [CLAUDE.md](CLAUDE.md) for the full spec and phase plan,
 and [docs/decisions.md](docs/decisions.md) for design choices and company standards.
 
-**Status:** Phases 1–3 done: foundation, deployment wizard + inventory validation, SSH keys + preflight.
+**Status:** Phases 1–9 built and unit-tested (deployment flow for Tiers 1–3, verification, backups,
+monitoring, handover reports, sizing, cloud cost comparison, cost optimization). The VM sign-offs
+listed under each phase's "Done when" in CLAUDE.md are still to do: see docs/test-plan.md.
 
 ## Prerequisites
 
@@ -43,7 +45,11 @@ and [docs/decisions.md](docs/decisions.md) for design choices and company standa
    ```
 
    This starts `postgres`, `redis`, `backend` (runs `alembic upgrade head`, creates the
-   first admin, then starts the API), `worker` (Celery) and `frontend`.
+   first admin, then starts the API), `worker` (Celery), `beat` (daily pricing refresh) and `frontend`.
+
+   Optional integrations, all in `.env`: `ANTHROPIC_API_KEY` (draft intakes from client notes),
+   the pricing API credentials (`AWS_PRICING_*`, `GCP_BILLING_API_KEY`, `DIGITALOCEAN_TOKEN`,
+   `HCLOUD_TOKEN`; Azure needs none) and `MONITORING_SCRAPE_IPS`.
 
 3. **Log in** at <http://localhost:3000> with the first admin's credentials.
 
@@ -80,8 +86,8 @@ cd frontend && npm run dev
 
 ## Users and roles
 
-- `admin`: everything, plus user management, and (from Phase 6) approving runs on
-  servers marked `production`.
+- `admin`: everything, plus user management, the audit log, and approving (or resuming)
+  runs on servers marked `production`.
 - `engineer`: creates clients and deployments, runs preflight, plan and execute.
 
 Admins create users through the API. A user-management page arrives with the audit

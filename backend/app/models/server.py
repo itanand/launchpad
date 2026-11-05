@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import JSON, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, Timestamps, UUIDPk, str_enum
@@ -30,5 +30,10 @@ class Server(UUIDPk, Timestamps, Base):
     # Filled in by preflight.
     os_name: Mapped[str | None] = mapped_column(String(64))
     os_version: Mapped[str | None] = mapped_column(String(64))
+    # Where it's hosted today (Phase 9 cost optimization). Entered by an engineer.
+    provider: Mapped[str | None] = mapped_column(String(32))
+    region: Mapped[str | None] = mapped_column(String(64))
+    instance_type: Mapped[str | None] = mapped_column(String(64))
+    monthly_cost_usd: Mapped[float | None] = mapped_column(Float)
 
     deployment: Mapped["Deployment"] = relationship(back_populates="servers")  # noqa: F821

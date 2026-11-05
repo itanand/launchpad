@@ -210,9 +210,93 @@ work for each.
 exported for the client.
 
 ### Phase 9 — Cost optimization (v3)
-- [ ] Pull actual usage for existing client servers (CPU, RAM, disk, traffic)
-- [ ] Flag oversized or idle resources and cheaper equivalents or providers
-- [ ] Optimization report per client
+- [x] Pull actual usage for existing client servers (CPU, RAM, disk, traffic)
+- [x] Flag oversized or idle resources and cheaper equivalents or providers
+- [x] Optimization report per client
+
+
+## Phase 10 — Operations Intelligence Foundation
+
+Goal: Extend Frappe Launchpad into a continuous monitoring
+and operations intelligence platform.
+
+### Monitoring architecture
+- [ ] Build a lightweight Python server monitoring agent.
+- [ ] Register agents against existing Server records.
+- [ ] Authenticate agents using unique revocable credentials.
+- [ ] Support outbound HTTPS communication.
+- [ ] Collect CPU, RAM, disk and network metrics.
+- [ ] Monitor MariaDB, Redis, Nginx and Supervisor.
+- [ ] Track agent heartbeat and last successful collection.
+- [ ] Add monitoring configuration and retention policies.
+
+### Frappe-specific monitoring
+- [ ] Discover sites and installed applications.
+- [ ] Monitor background workers and queue backlogs.
+- [ ] Monitor scheduler health.
+- [ ] Collect failed and long-running job metadata.
+- [ ] Monitor application errors.
+- [ ] Track Frappe and ERPNext versions.
+
+### Backup intelligence
+- [ ] Detect database backup status.
+- [ ] Detect public/private files backup status.
+- [ ] Track backup age and size.
+- [ ] Verify backup integrity.
+- [ ] Record offsite backup status.
+- [ ] Support controlled restore testing.
+
+### Central monitoring dashboard
+- [ ] Infrastructure overview.
+- [ ] Server health.
+- [ ] Site health.
+- [ ] Backup dashboard.
+- [ ] Worker and scheduler dashboard.
+- [ ] Historical metric charts.
+
+### Alerts and incidents
+- [ ] Configurable thresholds.
+- [ ] Alert deduplication.
+- [ ] Incident lifecycle.
+- [ ] Incident timeline and evidence.
+- [ ] Email and Slack notifications.
+- [ ] Audit all monitoring configuration changes.
+
+### Done when
+At least three test servers can be monitored from
+one Launchpad dashboard, with accurate metrics,
+working alerts and verified backup status.
+
+## Phase 11 — AI Operations Intelligence
+
+- [ ] Integrate Claude API through a provider abstraction.
+- [ ] Supply structured incident evidence to AI.
+- [ ] Generate probable root causes.
+- [ ] Link recommendations to actual logs and metrics.
+- [ ] Provide confidence and uncertainty indicators.
+- [ ] Generate incident summaries.
+- [ ] Support engineer feedback on AI findings.
+- [ ] Store AI investigation history.
+- [ ] Require human approval for remediation.
+
+### Done when
+A simulated production incident is detected,
+investigated and presented with evidence,
+probable cause and actionable recommendations.
+
+## Phase 12 — Multi-Cloud Operations and Optimisation
+
+- [ ] Support AWS, GCP, Azure, Contabo and bare metal.
+- [ ] Detect idle and oversized resources.
+- [ ] Generate resource optimisation reports.
+- [ ] Compare estimated infrastructure costs.
+- [ ] Track resource utilisation trends.
+- [ ] Generate customer-facing monthly reports.
+
+### Done when
+The platform produces a defensible optimisation
+report for an existing monitored environment.
+
 
 **Done when:** for an existing client, the report shows concrete, defensible savings.
 

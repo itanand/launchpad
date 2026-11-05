@@ -262,3 +262,24 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   digitalocean `blr1`, hetzner `sin` (no India location). Any region can be compared from the page.
 - **Provisioning servers** from the chosen option (the optional checklist item) is **not built**:
   it would need write credentials per provider and its own approval flow. Left for a later decision.
+
+### D16. Cost optimization (Phase 9, 2026-11-05)
+- **Usage collection** is a read-only `usage` run (new run kind, migration 0005), like preflight, so
+  it needs no approval. `ansible/playbooks/usage.yml` reads the sysstat history the monitoring role
+  keeps (last 14 days of 10-minute samples: CPU, memory, network), node_exporter counters over
+  `127.0.0.1:9100` (since-boot averages, the fallback when there's no history yet) and `df /`.
+  Raw samples are kept in the run result, but not in the run log.
+- **Rules** (`app/services/optimize.py`, documented at the top of the file): right-size so CPU p95 sits
+  at 60% and memory p95 at 70% of the new size. Flag oversized (CPU p95 < 40%, memory p95 < 50%),
+  idle (CPU p95 < 5% and < 5 KB/s network) and undersized (> 85% / > 90%, a risk, never a saving).
+  Disk is flagged but not counted in savings, because shrinking a disk means migrating it. Never go
+  below the company minimums, and never below the runbook recommendation on production servers.
+  With less than 24 hours of samples, there's no recommendation.
+- **Costs**: the current cost is the monthly cost an engineer enters for the server, or else the
+  cached list price of its provider + instance type (new optional `servers.provider/region/
+  instance_type/monthly_cost_usd`). Savings use Phase 8 catalogs: the cheapest right-sized instance on
+  the same provider and region, and the cheapest on any cached provider. Every figure shows its
+  basis (entered or list price, window, sample count), so the report can be defended line by line.
+- **Report** per client: the Optimization page plus a Markdown export (audited).
+- Scope: servers that Launchpad installed (they have sysstat and node_exporter). Servers installed
+  elsewhere would need the monitoring role applied first.

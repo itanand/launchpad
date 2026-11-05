@@ -13,6 +13,7 @@ import type {
   Recommendation,
   LoginResponse,
   Meta,
+  OptimizationReport,
   ReportListItem,
   Run,
   RunSummary,
@@ -142,4 +143,12 @@ export const pricingApi = {
   estimate: (intakeId: string, regions?: string) => api<CostEstimate>(`/pricing/estimate?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`),
   csvUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.csv?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
   mdUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.md?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
+};
+
+export const optimizationApi = {
+  report: (clientId: string) => api<OptimizationReport>(`/clients/${clientId}/optimization`),
+  markdownUrl: (clientId: string) => `/api/clients/${clientId}/optimization.md`,
+  collect: (deploymentId: string) => api<{ id: string; status: string }>(`/deployments/${deploymentId}/usage`, { method: "POST" }),
+  setHosting: (serverId: string, data: { provider: string | null; region: string | null; instance_type: string | null; monthly_cost_usd: number | null }) =>
+    api(`/servers/${serverId}/hosting`, json("PATCH", data)),
 };

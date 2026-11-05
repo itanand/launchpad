@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, Download, GitBranch, PlayCircle, Radar, Rocket, RotateCw } from "lucide-react";
+import { Activity, BadgeCheck, Download, GitBranch, PlayCircle, Radar, Rocket, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -14,6 +14,7 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   plan: { label: "Plan", icon: GitBranch },
   execute: { label: "Install", icon: Rocket },
   verify: { label: "Verification", icon: BadgeCheck },
+  usage: { label: "Usage collection", icon: Activity },
 };
 
 export default function RunsPage() {

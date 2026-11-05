@@ -146,7 +146,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -404,4 +404,55 @@ export interface CostEstimate {
   cheapest: Record<"1" | "2" | "3", string | null>;
   disclaimer: string;
   intake: { id: string; name: string; client_name: string };
+}
+
+/* ------------------------------------------------------------------ optimization (Phase 9) */
+
+export interface Stat { avg: number | null; p95: number | null; max: number | null; samples: number }
+
+export interface ServerUsage {
+  source: "sysstat" | "node_exporter" | "none";
+  window_days: number | null;
+  cpu: Stat;
+  mem: Stat;
+  net_kbps: Stat;
+  disk_size_gb: number | null;
+  disk_used_gb: number | null;
+}
+
+export interface PriceOption { provider: string; label: string; region: string; sku: string; monthly: number; saving?: number }
+
+export interface OptimizedServer {
+  id: string;
+  hostname: string;
+  roles: ServerRole[];
+  environment: Environment;
+  provider: string | null;
+  region: string | null;
+  instance_type: string | null;
+  monthly_cost_usd: number | null;
+  usage: ServerUsage | null;
+  analysis: {
+    flags: string[];
+    confidence: string;
+    current: { vcpu: number; ram_gb: number; disk_gb: number };
+    recommended: { vcpu: number; ram_gb: number; disk_gb: number } | null;
+    notes: string[];
+  };
+  savings: { current_monthly: number | null; current_basis: string; same_provider: PriceOption | null; cheapest: PriceOption | null };
+}
+
+export interface OptimizationReport {
+  client: { id: string; name: string; code: string };
+  generated_at: string;
+  totals: { current: number; same_provider: number; cheapest: number; known: number };
+  prices_from: string[];
+  deployments: {
+    id: string;
+    site_name: string;
+    tier: Tier;
+    status: DeploymentStatus;
+    usage_run: { id: string; finished_at: string } | null;
+    servers: OptimizedServer[];
+  }[];
 }

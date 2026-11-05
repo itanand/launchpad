@@ -43,6 +43,7 @@ class RunKind(str, enum.Enum):
     plan = "plan"
     execute = "execute"
     verify = "verify"
+    usage = "usage"  # Phase 9: read-only usage collection
 
 
 class RunStatus(str, enum.Enum):

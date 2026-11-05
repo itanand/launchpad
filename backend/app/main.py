@@ -1,7 +1,9 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import audit, auth, clients, deployments, health, intakes, inventory, pricing, reports, runs, users
+from app.api import (
+    audit, auth, clients, deployments, health, intakes, inventory, optimization, pricing, reports, runs, users,
+)
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -34,4 +36,5 @@ api.include_router(reports.router)
 api.include_router(audit.router)
 api.include_router(intakes.router)
 api.include_router(pricing.router)
+api.include_router(optimization.router)
 app.include_router(api)

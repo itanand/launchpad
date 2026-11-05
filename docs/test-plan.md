@@ -227,3 +227,24 @@ Manual (needs the credentials in `.env`; Azure needs none):
 3. Change a region (e.g. aws `us-east-1`), **Refresh prices**: the estimate updates.
 4. Download CSV and Markdown and check they match the screen.
 5. `docker compose logs beat` shows the daily `launchpad.refresh_pricing` schedule.
+
+## Phase 9 — Cost optimization
+
+Automated (`backend/tests/test_phase9.py`):
+- [x] `sadf -d` CPU/memory/network sections and node_exporter counters parse into avg/p95/max
+- [x] Oversized server → smaller spec with the measurements in the notes; spikes keep CPU (p95 rule);
+      production floor respected; idle, undersized and insufficient-data cases
+- [x] Savings from an entered cost or the provider's list price; same-provider and cheapest options;
+      unknown cost is reported as unknown, not as zero
+- [x] Usage run end to end with a fake runner (raw samples not in the log); hosting edit validation;
+      client report totals and Markdown export
+
+Manual (a server Launchpad installed at least a day ago):
+1. **Optimization → client → Collect usage**. The run page shows CPU/memory/network averages and
+   p95 per server, and the window (days).
+2. Enter each server's provider, region and instance type (or its monthly cost). Refresh prices on
+   **Cloud costs** if needed.
+3. The page shows the flags, a right-sized spec, and savings on the same provider and on the cheapest.
+   Check one: the instance and price match the provider's pricing page, and the measurements match
+   `sar -u` / `sar -r` on the server.
+4. Download the Markdown report; it has the same figures with their basis.

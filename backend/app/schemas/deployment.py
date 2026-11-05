@@ -23,6 +23,10 @@ class ServerOut(BaseModel):
     environment: Environment
     os_name: str | None
     os_version: str | None
+    provider: str | None = None
+    region: str | None = None
+    instance_type: str | None = None
+    monthly_cost_usd: float | None = None
 
 
 class DeploymentSummary(BaseModel):
