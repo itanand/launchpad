@@ -30,7 +30,7 @@ def _set_kinds(values) -> None:
             batch_op.alter_column("kind", existing_type=_kind(OLD_KINDS if values == NEW_KINDS else NEW_KINDS),
                                   type_=_kind(values), existing_nullable=False)
     else:
-        op.drop_constraint("ck_runs_run_kind", "runs", type_="check")
+        op.drop_constraint(op.f("ck_runs_run_kind"), "runs", type_="check")
         allowed = ", ".join(f"'{v}'" for v in values)
         op.create_check_constraint(op.f("ck_runs_run_kind"), "runs", f"kind IN ({allowed})")
 
