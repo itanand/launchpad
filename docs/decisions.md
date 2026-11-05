@@ -247,7 +247,7 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   | Provider | API | Credentials | Specs |
   |---|---|---|---|
   | AWS | Price List Query API (`pricing:GetProducts`, boto3) | `AWS_PRICING_ACCESS_KEY_ID/SECRET` (IAM user with only that action) | From the API; current-generation general/compute/memory families, x86 only (Graviton excluded until arm64 installs are tested) |
-  | Azure | Retail Prices API (public) | none | API has no specs: vCPU from the SKU name, RAM from the series ratio (Dsv5/Dasv5 4 GiB, Esv5/Easv5 8, Fsv2 2 per vCPU) |
+  | Azure | Retail Prices API (public) | none | API has no specs: vCPU from the SKU name, RAM from the series ratio (Dsv5/Dasv5 4 GiB, Esv5/Easv5 8, FSv2 2 per vCPU) |
   | Google Cloud | Cloud Billing Catalog API | `GCP_BILLING_API_KEY` | E2/N2/N2D vCPU-hour + GiB-hour rates × Google's predefined shapes (standard 4, highmem 8, highcpu 1 GiB/vCPU) |
   | DigitalOcean | `/v2/sizes` | `DIGITALOCEAN_TOKEN` (read) | From the API; droplet disk included. The API has no volume price, so extra disk is flagged "partial" |
   | Hetzner | `/v1/server_types`, `/v1/pricing` | `HCLOUD_TOKEN` (read) | From the API; x86, not deprecated; net prices in EUR |

@@ -82,7 +82,7 @@ def aws(region: str, http: httpx.Client, creds: dict, pricing_client=None) -> di
 
 AZURE_URL = "https://prices.azure.com/api/retail/prices"
 # GiB of RAM per vCPU, from Azure's published series definitions (the API returns no specs).
-AZURE_SERIES = {"Dsv5": 4, "Dasv5": 4, "Esv5": 8, "Easv5": 8, "Fsv2": 2}
+AZURE_SERIES = {"Dsv5": 4, "Dasv5": 4, "Esv5": 8, "Easv5": 8, "FSv2": 2}  # exact API product-name spelling
 # Premium SSD tier sizes (GiB), from Azure's disk tier naming. Prices come from the API.
 AZURE_DISK_TIERS = {"P4": 32, "P6": 64, "P10": 128, "P15": 256, "P20": 512, "P30": 1024, "P40": 2048, "P50": 4096}
 

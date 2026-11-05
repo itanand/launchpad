@@ -37,7 +37,12 @@ def azure_routes():
         if req.url.params.get("page") == "2":
             return httpx.Response(200, json={"Items": [
                 {"productName": "Virtual Machines Esv5 Series", "armSkuName": "Standard_E4s_v5", "skuName": "E4s v5",
-                 "unitOfMeasure": "1 Hour", "retailPrice": 0.252}], "NextPageLink": None})
+                 "unitOfMeasure": "1 Hour", "retailPrice": 0.252},
+                # Real API spelling (seen 2026-11-05): "FSv2", and skuName may carry the full ARM name.
+                {"productName": "Virtual Machines FSv2 Series", "armSkuName": "Standard_F2s_v2", "skuName": "F2s v2",
+                 "unitOfMeasure": "1 Hour", "retailPrice": 0.085},
+                {"productName": "Virtual Machines FSv2 Series", "armSkuName": "Standard_F2s_v2", "skuName": "F2s v2 Spot",
+                 "unitOfMeasure": "1 Hour", "retailPrice": 0.0157}], "NextPageLink": None})
         return httpx.Response(200, json={"Items": [
             {"productName": "Virtual Machines Dsv5 Series", "armSkuName": "Standard_D4s_v5", "skuName": "D4s v5",
              "unitOfMeasure": "1 Hour", "retailPrice": 0.192},
@@ -52,7 +57,8 @@ def azure_routes():
 def test_azure_fetch_parses_specs_skips_spot_and_paginates():
     data = providers.azure("centralindia", transport(azure_routes()), {})
     skus = {i["sku"]: i for i in data["items"]}
-    assert set(skus) == {"Standard_D4s_v5", "Standard_D8s_v5", "Standard_E4s_v5"}
+    assert set(skus) == {"Standard_D4s_v5", "Standard_D8s_v5", "Standard_E4s_v5", "Standard_F2s_v2"}
+    assert skus["Standard_F2s_v2"]["ram_gb"] == 4 and skus["Standard_F2s_v2"]["monthly"] == pytest.approx(0.085 * 730)
     assert skus["Standard_D4s_v5"]["ram_gb"] == 16 and skus["Standard_E4s_v5"]["ram_gb"] == 32
     assert skus["Standard_D4s_v5"]["monthly"] == pytest.approx(0.192 * 730)
     assert [t["size_gb"] for t in data["storage"]["tiers"]] == [64, 128]
