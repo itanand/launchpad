@@ -9,7 +9,7 @@ from app.api.clients import get_client_or_404
 from app.core.deps import CurrentUser, DbSession
 from app.models import Intake
 from app.schemas.intake import ExtractRequest, IntakeCreate, IntakeSpec
-from app.services import audit, intake_ai, inventory, sizing
+from app.services import audit, intake_ai, integrations, inventory, sizing
 from app.services.audit import AuditAction
 
 router = APIRouter(prefix="/intakes", tags=["intakes"])
@@ -39,8 +39,16 @@ def preview(spec: IntakeSpec, _: CurrentUser):
 @router.post("/extract")
 def extract(body: ExtractRequest, user: CurrentUser, request: Request, db: DbSession):
     """Draft intake fields from pasted notes with Claude. Returns a draft only; nothing is saved."""
+    client_id = None
+    if body.client_id:
+        try:
+            client_id = get_client_or_404(db, uuid.UUID(body.client_id)).id
+        except ValueError:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Bad client id") from None
+    key = integrations.value(db, "ANTHROPIC_API_KEY", client_id, purpose="intake draft")
+    model = integrations.value(db, "INTAKE_MODEL", client_id)
     try:
-        result = intake_ai.extract(body.text)
+        result = intake_ai.extract(body.text, api_key=key, model=model)
     except intake_ai.IntakeAIError as exc:
         raise HTTPException(exc.status, detail=str(exc)) from None
     audit.record(db, AuditAction.INTAKE_EXTRACTED, actor=user, target_type="intake",

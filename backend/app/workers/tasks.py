@@ -68,20 +68,28 @@ def enqueue_verify(run_id: uuid.UUID) -> str:
 
 
 @celery_app.task(name="launchpad.refresh_pricing")
-def refresh_pricing(provider: str | None = None, region: str | None = None, only_stale: bool = False) -> int:
+def refresh_pricing(provider: str | None = None, region: str | None = None, only_stale: bool = False,
+                    client_id: str | None = None) -> int:
     """Fetch provider prices into the cache. Read-only calls to provider pricing APIs."""
     from app.services import pricing  # noqa: PLC0415
 
     with SessionLocal() as db:
+        cid = uuid.UUID(client_id) if client_id else None
         if provider:
-            pricing.refresh(db, provider, region or pricing.regions().get(provider, ""))
+            pricing.refresh(db, provider, region or pricing.regions(db, cid).get(provider, ""), client_id=cid)
+            db.commit()
             return 1
+        if cid:
+            for p, r in pricing.regions(db, cid).items():
+                pricing.refresh(db, p, r, client_id=cid)
+            db.commit()
+            return len(pricing.regions(db, cid))
         return len(pricing.refresh_all(db, only_stale=only_stale))
 
 
-def enqueue_pricing_refresh(provider: str | None, region: str | None) -> str:
-    """Queue a pricing refresh. Patched in tests."""
-    return refresh_pricing.apply_async(kwargs={"provider": provider, "region": region}, retry=False).id
+def enqueue_pricing_refresh(provider: str | None, region: str | None, client_id: str | None = None) -> str:
+    """Queue a pricing refresh (with a client's own credentials/regions if client_id). Patched in tests."""
+    return refresh_pricing.apply_async(kwargs={"provider": provider, "region": region, "client_id": client_id}, retry=False).id
 
 
 @celery_app.task(name="launchpad.usage", acks_late=True)

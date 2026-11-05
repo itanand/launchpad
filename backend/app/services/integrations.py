@@ -1,0 +1,144 @@
+"""Integration settings: per client, for all clients, or from .env (in that order).
+
+Admins set the all-clients values; any engineer can set a client's own values (e.g. that client's
+cloud account, its Anthropic key, its regions). Secret values are encrypted with the same Fernet key
+as other secrets, are write-only through the API, and every read for use is audited.
+"""
+
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models import User
+from app.models.integration import IntegrationSetting
+from app.services import audit, crypto
+from app.services.audit import AuditAction
+
+
+@dataclass(frozen=True)
+class Key:
+    name: str
+    label: str
+    group: str
+    secret: bool
+    env_attr: str
+    help: str = ""
+
+
+KEYS: list[Key] = [
+    Key("ANTHROPIC_API_KEY", "Anthropic API key", "Claude (intake drafts)", True, "anthropic_api_key",
+        "Used to draft sizing intakes from pasted client notes."),
+    Key("INTAKE_MODEL", "Claude model", "Claude (intake drafts)", False, "intake_model", "Default: claude-opus-5-5"),
+    Key("AWS_PRICING_ACCESS_KEY_ID", "AWS access key ID", "Cloud pricing", True, "aws_pricing_access_key_id",
+        "IAM user with only pricing:GetProducts."),
+    Key("AWS_PRICING_SECRET_ACCESS_KEY", "AWS secret access key", "Cloud pricing", True, "aws_pricing_secret_access_key"),
+    Key("GCP_BILLING_API_KEY", "Google Cloud Billing API key", "Cloud pricing", True, "gcp_billing_api_key"),
+    Key("DIGITALOCEAN_TOKEN", "DigitalOcean token (read-only)", "Cloud pricing", True, "digitalocean_token"),
+    Key("HCLOUD_TOKEN", "Hetzner Cloud token (read-only)", "Cloud pricing", True, "hcloud_token"),
+    Key("PRICING_REGIONS", "Pricing regions", "Cloud pricing", False, "pricing_regions",
+        "provider=region, comma-separated, e.g. aws=ap-south-1,azure=centralindia"),
+    Key("MONITORING_SCRAPE_IPS", "Monitoring scrape IPs", "Monitoring", False, "monitoring_scrape_ips",
+        "IPs allowed to scrape node_exporter on this client's servers. Empty: local only, read over SSH."),
+]
+BY_NAME = {k.name: k for k in KEYS}
+
+
+class SettingError(Exception):
+    pass
+
+
+def _row(db: Session, key: str, client_id: uuid.UUID | None) -> IntegrationSetting | None:
+    q = select(IntegrationSetting).where(IntegrationSetting.key == key)
+    q = q.where(IntegrationSetting.client_id.is_(None) if client_id is None else IntegrationSetting.client_id == client_id)
+    return db.scalar(q)
+
+
+def _has_value(row: IntegrationSetting | None) -> bool:
+    return row is not None and (row.ciphertext is not None or bool(row.value))
+
+
+def resolve(db: Session, key: str, client_id: uuid.UUID | None = None, purpose: str | None = None) -> tuple[str, str]:
+    """(value, source) where source is "client", "all clients", "env" or "none". Secret reads are audited."""
+    k = BY_NAME[key]
+    for scope_id, source in ((client_id, "client"), (None, "all clients")):
+        if scope_id is None and source == "client":
+            continue
+        row = _row(db, key, scope_id)
+        if _has_value(row):
+            if k.secret:
+                audit.record(db, AuditAction.SECRET_ACCESSED, target_type="integration", target_id=str(row.id),
+                             details={"key": key, "scope": source, "client": str(client_id) if client_id else None,
+                                      "purpose": purpose or "use"})
+                return crypto.decrypt(row.ciphertext), source
+            return row.value or "", source
+    env = str(getattr(get_settings(), k.env_attr, "") or "")
+    return (env, "env") if env else ("", "none")
+
+
+def value(db: Session, key: str, client_id: uuid.UUID | None = None, purpose: str | None = None) -> str:
+    return resolve(db, key, client_id, purpose)[0]
+
+
+def describe(db: Session, client_id: uuid.UUID | None) -> list[dict]:
+    """What the UI shows: secrets only as set / not set, plus where the effective value comes from."""
+    out = []
+    for k in KEYS:
+        own = _row(db, k.name, client_id)
+        inherited = "none"
+        if client_id is not None and _has_value(_row(db, k.name, None)):
+            inherited = "all clients"
+        elif getattr(get_settings(), k.env_attr, ""):
+            inherited = "env"
+        out.append({
+            "key": k.name, "label": k.label, "group": k.group, "secret": k.secret, "help": k.help,
+            "set_here": _has_value(own),
+            "value": None if k.secret or not _has_value(own) else own.value,
+            "updated_at": own.updated_at if _has_value(own) else None,
+            "inherited_from": inherited,
+            "inherited_value": None if k.secret or inherited == "none" else (
+                _row(db, k.name, None).value if inherited == "all clients" else str(getattr(get_settings(), k.env_attr))),
+        })
+    return out
+
+
+def update(db: Session, client_id: uuid.UUID | None, values: dict[str, str | None], actor: User, request=None) -> list[str]:
+    """Set (non-empty) or clear (None / "") settings in one scope. Returns the keys changed."""
+    changed = []
+    for name, raw in values.items():
+        k = BY_NAME.get(name)
+        if k is None:
+            raise SettingError(f"Unknown setting {name}")
+        val = (raw or "").strip()
+        if len(val) > 4000:
+            raise SettingError(f"{name} is too long")
+        row = _row(db, name, client_id)
+        if not val:
+            if row is not None:
+                db.delete(row)
+                changed.append(name)
+            continue
+        if row is None:
+            row = IntegrationSetting(client_id=client_id, key=name)
+            db.add(row)
+        if k.secret:
+            row.ciphertext, row.value = crypto.encrypt(val), None
+        else:
+            row.value, row.ciphertext = val, None
+        row.updated_by_id = actor.id
+        changed.append(name)
+    if changed:
+        db.flush()
+        audit.record(db, AuditAction.INTEGRATION_UPDATED, actor=actor, target_type="client" if client_id else "integrations",
+                     target_id=str(client_id) if client_id else None,
+                     details={"scope": "client" if client_id else "all clients", "keys": changed}, request=request)
+    return changed
+
+
+def is_set(db: Session, key: str, client_id: uuid.UUID | None = None) -> bool:
+    """Whether a value exists in any scope, without decrypting (no audit entry)."""
+    if client_id is not None and _has_value(_row(db, key, client_id)):
+        return True
+    return _has_value(_row(db, key, None)) or bool(getattr(get_settings(), BY_NAME[key].env_attr, ""))

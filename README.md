@@ -49,7 +49,9 @@ listed under each phase's "Done when" in CLAUDE.md are still to do: see docs/tes
 
    Optional integrations, all in `.env`: `ANTHROPIC_API_KEY` (draft intakes from client notes),
    the pricing API credentials (`AWS_PRICING_*`, `GCP_BILLING_API_KEY`, `DIGITALOCEAN_TOKEN`,
-   `HCLOUD_TOKEN`; Azure needs none) and `MONITORING_SCRAPE_IPS`.
+   `HCLOUD_TOKEN`; Azure needs none) and `MONITORING_SCRAPE_IPS`. These can also be set in the UI:
+   **Settings** (admins, for all clients) or a client's page (that client only). A client's own value
+   wins, then the all-clients value, then `.env`.
 
 3. **Log in** at <http://localhost:3000> with the first admin's credentials.
 

@@ -190,7 +190,7 @@ def test_estimate_api_and_exports(client, engineer, db, monkeypatch):
     assert {x["provider"] for x in cats} == {"aws", "azure", "gcp", "digitalocean", "hetzner"}
     assert next(x for x in cats if x["provider"] == "azure")["configured"] is True
     calls = []
-    monkeypatch.setattr(tasks, "enqueue_pricing_refresh", lambda p, r: calls.append((p, r)) or "t1")
+    monkeypatch.setattr(tasks, "enqueue_pricing_refresh", lambda p, r, c=None: calls.append((p, r)) or "t1")
     assert client.post("/api/pricing/refresh", json={"provider": "azure"}, headers=h).status_code == 202
     assert calls == [("azure", None)]
     assert client.post("/api/pricing/refresh", json={"provider": "nope"}, headers=h).status_code == 422

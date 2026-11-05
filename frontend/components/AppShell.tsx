@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Calculator, DollarSign, FileText, TrendingDown, LayoutDashboard, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, X } from "lucide-react";
+import { Building2, Calculator, DollarSign, FileText, Settings, TrendingDown, LayoutDashboard, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -20,7 +20,10 @@ const NAV = [
   { href: "/runs", label: "Runs", icon: PlayCircle },
   { href: "/reports", label: "Reports", icon: FileText },
 ];
-const ADMIN_NAV = [{ href: "/audit", label: "Audit log", icon: ShieldCheck }];
+const ADMIN_NAV = [
+  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/audit", label: "Audit log", icon: ShieldCheck },
+];
 
 function initials(name: string) {
   return name

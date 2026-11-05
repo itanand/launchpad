@@ -80,7 +80,7 @@ function NewIntake() {
     setDrafting(true);
     setError(null);
     try {
-      const d = await intakesApi.extract(notes);
+      const d = await intakesApi.extract(notes, clientId);
       const v = d.data;
       const s = (x: unknown) => (x === null || x === undefined ? "" : String(x));
       setF((cur) => ({

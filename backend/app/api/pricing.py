@@ -7,19 +7,15 @@ from sqlalchemy import select
 from app.core.deps import CurrentUser, DbSession
 from app.models import Intake
 from app.models.pricing import PriceCatalog
-from app.services import audit, pricing
+from app.services import audit, integrations, pricing
 from app.services.audit import AuditAction
 from app.services.pricing import estimate as est_svc
 from app.workers import tasks
 
 router = APIRouter(prefix="/pricing", tags=["pricing"])
 
-_CRED = {"aws": "aws_access_key_id", "gcp": "gcp_api_key", "digitalocean": "digitalocean_token", "hcloud": "hcloud_token",
-         "hetzner": "hcloud_token"}
-
-
-def _parse_regions(raw: str | None) -> dict[str, str]:
-    regs = pricing.regions()
+def _parse_regions(db, raw: str | None, client_id=None) -> dict[str, str]:
+    regs = pricing.regions(db, client_id)
     for part in (raw or "").split(","):
         k, _, v = part.partition(":")
         if k.strip() in pricing.FETCHERS and v.strip():
@@ -28,15 +24,14 @@ def _parse_regions(raw: str | None) -> dict[str, str]:
 
 
 @router.get("/catalogs")
-def catalogs(_: CurrentUser, db: DbSession):
-    creds = pricing.credentials()
+def catalogs(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None = None):
     out = []
-    for provider, region in pricing.regions().items():
+    for provider, region in pricing.regions(db, client_id).items():
         cat = pricing.catalog(db, provider, region)
-        need = _CRED.get(provider)
+        need = pricing.PROVIDER_CRED.get(provider)
         out.append({
             "provider": provider, "label": pricing.LABELS[provider], "region": region,
-            "configured": not need or bool(creds.get(need)),
+            "configured": not need or integrations.is_set(db, need, client_id),
             "status": cat.status if cat else "never", "error": cat.error if cat else None,
             "fetched_at": cat.fetched_at if cat else None, "count": len(cat.items) if cat else 0,
             "stale": pricing.is_stale(cat), "source": (cat.meta or {}).get("source") if cat else None,
@@ -46,11 +41,12 @@ def catalogs(_: CurrentUser, db: DbSession):
 
 @router.post("/refresh", status_code=status.HTTP_202_ACCEPTED)
 def refresh(user: CurrentUser, request: Request, db: DbSession,
-            provider: str | None = Body(default=None, embed=True), region: str | None = Body(default=None, embed=True)):
+            provider: str | None = Body(default=None, embed=True), region: str | None = Body(default=None, embed=True),
+            client_id: uuid.UUID | None = Body(default=None, embed=True)):
     if provider and provider not in pricing.FETCHERS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Unknown provider {provider}")
     try:
-        task_id = tasks.enqueue_pricing_refresh(provider, region)
+        task_id = tasks.enqueue_pricing_refresh(provider, region, str(client_id) if client_id else None)
     except Exception:  # noqa: BLE001 — broker down
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="The job queue is unavailable. Is the worker/Redis running?") from None
     audit.record(db, AuditAction.PRICING_REFRESHED, actor=user, details={"provider": provider or "all", "region": region}, request=request)
@@ -63,7 +59,7 @@ def _estimate(db, intake_id: uuid.UUID, regions: str | None) -> tuple[Intake, di
     if not intake:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Intake not found")
     cats = []
-    for provider, region in _parse_regions(regions).items():
+    for provider, region in _parse_regions(db, regions, intake.client_id).items():
         cat = pricing.catalog(db, provider, region) or PriceCatalog(
             provider=provider, region=region, status="never", error="Not fetched yet: click Refresh prices", items=[], storage={}, meta={})
         cats.append(cat)

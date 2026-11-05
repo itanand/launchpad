@@ -191,9 +191,20 @@ def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
         "lp_db_root_password": creds["mariadb_root_password"],
         "lp_admin_password": creds["site_admin_password"],
         "lp_backup": backup_vars(dep),
-        "lp_monitoring_allow_from": get_settings().monitoring_scrape_ip_list,
+        "lp_monitoring_allow_from": monitoring_ips(dep),
         **{var: creds.get(name, "") for _, name, var in BACKUP_CREDENTIALS},
     }
+
+
+def monitoring_ips(dep: Deployment) -> list[str]:
+    """MONITORING_SCRAPE_IPS for this deployment's client (client, else all clients, else .env)."""
+    from sqlalchemy.orm import object_session  # noqa: PLC0415
+
+    from app.services import integrations  # noqa: PLC0415
+
+    db = object_session(dep)
+    raw = integrations.value(db, "MONITORING_SCRAPE_IPS", dep.client_id) if db else get_settings().monitoring_scrape_ips
+    return [ip.strip() for ip in (raw or "").split(",") if ip.strip()]
 
 
 def requires_admin(dep: Deployment) -> bool:

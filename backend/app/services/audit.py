@@ -28,6 +28,7 @@ class AuditAction:
     PRICING_REFRESHED = "pricing.refreshed"
     ESTIMATE_EXPORTED = "estimate.exported"
     SERVER_UPDATED = "server.updated"
+    INTEGRATION_UPDATED = "integration.updated"
 
 
 def record(

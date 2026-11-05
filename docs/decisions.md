@@ -283,3 +283,22 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
 - **Report** per client: the Optimization page plus a Markdown export (audited).
 - Scope: servers that Launchpad installed (they have sysstat and node_exporter). Servers installed
   elsewhere would need the monitoring role applied first.
+
+### D17. Integration settings per client and for all clients (2026-11-05)
+- The integration keys and settings (Anthropic key and model, pricing API credentials, pricing
+  regions, monitoring scrape IPs) can be set in the UI instead of only in `.env`:
+  - **Settings** (admins only): values for **all clients**.
+  - **Client page → Integrations** (any engineer): that client's own values, e.g. the client's own
+    cloud account, Anthropic key, regions, or Prometheus IPs.
+  - Resolution for every use: **client value → all-clients value → `.env`**. Clearing a value falls
+    back to the next level.
+- Stored in `integration_settings` (migration 0006). Secret values are Fernet-encrypted with
+  `SECRETS_ENCRYPTION_KEY`, write-only (the API only says whether they're set and where the effective
+  value comes from), and every decryption for use is audited (`secret.accessed`). Changes are audited
+  (`integration.updated`, key names only).
+- Where each one is used: an intake draft uses the selected client's Anthropic key and model. Cloud
+  costs uses the intake's client's regions and pricing credentials (catalogs stay one shared cache per
+  provider + region, because list prices are the same for everyone). A deployment's monitoring role
+  gets its client's scrape IPs.
+- Launchpad has no client-facing logins. "Per client" means per client record, managed by 8848
+  engineers.

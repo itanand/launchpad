@@ -456,3 +456,18 @@ export interface OptimizationReport {
     servers: OptimizedServer[];
   }[];
 }
+
+/* ------------------------------------------------------------------ integration settings */
+
+export interface IntegrationSetting {
+  key: string;
+  label: string;
+  group: string;
+  secret: boolean;
+  help: string;
+  set_here: boolean;
+  value: string | null;
+  updated_at: string | null;
+  inherited_from: "all clients" | "env" | "none";
+  inherited_value: string | null;
+}

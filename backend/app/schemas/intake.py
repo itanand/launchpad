@@ -51,3 +51,5 @@ class IntakeCreate(BaseModel):
 
 class ExtractRequest(BaseModel):
     text: str = Field(min_length=20, max_length=50_000, description="Pasted client notes or emails")
+    # Whose Anthropic key to use (the client's own, else the all-clients key).
+    client_id: str | None = None

@@ -248,3 +248,20 @@ Manual (a server Launchpad installed at least a day ago):
    Check one: the instance and price match the provider's pricing page, and the measurements match
    `sar -u` / `sar -r` on the server.
 4. Download the Markdown report; it has the same figures with their basis.
+
+## Integration settings (per client / all clients)
+
+Automated (`backend/tests/test_integrations.py`):
+- [x] All-clients settings: admin only; secrets encrypted, never returned, not in audit details
+- [x] Client value overrides all clients, which overrides `.env`; clearing falls back; secret use is audited
+- [x] Client regions reach the cost page catalogs; client scrape IPs reach the deployment's monitoring vars
+- [x] Intake draft uses the selected client's Anthropic key and model
+
+Manual:
+1. As admin, **Settings**: enter the Anthropic key and a pricing token, then Save. The fields show
+   "set" and the value is never displayed again.
+2. Open a client: **Integrations** shows "Otherwise uses the all-clients setting". Enter a different
+   region for that client and save.
+3. **Sizing → New intake** for that client → **Draft with Claude** works with the key.
+4. **Cloud costs** with that client's intake lists the client's region.
+5. As an engineer, the Settings page is read-only, but client pages can be edited.

@@ -6,6 +6,7 @@ import type {
   Deployment,
   DeploymentSummary,
   HandoverReport,
+  IntegrationSetting,
   Intake,
   IntakeDraft,
   IntakeSpec,
@@ -131,15 +132,16 @@ export const intakesApi = {
   get: (id: string) => api<Intake>(`/intakes/${id}`),
   create: (data: { client_id: string; name: string; source: "form" | "claude"; data: IntakeSpec }) => api<Intake>("/intakes", json("POST", data)),
   preview: (spec: IntakeSpec) => api<Recommendation>("/intakes/preview", json("POST", spec)),
-  extract: (text: string) => api<IntakeDraft>("/intakes/extract", json("POST", { text })),
+  extract: (text: string, clientId?: string) => api<IntakeDraft>("/intakes/extract", json("POST", { text, client_id: clientId || null })),
   prefill: (id: string, tier?: number) =>
     api<{ client_id: string; name: string; data: Record<string, unknown> }>(`/intakes/${id}/prefill${tier ? `?tier=${tier}` : ""}`),
   remove: (id: string) => api<void>(`/intakes/${id}`, { method: "DELETE" }),
 };
 
 export const pricingApi = {
-  catalogs: () => api<CatalogStatus[]>("/pricing/catalogs"),
-  refresh: (provider?: string, region?: string) => api<{ task_id: string }>("/pricing/refresh", json("POST", { provider: provider ?? null, region: region ?? null })),
+  catalogs: (clientId?: string) => api<CatalogStatus[]>(`/pricing/catalogs${clientId ? `?client_id=${clientId}` : ""}`),
+  refresh: (provider?: string, region?: string, clientId?: string) =>
+    api<{ task_id: string }>("/pricing/refresh", json("POST", { provider: provider ?? null, region: region ?? null, client_id: clientId ?? null })),
   estimate: (intakeId: string, regions?: string) => api<CostEstimate>(`/pricing/estimate?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`),
   csvUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.csv?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
   mdUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.md?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
@@ -151,4 +153,10 @@ export const optimizationApi = {
   collect: (deploymentId: string) => api<{ id: string; status: string }>(`/deployments/${deploymentId}/usage`, { method: "POST" }),
   setHosting: (serverId: string, data: { provider: string | null; region: string | null; instance_type: string | null; monthly_cost_usd: number | null }) =>
     api(`/servers/${serverId}/hosting`, json("PATCH", data)),
+};
+
+export const integrationsApi = {
+  get: (clientId?: string) => api<{ client_id: string | null; settings: IntegrationSetting[] }>(`/integrations${clientId ? `?client_id=${clientId}` : ""}`),
+  put: (values: Record<string, string | null>, clientId?: string) =>
+    api<{ changed: string[]; settings: IntegrationSetting[] }>("/integrations", json("PUT", { client_id: clientId ?? null, values })),
 };

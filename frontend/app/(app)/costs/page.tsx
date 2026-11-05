@@ -24,10 +24,11 @@ function Costs() {
 
   const regionParam = Object.entries(regions).filter(([, v]) => v).map(([k, v]) => `${k}:${v}`).join(",");
 
-  const loadCatalogs = useCallback(() => pricingApi.catalogs().then((c) => {
+  const intakeClient = intakes?.find((i) => i.id === intakeId)?.client_id;
+  const loadCatalogs = useCallback(() => pricingApi.catalogs(intakeClient).then((c) => {
     setCatalogs(c);
-    setRegions((r) => (Object.keys(r).length ? r : Object.fromEntries(c.map((x) => [x.provider, x.region]))));
-  }), []);
+    setRegions(Object.fromEntries(c.map((x) => [x.provider, x.region])));
+  }), [intakeClient]);
 
   useEffect(() => {
     intakesApi.list().then(setIntakes).catch(() => setIntakes([]));
@@ -45,11 +46,11 @@ function Costs() {
   async function refresh() {
     setRefreshing(true);
     try {
-      await pricingApi.refresh();
+      await pricingApi.refresh(undefined, undefined, intakeClient);
       // Regions edited on this page aren't the defaults: fetch those too.
       for (const c of catalogs ?? []) {
         const r = regions[c.provider];
-        if (r && r !== c.region) await pricingApi.refresh(c.provider, r);
+        if (r && r !== c.region) await pricingApi.refresh(c.provider, r, intakeClient);
       }
       // The worker fetches in the background; poll the catalog status for a minute.
       for (let i = 0; i < 12; i++) {

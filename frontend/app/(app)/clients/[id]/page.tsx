@@ -5,6 +5,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
+import { IntegrationsForm } from "@/components/IntegrationsForm";
 import { SshKeyPanel } from "@/components/SshKeyPanel";
 import { Alert, Card, CardHeader, EmptyState, LinkButton, PageHeader, Spinner, formatDate } from "@/components/ui";
 import { ApiError, clientsApi, deploymentsApi } from "@/lib/api";
@@ -105,6 +106,10 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
             {client.notes && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm whitespace-pre-wrap text-slate-600">{client.notes}</p>}
           </Card>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <IntegrationsForm clientId={client.id} />
       </div>
     </>
   );

@@ -156,7 +156,7 @@ def test_extract_handles_refusal_and_api_errors():
     err = anthropic.AuthenticationError("bad key", response=httpx.Response(401, request=req), body=None)
     with pytest.raises(intake_ai.IntakeAIError) as e:
         intake_ai.extract("some client notes here, long enough", client_factory=fake_client(FakeMessages(exc=err)))
-    assert e.value.status == 503 and "ANTHROPIC_API_KEY" in str(e.value)
+    assert e.value.status == 503 and "Anthropic API key" in str(e.value)
 
 
 def test_extract_api_is_audited(client, engineer, db, monkeypatch):
