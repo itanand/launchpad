@@ -471,3 +471,25 @@ export interface IntegrationSetting {
   inherited_from: "all clients" | "env" | "none";
   inherited_value: string | null;
 }
+
+/* ------------------------------------------------------------------ dashboard */
+
+export interface DashboardSummary {
+  counts: { clients: number; deployments: number; servers: number; production_deployments: number; intakes: number; reports: number; price_catalogs: number };
+  by_tier: Record<"1" | "2" | "3", number>;
+  by_status: Record<string, number>;
+  health: { healthy: number; issues: number; unverified: number };
+  attention: {
+    deployment_id: string;
+    site_name: string;
+    client_name: string;
+    production: boolean;
+    kind: "approval" | "failed_install" | "verify_failed";
+    run_id: string;
+    text: string;
+    at: string | null;
+  }[];
+  runs_7d: Partial<Record<RunStatus, number>>;
+  recent_runs: { id: string; kind: RunKind; status: RunStatus; created_at: string; site_name: string; client_name: string }[];
+  pricing: { provider: string; label: string; region: string; status: string; fetched_at: string | null; stale: boolean }[];
+}

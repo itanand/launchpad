@@ -5,6 +5,7 @@ from app.api import (
     audit,
     auth,
     clients,
+    dashboard,
     deployments,
     health,
     intakes,
@@ -50,4 +51,5 @@ api.include_router(intakes.router)
 api.include_router(pricing.router)
 api.include_router(optimization.router)
 api.include_router(integrations.router)
+api.include_router(dashboard.router)
 app.include_router(api)

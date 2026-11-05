@@ -3,6 +3,7 @@ import type {
   CatalogStatus,
   CostEstimate,
   Client,
+  DashboardSummary,
   Deployment,
   DeploymentSummary,
   HandoverReport,
@@ -159,4 +160,8 @@ export const integrationsApi = {
   get: (clientId?: string) => api<{ client_id: string | null; settings: IntegrationSetting[] }>(`/integrations${clientId ? `?client_id=${clientId}` : ""}`),
   put: (values: Record<string, string | null>, clientId?: string) =>
     api<{ changed: string[]; settings: IntegrationSetting[] }>("/integrations", json("PUT", { client_id: clientId ?? null, values })),
+};
+
+export const dashboardApi = {
+  summary: () => api<DashboardSummary>("/dashboard/summary"),
 };
