@@ -21,5 +21,7 @@ celery_app.conf.update(
     # Phase 8: refresh cloud prices once a day (run `celery beat`, see docker-compose).
     beat_schedule={
         "refresh-pricing-daily": {"task": "launchpad.refresh_pricing", "schedule": 24 * 3600, "kwargs": {"only_stale": True}},
+        # Phase 10: hourly metric rollups + retention purge.
+        "monitoring-maintenance-hourly": {"task": "launchpad.monitoring_maintenance", "schedule": 3600},
     },
 )

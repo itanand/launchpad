@@ -302,3 +302,47 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   gets its client's scrape IPs.
 - Launchpad has no client-facing logins. "Per client" means per client record, managed by 8848
   engineers.
+
+### D18. Phase 10 monitoring architecture: push agent (2026-11-05)
+Decided with the user: agents report every **60 s**; Launchpad keeps **raw samples 7 days** and
+**hourly rollups 90 days** (all three editable in Settings and per client); metrics live in the
+**existing PostgreSQL**; agents reach Launchpad over the **public HTTPS URL**, on agent-only endpoints;
+the agent is installed by the **Ansible monitoring role**, with a monitoring-only plan for servers
+that are already installed.
+- **Agent** (`ansible/roles/monitoring/files/lp_agent.py`): Python standard library only (Ubuntu's
+  system Python, nothing to pip install). It runs as the unprivileged `lp-agent` user under systemd
+  (`launchpad-agent.service`, ProtectSystem=strict, ProtectHome=read-only). Collects CPU (from
+  /proc/stat deltas), load, memory and swap, root disk, and network rates (all interfaces except
+  loopback). Service checks depend on the server's roles:
+  - **MariaDB** (db): systemd state, plus the server version read from the unauthenticated handshake
+    on the local socket, so no database credentials are needed.
+  - **Redis** (app): PING on 6379 and the bench Redis ports from `common_site_config.json`.
+  - **Nginx** (web/app): systemd state and an HTTP answer on :80.
+  - **Supervisor** (app): `sudo -n supervisorctl status`, the only privileged call, allowed by a
+    one-line sudoers file validated with `visudo`.
+
+  It POSTs JSON to `<LAUNCHPAD_PUBLIC_URL>/api/agent/report` with TLS verification. It refuses plain
+  HTTP, queues up to 60 samples while Launchpad is unreachable, and takes the interval from each reply.
+- **Registration and credentials**: one `monitoring_agents` row per Server (migration 0007). Tokens are
+  `lpa_` + 32 random bytes. Only the SHA-256 is used to authenticate, and the token itself is an
+  encrypted Secret so Ansible can install it into `/etc/launchpad/agent.json` (mode 0600, owner
+  lp-agent). **Rotate** issues a new token, and the old one is rejected immediately. **Revoke** sets
+  a random hash so no old token can match. All three actions are audited, and every token read for an
+  install is audited too. Agents are registered automatically on plan/install when
+  `LAUNCHPAD_PUBLIC_URL` is set, or by hand from the Monitoring page.
+- **Endpoint separation**: `/api/agent/report` accepts only `lpa_` tokens (user sessions get 401),
+  and agent tokens aren't JWTs, so they're rejected by every user endpoint. Reports are validated: at
+  most 100 samples, numeric ranges checked, samples older than 1 day or more than 5 min in the future
+  dropped, and only the four known services kept.
+- **Heartbeat and last collection**: every authenticated report is a heartbeat; a report with at least
+  one valid sample also moves "last successful collection". State: online (heard from within
+  3 intervals), late (within 15), offline, waiting for first report, revoked, or no agent.
+- **Retention**: hourly Celery beat task `launchpad.monitoring_maintenance` re-computes hourly rollups
+  (avg/max CPU and memory, max disk, average network, samples per service in which it was down) for
+  the last 48 complete hours, idempotently. It then purges raw samples and rollups past each client's
+  retention. History queries use raw samples up to 24 h and hourly rollups beyond that.
+- **Install on already-installed servers**: `POST /deployments/{id}/plan?scope=monitoring` plans only
+  the monitoring step (`--tags monitoring`, prepare/report still run). Approving it carries the scope
+  to the install, so the normal approval gate (admin for production) applies.
+- **node_exporter stays** (D12): it remains for Phase 9 usage pulls and any external Prometheus. The
+  agent is the push channel into Launchpad.

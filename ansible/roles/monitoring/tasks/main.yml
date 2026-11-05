@@ -119,3 +119,98 @@
     proto: tcp
     from_ip: "{{ item }}"
   loop: "{{ lp_monitoring_allow_from | default([]) }}"
+
+# ---------------------------------------------------------------- Launchpad agent (Phase 10)
+# Pushes metrics and service health to Launchpad over HTTPS with this server's own token.
+# Skipped when Launchpad has no public URL configured or the server has no agent registered.
+# Host vars: lp_agent_token* (per server), lp_agent_server_id, lp_roles.
+# Extra vars: lp_agent_url, lp_agent_interval.
+- name: Launchpad monitoring agent
+  when:
+    - lp_agent_url | default('') | length > 0
+    - lp_agent_token | default('') | length > 0
+  block:
+    - name: Create the agent's system user
+      ansible.builtin.user:
+        name: lp-agent
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+      register: lp_agent_user
+
+    - name: Create the agent directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /usr/local/lib/launchpad, mode: "0755" }
+        - { path: /etc/launchpad, mode: "0755" }
+
+    - name: Install the agent
+      ansible.builtin.copy:
+        src: lp_agent.py
+        dest: /usr/local/lib/launchpad/lp_agent.py
+        mode: "0755"
+      notify: Restart Launchpad agent
+
+    - name: Write the agent configuration (contains its token; readable by lp-agent only)
+      ansible.builtin.copy:
+        dest: /etc/launchpad/agent.json
+        owner: lp-agent
+        group: lp-agent
+        mode: "0600"
+        content: "{{ lp_agent_config | to_nice_json }}\n"
+      vars:
+        lp_agent_config:
+          url: "{{ lp_agent_url }}"
+          token: "{{ lp_agent_token }}"
+          server_id: "{{ lp_agent_server_id }}"
+          interval: "{{ lp_agent_interval | default(60) | int }}"
+          roles: "{{ lp_roles | default([]) }}"
+      no_log: true
+      # Plan mode on a fresh server: the user doesn't exist yet, so ownership can't be checked.
+      when: not ansible_check_mode or lp_agent_user is not changed
+      notify: Restart Launchpad agent
+
+    - name: Allow the agent to read supervisor status (that command only)
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/launchpad-agent
+        mode: "0440"
+        content: |
+          # Managed by Launchpad (role: monitoring). Read-only status for the monitoring agent.
+          lp-agent ALL=(root) NOPASSWD: /usr/bin/supervisorctl status
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Install the agent service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/launchpad-agent.service
+        mode: "0644"
+        content: |
+          # Managed by Launchpad (role: monitoring)
+          [Unit]
+          Description=Frappe Launchpad monitoring agent
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=lp-agent
+          Group=lp-agent
+          ExecStart=/usr/bin/python3 /usr/local/lib/launchpad/lp_agent.py
+          Restart=always
+          RestartSec=30
+          ProtectSystem=strict
+          ProtectHome=read-only
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart Launchpad agent
+
+    - name: Start the agent
+      ansible.builtin.systemd_service:
+        name: launchpad-agent
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode

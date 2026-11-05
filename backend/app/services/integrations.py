@@ -26,6 +26,8 @@ class Key:
     secret: bool
     env_attr: str
     help: str = ""
+    min: int | None = None  # set for whole-number settings
+    max: int | None = None
 
 
 KEYS: list[Key] = [
@@ -42,6 +44,12 @@ KEYS: list[Key] = [
         "provider=region, comma-separated, e.g. aws=ap-south-1,azure=centralindia"),
     Key("MONITORING_SCRAPE_IPS", "Monitoring scrape IPs", "Monitoring", False, "monitoring_scrape_ips",
         "IPs allowed to scrape node_exporter on this client's servers. Empty: local only, read over SSH."),
+    Key("MONITORING_INTERVAL_SECONDS", "Agent report interval (seconds)", "Monitoring", False, "monitoring_interval_seconds",
+        "How often each agent sends metrics. 15-3600; default 60. Agents pick up a change on their next report.", 15, 3600),
+    Key("MONITORING_RAW_RETENTION_DAYS", "Keep raw samples (days)", "Monitoring", False, "monitoring_raw_retention_days",
+        "1-90; default 7.", 1, 90),
+    Key("MONITORING_ROLLUP_RETENTION_DAYS", "Keep hourly rollups (days)", "Monitoring", False, "monitoring_rollup_retention_days",
+        "7-730; default 90.", 7, 730),
 ]
 BY_NAME = {k.name: k for k in KEYS}
 
@@ -114,6 +122,9 @@ def update(db: Session, client_id: uuid.UUID | None, values: dict[str, str | Non
         val = (raw or "").strip()
         if len(val) > 4000:
             raise SettingError(f"{name} is too long")
+        if val and k.min is not None:
+            if not val.isdigit() or not k.min <= int(val) <= (k.max or int(val)):
+                raise SettingError(f"{k.label} must be a whole number from {k.min} to {k.max}")
         row = _row(db, name, client_id)
         if not val:
             if row is not None:

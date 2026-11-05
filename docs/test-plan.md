@@ -265,3 +265,36 @@ Manual:
 3. **Sizing → New intake** for that client → **Draft with Claude** works with the key.
 4. **Cloud costs** with that client's intake lists the client's region.
 5. As an engineer, the Settings page is read-only, but client pages can be edited.
+
+## Phase 10 — Monitoring architecture
+
+Automated (`backend/tests/test_phase10_agent.py`, `test_phase10_monitoring.py`):
+- [x] Agent parsing: CPU deltas, meminfo, network without loopback, supervisor status, MariaDB
+      handshake version, Redis ports from common_site_config, services by role
+- [x] Register → report → online; only the token prefix is ever returned; the DB holds a hash
+- [x] Bad samples rejected (too old, out of range); heartbeat without data doesn't move "last collection"
+- [x] Rotate rejects the old token at once; revoke rejects all; re-register issues a fresh token; audited
+- [x] Agent endpoint rejects user sessions and unknown tokens; agent tokens can't call user endpoints;
+      oversized batches rejected
+- [x] Interval from all-clients setting, overridden per client, validated (15–3600)
+- [x] Hourly rollups (avg/max, service-down counts), idempotent; per-client raw/rollup retention purge;
+      raw vs hourly history ranges
+- [x] Monitoring-only plan: `--tags monitoring`, per-host token in the inventory, URL/interval extra vars,
+      token masked in the run, approval carries the scope; no public URL → no agent
+- [x] Local end-to-end (2026-11-05): real HTTP report from the agent's request format to a running
+      backend → online with correct values; revoked token → 401
+
+Manual (needs `LAUNCHPAD_PUBLIC_URL` set on the Launchpad host, and test servers):
+1. **Monitoring → Install / update agent** on an installed deployment: plan shows only the monitoring
+   step; approve. On the server: `systemctl status launchpad-agent` is active and runs as `lp-agent`;
+   `/etc/launchpad/agent.json` is mode 600.
+2. Within a minute the server shows **Online** with CPU, memory, disk and service chips. Compare with
+   `top`, `free -m`, `df -h /` on the server.
+3. `sudo systemctl stop redis-server` (or a bench Redis): the next report shows redis down. Start it again.
+4. Block outbound HTTPS from the server for a few minutes: the server turns **Late**, then **Offline**;
+   unblock it and the queued samples arrive.
+5. **Rotate** the token: the server stops reporting (401) until **Install / update agent** runs again.
+   **Revoke**: reports are rejected.
+6. Set a client's interval to 30 s on its page: the agent switches on its next report.
+7. After an hour, the 7d range shows hourly rollups; `docker compose logs beat` shows
+   `launchpad.monitoring_maintenance`.

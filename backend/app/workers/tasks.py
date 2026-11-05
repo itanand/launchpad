@@ -108,3 +108,12 @@ def usage_run(run_id: str) -> str:
 def enqueue_usage(run_id: uuid.UUID) -> str:
     """Queue a usage run. Patched in tests."""
     return usage_run.apply_async(args=[str(run_id)], retry=False).id
+
+
+@celery_app.task(name="launchpad.monitoring_maintenance")
+def monitoring_maintenance() -> dict:
+    """Hourly: roll raw agent samples up into hourly rows and purge data past retention."""
+    from app.services import monitoring  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        return monitoring.maintenance(db)

@@ -10,6 +10,7 @@ from app.api import (
     health,
     intakes,
     integrations,
+    monitoring,
     inventory,
     optimization,
     pricing,
@@ -52,4 +53,5 @@ api.include_router(pricing.router)
 api.include_router(optimization.router)
 api.include_router(integrations.router)
 api.include_router(dashboard.router)
+api.include_router(monitoring.router)
 app.include_router(api)

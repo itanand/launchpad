@@ -221,14 +221,16 @@ Goal: Extend Frappe Launchpad into a continuous monitoring
 and operations intelligence platform.
 
 ### Monitoring architecture
-- [ ] Build a lightweight Python server monitoring agent.
-- [ ] Register agents against existing Server records.
-- [ ] Authenticate agents using unique revocable credentials.
-- [ ] Support outbound HTTPS communication.
-- [ ] Collect CPU, RAM, disk and network metrics.
-- [ ] Monitor MariaDB, Redis, Nginx and Supervisor.
-- [ ] Track agent heartbeat and last successful collection.
-- [ ] Add monitoring configuration and retention policies.
+- [x] Build a lightweight Python server monitoring agent.
+- [x] Register agents against existing Server records.
+- [x] Authenticate agents using unique revocable credentials.
+- [x] Support outbound HTTPS communication.
+- [x] Collect CPU, RAM, disk and network metrics.
+- [x] Monitor MariaDB, Redis, Nginx and Supervisor.
+- [x] Track agent heartbeat and last successful collection.
+- [x] Add monitoring configuration and retention policies.
+
+(Built and unit-tested, see docs/decisions.md D18. Running agents on real servers is still to do.)
 
 ### Frappe-specific monitoring
 - [ ] Discover sites and installed applications.

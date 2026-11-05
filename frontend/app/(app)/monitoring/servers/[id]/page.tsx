@@ -1,0 +1,150 @@
+"use client";
+
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { use, useCallback, useEffect, useState } from "react";
+
+import { AgentStateBadge, ServiceChips, ago, pct, rate } from "@/components/monitoring";
+import { Alert, Badge, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
+import { ApiError, monitoringApi } from "@/lib/api";
+import type { MetricHistory, MetricPoint, MonitoredServer, RollupPoint } from "@/lib/types";
+
+const RANGES = ["1h", "6h", "24h", "7d", "30d", "90d"];
+
+export default function ServerMonitoringPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [srv, setSrv] = useState<MonitoredServer | null>(null);
+  const [range, setRange] = useState("1h");
+  const [hist, setHist] = useState<MetricHistory | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    monitoringApi.agent(id).then(setSrv).catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load the server"));
+    monitoringApi.metrics(id, range).then(setHist).catch(() => setHist(null));
+  }, [id, range]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  if (error) return <Alert tone="error">{error}</Alert>;
+  if (!srv) return <Spinner />;
+  const l = srv.latest;
+  const a = srv.agent;
+  const points = [...(hist?.points ?? [])].reverse();
+
+  return (
+    <>
+      <Link href="/monitoring" className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900">
+        <ArrowLeft className="size-4" /> Monitoring
+      </Link>
+      <div className="mb-6">
+        <div className="text-sm text-slate-500">{srv.client_name} · <Link href={`/deployments/${srv.deployment_id}`} className="font-mono hover:underline">{srv.site_name}</Link></div>
+        <h1 className="mt-1 flex items-center gap-3 font-mono text-2xl font-semibold">{srv.hostname} <AgentStateBadge state={srv.health.state} /></h1>
+        <div className="mt-1 text-sm text-slate-500">{srv.roles.join(" · ")} · {srv.environment}</div>
+      </div>
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          ["CPU", pct(l?.cpu_pct), l?.load1 !== null && l?.load1 !== undefined ? `load ${l.load1}` : ""],
+          ["Memory", pct(l?.mem_used_pct), l?.mem_total_mb ? `of ${(l.mem_total_mb / 1024).toFixed(1)} GB · swap ${pct(l.swap_used_pct)}` : ""],
+          ["Disk /", pct(l?.disk_used_pct), l?.disk_total_gb ? `of ${l.disk_total_gb} GB` : ""],
+          ["Network", rate((l?.net_rx_bps ?? 0) + (l?.net_tx_bps ?? 0)), l ? `in ${rate(l.net_rx_bps)} · out ${rate(l.net_tx_bps)}` : ""],
+        ].map(([label, value, hint]) => (
+          <Card key={label} className="p-5">
+            <div className="text-xs text-slate-500">{label}</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+            <div className="text-xs text-slate-500">{hint}</div>
+          </Card>
+        ))}
+      </div>
+
+      <div className="mb-6 grid gap-6 lg:grid-cols-2">
+        <Card className="overflow-hidden">
+          <CardHeader title="Services" description={l ? `As of ${formatDate(l.collected_at)}` : "No data yet"} />
+          <ul className="divide-y divide-slate-100 text-sm">
+            {Object.entries(l?.services ?? {}).map(([name, st]) => (
+              <li key={name} className="flex items-start gap-3 px-6 py-3">
+                <Badge tone={st?.up ? "green" : "red"}>{st?.up ? "up" : "down"}</Badge>
+                <div className="min-w-0">
+                  <div className="font-medium">{name}</div>
+                  <div className="font-mono text-xs break-all text-slate-500">
+                    {Object.entries(st ?? {}).filter(([k]) => k !== "up").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ") || "—"}
+                  </div>
+                </div>
+              </li>
+            ))}
+            {!l && <li className="px-6 py-6 text-center text-slate-500">The agent hasn&apos;t reported yet.</li>}
+          </ul>
+        </Card>
+        <Card className="p-6">
+          <h3 className="font-semibold">Agent</h3>
+          {!a ? (
+            <p className="mt-2 text-sm text-slate-500">No agent registered. Register it on the Monitoring page, then run Install / update agent.</p>
+          ) : (
+            <dl className="mt-4 grid grid-cols-[9rem_1fr] gap-y-2 text-sm">
+              <dt className="text-slate-500">Token</dt><dd className="font-mono">{a.token_prefix}… ({a.status})</dd>
+              <dt className="text-slate-500">Version</dt><dd>{a.agent_version ?? "—"}</dd>
+              <dt className="text-slate-500">Last heartbeat</dt><dd>{ago(a.last_heartbeat_at)}{a.last_ip && <span className="text-slate-400"> from {a.last_ip}</span>}</dd>
+              <dt className="text-slate-500">Last data</dt><dd className={cx(!srv.health.collecting && a.last_heartbeat_at && "text-amber-600")}>{ago(a.last_collection_at)}</dd>
+              <dt className="text-slate-500">Reports every</dt><dd>{srv.config.interval_seconds}s</dd>
+              <dt className="text-slate-500">Retention</dt><dd>raw {srv.config.raw_retention_days} days · hourly {srv.config.rollup_retention_days} days</dd>
+              <dt className="text-slate-500">Registered</dt><dd>{formatDate(a.created_at)}{a.rotated_at && ` · rotated ${formatDate(a.rotated_at)}`}</dd>
+              {a.last_error && (<><dt className="text-slate-500">Last error</dt><dd className="text-red-600">{a.last_error}</dd></>)}
+            </dl>
+          )}
+        </Card>
+      </div>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Collected data"
+          description={hist ? `${hist.points.length} ${hist.resolution === "raw" ? "samples" : "hourly rollups"}` : undefined}
+          action={
+            <div className="flex gap-1">
+              {RANGES.map((r) => (
+                <button key={r} onClick={() => setRange(r)} className={cx("rounded-md px-2.5 py-1 text-xs font-medium", r === range ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100")}>{r}</button>
+              ))}
+            </div>
+          }
+        />
+        <div className="max-h-[28rem] overflow-auto">
+          <table className="min-w-full text-sm">
+            <thead className="sticky top-0 bg-slate-50 text-left text-xs font-medium tracking-wide text-slate-500 uppercase">
+              {hist?.resolution === "hourly" ? (
+                <tr><th className="px-6 py-2">Hour</th><th className="px-4 py-2 text-right">Samples</th><th className="px-4 py-2 text-right">CPU avg / max</th><th className="px-4 py-2 text-right">Memory avg / max</th><th className="px-4 py-2 text-right">Disk max</th><th className="px-4 py-2">Down</th></tr>
+              ) : (
+                <tr><th className="px-6 py-2">Time</th><th className="px-4 py-2 text-right">CPU</th><th className="px-4 py-2 text-right">Memory</th><th className="px-4 py-2 text-right">Disk</th><th className="px-4 py-2 text-right">Net in / out</th><th className="px-4 py-2">Services</th></tr>
+              )}
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {hist?.resolution === "hourly"
+                ? (points as RollupPoint[]).map((p) => (
+                    <tr key={p.hour}>
+                      <td className="px-6 py-2">{formatDate(p.hour)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{p.samples}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{pct(p.cpu_avg)} / {pct(p.cpu_max)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{pct(p.mem_avg)} / {pct(p.mem_max)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{pct(p.disk_max)}</td>
+                      <td className="px-4 py-2 text-xs text-red-600">{Object.entries(p.service_down).map(([k, v]) => `${k} ×${v}`).join(", ")}</td>
+                    </tr>
+                  ))
+                : (points as MetricPoint[]).map((p) => (
+                    <tr key={p.collected_at}>
+                      <td className="px-6 py-2">{formatDate(p.collected_at)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{pct(p.cpu_pct)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{pct(p.mem_used_pct)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{pct(p.disk_used_pct)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{rate(p.net_rx_bps)} / {rate(p.net_tx_bps)}</td>
+                      <td className="px-4 py-2"><ServiceChips services={p.services} /></td>
+                    </tr>
+                  ))}
+              {hist && hist.points.length === 0 && <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-500">No data in this range.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}

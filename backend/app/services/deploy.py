@@ -393,10 +393,34 @@ def approve(db: Session, plan: Run, user: User) -> Run:
         raise ApprovalError("Another plan or install is already running for this deployment")
     if requires_admin(dep) and user.role != UserRole.admin:
         raise ApprovalError("This deployment has production servers. Only an admin can approve it")
-    return create_run(
+    run = create_run(
         db, dep, RunKind.execute, user,
         status=RunStatus.approved, approved_by_id=user.id, approved_at=utcnow(), plan_run_id=plan.id,
+        start_at_step=plan.start_at_step,
     )
+    skip_before(run, plan.start_at_step, "Not part of this plan's scope.")
+    return run
+
+
+SCOPES = {"monitoring": "monitoring"}  # scope name -> first step it runs (later steps run too)
+
+
+def scope_start(scope: str | None) -> int | None:
+    """Step to start at for a scoped plan, e.g. "monitoring" = install/update only the monitoring agent."""
+    if not scope:
+        return None
+    if scope not in SCOPES:
+        raise ApprovalError(f"Unknown scope {scope}")
+    return STEP_INDEX[SCOPES[scope]] + 1
+
+
+def skip_before(run: Run, start: int | None, note: str) -> None:
+    if not start:
+        return
+    for st in run.steps:
+        if st.position < start and STEPS[st.position - 1][0] not in ALWAYS_STEPS:
+            st.status = RunStepStatus.skipped
+            st.log = note + "\n"
 
 
 def resume(db: Session, failed: Run, user: User, start_at_step: int | None = None) -> Run:
@@ -464,10 +488,17 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             masker.add(value)
         db.commit()
 
+        from app.services import monitoring  # noqa: PLC0415
+
+        agent_extra, agent_hosts = monitoring.install_vars(db, dep, masker)
+        inventory = build_inventory(dep)
+        for host, hv in agent_hosts.items():
+            inventory["all"]["hosts"][host].update(hv)
+        db.commit()
         outcome = runner(
-            playbook, build_inventory(dep), private_key,
-            extravars=build_extravars(dep, creds), check=is_plan, on_event=recorder, timeout=3600,
-            tags=None if is_plan else resume_tags(run.start_at_step),
+            playbook, inventory, private_key,
+            extravars={**build_extravars(dep, creds), **agent_extra}, check=is_plan, on_event=recorder, timeout=3600,
+            tags=resume_tags(run.start_at_step),
         )
         del private_key, creds
 

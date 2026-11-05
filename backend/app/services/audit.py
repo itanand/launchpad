@@ -29,6 +29,9 @@ class AuditAction:
     ESTIMATE_EXPORTED = "estimate.exported"
     SERVER_UPDATED = "server.updated"
     INTEGRATION_UPDATED = "integration.updated"
+    AGENT_REGISTERED = "agent.registered"
+    AGENT_ROTATED = "agent.rotated"
+    AGENT_REVOKED = "agent.revoked"
 
 
 def record(

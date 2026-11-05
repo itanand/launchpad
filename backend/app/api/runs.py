@@ -121,8 +121,10 @@ def _enqueue(db, run: Run) -> None:
 
 
 @router.post("/deployments/{deployment_id}/plan", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
-def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
-    """Dry run (ansible --check --diff). Changes nothing; its result is what gets approved."""
+def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession, scope: str | None = None):
+    """Dry run (ansible --check --diff). Changes nothing; its result is what gets approved.
+
+    scope=monitoring plans only the monitoring step (install/update the agent on installed servers)."""
     dep = get_deployment_or_404(db, deployment_id)
     if dep.status not in deploy.PLANNABLE:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Run preflight first. A plan needs a passed preflight")
@@ -130,11 +132,16 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Tier {dep.tier} isn't supported")
     if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(deploy.ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="A plan or install is already running for this deployment")
+    try:
+        start = deploy.scope_start(scope)
+    except deploy.ApprovalError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from None
     deploy.ensure_credentials(db, dep, user)
-    run = deploy.create_run(db, dep, RunKind.plan, user, status=RunStatus.pending)
+    run = deploy.create_run(db, dep, RunKind.plan, user, status=RunStatus.pending, start_at_step=start)
+    deploy.skip_before(run, start, f"Not part of this plan's scope ({scope}).")
     audit.record(
         db, AuditAction.RUN_STARTED, actor=user, target_type="run", target_id=str(run.id),
-        details={"kind": "plan", "deployment": str(dep.id), "site_name": dep.site_name}, request=request,
+        details={"kind": "plan", "deployment": str(dep.id), "site_name": dep.site_name, "scope": scope or "full"}, request=request,
     )
     db.commit()
     _enqueue(db, run)

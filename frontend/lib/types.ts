@@ -493,3 +493,71 @@ export interface DashboardSummary {
   recent_runs: { id: string; kind: RunKind; status: RunStatus; created_at: string; site_name: string; client_name: string }[];
   pricing: { provider: string; label: string; region: string; status: string; fetched_at: string | null; stale: boolean }[];
 }
+
+/* ------------------------------------------------------------------ monitoring agents (Phase 10) */
+
+export type AgentState = "online" | "stale" | "offline" | "never" | "revoked" | "unregistered";
+
+export interface ServiceHealth { up: boolean; [k: string]: unknown }
+
+export interface MetricPoint {
+  collected_at: string;
+  cpu_pct: number | null;
+  load1: number | null;
+  mem_used_pct: number | null;
+  mem_total_mb: number | null;
+  swap_used_pct: number | null;
+  disk_used_pct: number | null;
+  disk_total_gb: number | null;
+  net_rx_bps: number | null;
+  net_tx_bps: number | null;
+  services: Partial<Record<"mariadb" | "redis" | "nginx" | "supervisor", ServiceHealth>>;
+}
+
+export interface MonitoredServer {
+  server_id: string;
+  hostname: string;
+  roles: ServerRole[];
+  environment: Environment;
+  deployment_id: string;
+  site_name: string;
+  client_id: string;
+  client_name: string;
+  agent: {
+    status: "active" | "revoked";
+    token_prefix: string;
+    agent_version: string | null;
+    reported_hostname: string | null;
+    last_ip: string | null;
+    last_error: string | null;
+    last_heartbeat_at: string | null;
+    last_collection_at: string | null;
+    created_at: string;
+    rotated_at: string | null;
+    revoked_at: string | null;
+  } | null;
+  health: { state: AgentState; collecting: boolean; heartbeat_age_seconds?: number };
+  config: { interval_seconds: number; raw_retention_days: number; rollup_retention_days: number };
+  latest: MetricPoint | null;
+}
+
+export interface RollupPoint {
+  hour: string;
+  samples: number;
+  cpu_avg: number | null;
+  cpu_max: number | null;
+  mem_avg: number | null;
+  mem_max: number | null;
+  disk_max: number | null;
+  net_rx_avg: number | null;
+  net_tx_avg: number | null;
+  service_down: Record<string, number>;
+}
+
+export interface MetricHistory {
+  server_id: string;
+  hostname: string;
+  range: string;
+  resolution: "raw" | "hourly";
+  points: (MetricPoint | RollupPoint)[];
+}

@@ -4,6 +4,7 @@ from app.models.client import Client
 from app.models.deployment import Deployment
 from app.models.intake import Intake
 from app.models.integration import IntegrationSetting
+from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
 from app.models.pricing import PriceCatalog
 from app.models.enums import (
     DeploymentStatus,
@@ -29,6 +30,9 @@ __all__ = [
     "Environment",
     "Intake",
     "IntegrationSetting",
+    "MetricRollup",
+    "MetricSample",
+    "MonitoringAgent",
     "PriceCatalog",
     "Run",
     "RunKind",

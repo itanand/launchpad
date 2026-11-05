@@ -15,6 +15,8 @@ import type {
   Recommendation,
   LoginResponse,
   Meta,
+  MetricHistory,
+  MonitoredServer,
   OptimizationReport,
   ReportListItem,
   Run,
@@ -87,7 +89,8 @@ export const runsApi = {
   get: (id: string) => api<Run>(`/runs/${id}`),
   forDeployment: (deploymentId: string) => api<RunSummary[]>(`/deployments/${deploymentId}/runs`),
   startPreflight: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/preflight`, { method: "POST" }),
-  startPlan: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/plan`, { method: "POST" }),
+  startPlan: (deploymentId: string, scope?: "monitoring") =>
+    api<Run>(`/deployments/${deploymentId}/plan${scope ? `?scope=${scope}` : ""}`, { method: "POST" }),
   approve: (planRunId: string) => api<Run>(`/runs/${planRunId}/approve`, { method: "POST" }),
   resume: (runId: string, startAtStep?: number) => api<Run>(`/runs/${runId}/resume`, json("POST", { start_at_step: startAtStep ?? null })),
   startVerify: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/verify`, { method: "POST" }),
@@ -164,4 +167,13 @@ export const integrationsApi = {
 
 export const dashboardApi = {
   summary: () => api<DashboardSummary>("/dashboard/summary"),
+};
+
+export const monitoringApi = {
+  agents: (clientId?: string) => api<{ public_url: string; servers: MonitoredServer[] }>(`/monitoring/agents${clientId ? `?client_id=${clientId}` : ""}`),
+  agent: (serverId: string) => api<MonitoredServer>(`/servers/${serverId}/agent`),
+  register: (serverId: string) => api<MonitoredServer>(`/servers/${serverId}/agent`, { method: "POST" }),
+  rotate: (serverId: string) => api<MonitoredServer>(`/servers/${serverId}/agent/rotate`, { method: "POST" }),
+  revoke: (serverId: string) => api<MonitoredServer>(`/servers/${serverId}/agent/revoke`, { method: "POST" }),
+  metrics: (serverId: string, range: string) => api<MetricHistory>(`/servers/${serverId}/metrics?range=${range}`),
 };

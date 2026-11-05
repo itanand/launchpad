@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     # Monitoring: IPs allowed to scrape node_exporter on client servers (comma-separated).
     # Empty = node_exporter listens on 127.0.0.1 only and Launchpad reads it over SSH.
     monitoring_scrape_ips: str = ""
+    # Phase 10 agents: the HTTPS URL agents report to (e.g. https://launchpad.8848digital.com).
+    # Empty = agents aren't installed. Interval/retention defaults; overridable per client in the UI.
+    launchpad_public_url: str = ""
+    monitoring_interval_seconds: int = 60
+    monitoring_raw_retention_days: int = 7
+    monitoring_rollup_retention_days: int = 90
 
     # Claude-assisted intake (Phase 7). Empty key: the SDK falls back to its own credential
     # lookup (ANTHROPIC_API_KEY env var, auth token, `ant auth login` profile).
