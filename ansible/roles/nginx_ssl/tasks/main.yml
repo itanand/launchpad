@@ -1,12 +1,45 @@
-# Nginx + Let's Encrypt on the web server (runbooks Part E: lets-encrypt, firewall).
-# Vars: lp_site_name, lp_ssl_enabled, lp_ssl_email.
+# Nginx + Let's Encrypt on the server that serves the site (runbooks Part E: lets-encrypt, firewall).
+# Vars: lp_site_name, lp_ssl_enabled, lp_ssl_email, lp_tier, lp_web_private_ips.
+#
+# Tier 1/2: this server faces the internet: ports 80/443 open, certificate issued here.
+# Tier 3: this is an app server behind the web proxy (role web_proxy): bench's nginx serves
+# the site on port 80 to the web server's private IP only; TLS ends at the web server.
+
+- name: Note whether this server is behind the Tier 3 web proxy
+  ansible.builtin.set_fact:
+    lp_behind_proxy: "{{ lp_tier | int == 3 }}"
 
 - name: Firewall - allow HTTP and HTTPS (ports 80 and 443, as 'Nginx Full')
+  when: not lp_behind_proxy | bool
   community.general.ufw:
     rule: allow
     port: "{{ item }}"
     proto: tcp
   loop: ["80", "443"]
+
+- name: Behind the web proxy (Tier 3)
+  when: lp_behind_proxy | bool
+  block:
+    - name: Firewall - allow HTTP from the web server only
+      community.general.ufw:
+        rule: allow
+        port: "80"
+        proto: tcp
+        from_ip: "{{ item }}"
+      loop: "{{ lp_web_private_ips }}"
+
+    - name: Trust the web server's X-Forwarded-For (real client IPs in Frappe logs)
+      ansible.builtin.copy:
+        dest: /etc/nginx/conf.d/launchpad-realip.conf
+        mode: "0644"
+        content: |
+          # Managed by Launchpad (role: nginx_ssl, Tier 3)
+          {% for ip in lp_web_private_ips %}
+          set_real_ip_from {{ ip }};
+          {% endfor %}
+          real_ip_header X-Forwarded-For;
+      register: lp_realip
+      when: not ansible_check_mode or lp_bench_ready | bool
 
 - name: Regenerate the nginx config for the site (bench setup nginx, runbook 22.04 step 25)
   when: lp_bench_ready | bool and not ansible_check_mode
@@ -35,7 +68,9 @@
       ansible.builtin.service:
         name: nginx
         state: reloaded
-      when: lp_nginx_before.stat.checksum | default('') != lp_nginx_after.stat.checksum | default('')
+      when: >-
+        lp_nginx_before.stat.checksum | default('') != lp_nginx_after.stat.checksum | default('')
+        or (lp_realip | default({})) is changed
 
 - name: Check the nginx configuration
   ansible.builtin.command:
@@ -44,29 +79,31 @@
   check_mode: false
   when: not ansible_check_mode
 
-- name: Install certbot (used by bench setup lets-encrypt)
-  when: lp_ssl_enabled | bool
-  ansible.builtin.apt:
-    name: [certbot, python3-certbot-nginx]
-    state: present
+- name: Let's Encrypt on this server (Tier 1/2)
+  when: lp_ssl_enabled | bool and not lp_behind_proxy | bool
+  block:
+    - name: Install certbot (used by bench setup lets-encrypt)
+      ansible.builtin.apt:
+        name: [certbot, python3-certbot-nginx]
+        state: present
 
-# bench's certbot config (letsencrypt.cfg) sets no email and doesn't accept the terms, and
-# --non-interactive runs `certbot -n`, which then fails on a fresh server. Register first.
-- name: Register the Let's Encrypt account (non-interactive)
-  when: lp_ssl_enabled | bool and not ansible_check_mode
-  ansible.builtin.command:
-    argv: >-
-      {{ ['certbot', 'register', '--non-interactive', '--agree-tos']
-         + (['--email', lp_ssl_email] if lp_ssl_email else ['--register-unsafely-without-email']) }}
-    creates: /etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org
+    # bench's certbot config (letsencrypt.cfg) sets no email and doesn't accept the terms, and
+    # --non-interactive runs `certbot -n`, which then fails on a fresh server. Register first.
+    - name: Register the Let's Encrypt account (non-interactive)
+      when: not ansible_check_mode
+      ansible.builtin.command:
+        argv: >-
+          {{ ['certbot', 'register', '--non-interactive', '--agree-tos']
+             + (['--email', lp_ssl_email] if lp_ssl_email else ['--register-unsafely-without-email']) }}
+        creates: /etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org
 
-- name: Issue the Let's Encrypt certificate (sudo bench setup lets-encrypt {{ lp_site_name }})
-  when: lp_ssl_enabled | bool and lp_bench_ready | bool
-  ansible.builtin.command:
-    cmd: bench setup lets-encrypt {{ lp_site_name }} --non-interactive
-    chdir: "{{ lp_bench_path }}"
-    creates: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
-  environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+    - name: Issue the Let's Encrypt certificate (sudo bench setup lets-encrypt {{ lp_site_name }})
+      when: lp_bench_ready | bool
+      ansible.builtin.command:
+        cmd: bench setup lets-encrypt {{ lp_site_name }} --non-interactive
+        chdir: "{{ lp_bench_path }}"
+        creates: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
+      environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
 
 - name: Reload nginx
   ansible.builtin.service:

@@ -130,7 +130,7 @@ def test_tier3_one_role_each_and_counts():
 def test_tier3_multiple_app_servers_warns_about_shared_files():
     _, r = validate_inventory(inv(3, tier3(apps=2)))
     assert r.valid
-    assert any("shared files" in w.message for w in r.warnings)
+    assert any("NFS" in w.message for w in r.warnings)
 
 
 # ------------------------------------------------------------------ resources

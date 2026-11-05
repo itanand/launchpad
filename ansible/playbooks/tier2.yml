@@ -1,0 +1,76 @@
+# Tier 2: app server (Nginx + bench + Redis, roles web+app) and a separate DB server (MariaDB).
+# Follows the 8848 DevOps runbooks split by server as decided in docs/decisions.md D11:
+# MariaDB binds to the DB server's private IP, and ufw allows 3306 from the app server only.
+# Idempotent: running it twice is safe.
+#
+# Launchpad passes these extra vars (secrets marked *):
+#   lp_frappe_version, lp_site_name, lp_site_url, lp_apps, lp_ssl_enabled, lp_ssl_email, lp_tier,
+#   lp_db_host, lp_db_bind_address, lp_app_private_ips, lp_db_login_scope, lp_backup,
+#   lp_monitoring_allow_from, lp_shared_files (false), lp_web_private_ips,
+#   lp_db_root_password*, lp_admin_password*, lp_backup_access_key_id*, lp_backup_secret_access_key*
+# Inventory groups: app, db (and web = the app server).
+#
+# Manual run against throwaway VMs:
+#   cd ansible && ansible-playbook -i <inventory> playbooks/tier2.yml -e @<vars.yml> --check --diff
+
+- name: Launchpad Tier 2 - every server
+  hosts: all
+  become: true
+  gather_facts: true
+  any_errors_fatal: true   # one failing server stops the whole run (fixed flow: stop at the failing step)
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 2
+  pre_tasks:
+    - name: Prepare
+      ansible.builtin.import_tasks: ../tasks/resolve_versions.yml
+      tags: [always]
+  roles:
+    - { role: common, tags: [common] }
+
+- name: Launchpad Tier 2 - database server
+  hosts: db
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 2
+  roles:
+    - { role: mariadb, tags: [mariadb] }
+
+- name: Launchpad Tier 2 - app server
+  hosts: app
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 2
+  roles:
+    - { role: mariadb_client, tags: [mariadb] }
+    - { role: redis, tags: [redis] }
+    - { role: bench, tags: [bench] }
+    - { role: supervisor, tags: [supervisor] }
+    - { role: frappe_site, tags: [frappe_site] }
+    - { role: nginx_ssl, tags: [nginx_ssl] }
+    - { role: backups, tags: [backups] }
+
+- name: Launchpad Tier 2 - monitoring and report
+  hosts: all
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 2
+  roles:
+    - { role: monitoring, tags: [monitoring] }
+  post_tasks:
+    - name: Installed versions
+      ansible.builtin.import_tasks: ../tasks/report_versions.yml
+      tags: [always]

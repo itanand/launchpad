@@ -181,3 +181,34 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   non-Latin-1 characters are transliterated) render from the same section list. Downloads are audited.
 - **Audit log page**: `GET /api/audit-logs` (admin only), filter by action or action prefix
   (`run.`), actor email, target, and time range; paginated.
+
+### D13. Tier 2 and Tier 3 (Phase 6, 2026-11-05)
+- **Playbooks** `tier2.yml` / `tier3.yml` are a sequence of plays by inventory group (`all` → `db` →
+  `app` → `web` → `all`), in step order, so the step list and resume tags work the same for every
+  tier. Every play has `any_errors_fatal: true`: one failing server stops the run. Role variants
+  report under an existing step (`mariadb_client` → MariaDB, `web_proxy` → Nginx & SSL).
+- **DB server** (Tier 2/3): MariaDB is bound to its private IP; ufw allows 3306 from the app servers'
+  private IPs only; root is allowed from `localhost` and those IPs (D11). App servers get the MariaDB
+  client and dev files of the same major version (`mariadb_client`, using the MariaDB repo for v16).
+  `bench new-site --db-host <db private IP> --mariadb-user-host-login-scope <scope>`: the scope is the
+  app server's private IP, or `%` when several app servers share the site (still limited by the bind
+  address and firewall). The scope flag is in Frappe v15+, so this needs checking on a VM per version.
+- **Tier 3 web server** (`web_proxy`): nginx reverse proxy to the app servers' bench nginx on port 80
+  over private IPs, `ip_hash` upstream (sticky sessions for socket.io), websocket upgrade headers,
+  HTTP→HTTPS redirect. Let's Encrypt via `certbot certonly --webroot` (HTTP-only config first, HTTPS
+  config once the certificate exists), plus a deploy hook that reloads nginx on renewal.
+  App servers allow port 80 from the web server's private IP only, trust its `X-Forwarded-For`
+  (`set_real_ip_from`), and the site's `host_name` is set to its public https URL.
+- **Several app servers** (Tier 3), using the NFS decision: the first app server by hostname is the
+  *primary*. It exports `~frappe/frappe-bench/sites` over NFSv4 (ufw 2049 from the other app servers
+  only), runs the scheduler and bench Redis (bound to 127.0.0.1 + its private IP; ufw allows the Redis
+  ports from the other app servers only), creates the site and runs backups. The shared
+  `common_site_config.json` points every server at the primary's Redis. The other app servers mount
+  the sites directory in place, and run web, workers and socket.io from
+  `bench setup supervisor --skip-redis`, with the scheduler program removed (one scheduler per site).
+  NFS needs the same uid/gid: the frappe user and group are created with uid/gid 1500
+  (`versions.yml` → `common.shared_files.frappe_uid`) when shared files are on, and the role stops with a
+  clear message if an existing user has another uid. Each app server builds its own assets from the
+  same branches. If app commits differ between servers, asset hashes can differ, so install them
+  together (one run).
+- Production approval stays admin-only for every tier, including resume (D5, D12).

@@ -2,10 +2,13 @@
 # and the 22.04 runbook's "enable scheduler, maintenance off").
 #
 # Vars: lp_site_name, lp_apps, lp_db_root_password, lp_admin_password (secrets),
-#       lp_tier, lp_db_host (Tier 2/3: DB server private IP).
+#       lp_tier, lp_db_host (Tier 2/3: DB server private IP),
+#       lp_db_login_scope (Tier 2/3: host the site's DB user may connect from),
+#       lp_site_url, lp_primary_app (host var: only the primary app server creates the site;
+#       in Tier 3 with several app servers the others see it through the shared sites dir).
 
 - name: Site and apps
-  when: lp_bench_ready | bool
+  when: lp_bench_ready | bool and lp_primary_app | default(true) | bool
   block:
     - name: Create the site {{ lp_site_name }} (bench new-site)
       become_user: "{{ lp_c.frappe_user }}"
@@ -14,7 +17,8 @@
           {{ ['bench', 'new-site', lp_site_name,
               '--db-root-password', lp_db_root_password,
               '--admin-password', lp_admin_password]
-             + (['--db-host', lp_db_host] if (lp_tier | int > 1) else []) }}
+             + (['--db-host', lp_db_host, '--mariadb-user-host-login-scope', lp_db_login_scope]
+                if (lp_tier | int > 1) else []) }}
         chdir: "{{ lp_bench_path }}"
         creates: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
       environment: "{{ lp_bench_env }}"
@@ -82,3 +86,14 @@
         chdir: "{{ lp_bench_path }}"
       environment: "{{ lp_bench_env }}"
       when: not ansible_check_mode and lp_site_maintenance | bool
+
+    - name: Tell Frappe its public URL (Tier 3, behind the web proxy)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", set-config, host_name, "{{ lp_site_url }}"]
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      when:
+        - not ansible_check_mode
+        - lp_tier | int == 3
+        - ((lp_site_config_raw.content | b64decode | from_json).host_name | default('')) != lp_site_url

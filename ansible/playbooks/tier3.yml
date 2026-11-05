@@ -1,0 +1,99 @@
+# Tier 3: web server (Nginx reverse proxy + SSL), one or more app servers (bench + Redis,
+# bench nginx on port 80 for the web server only) and a dedicated DB server (MariaDB).
+# With several app servers (decisions D13): the first app server (lp_primary_app) runs the
+# scheduler and bench Redis and exports the sites directory over NFS; the others mount it.
+# socket.io sessions stay sticky through ip_hash on the web server. Idempotent.
+#
+# Launchpad passes the Tier 2 extra vars plus:
+#   lp_shared_files, lp_primary_app_ip, lp_secondary_app_ips, lp_web_private_ips
+# Inventory groups: web, app, db. Host vars: lp_primary_app, lp_private_ip.
+#
+# Manual run against throwaway VMs:
+#   cd ansible && ansible-playbook -i <inventory> playbooks/tier3.yml -e @<vars.yml> --check --diff
+
+- name: Launchpad Tier 3 - every server
+  hosts: all
+  become: true
+  gather_facts: true
+  any_errors_fatal: true   # one failing server stops the whole run (fixed flow: stop at the failing step)
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 3
+  pre_tasks:
+    - name: Prepare
+      ansible.builtin.import_tasks: ../tasks/resolve_versions.yml
+      tags: [always]
+  roles:
+    - { role: common, tags: [common] }
+
+- name: Launchpad Tier 3 - database server
+  hosts: db
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 3
+  roles:
+    - { role: mariadb, tags: [mariadb] }
+
+- name: Launchpad Tier 3 - app servers
+  hosts: app
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 3
+  roles:
+    - { role: mariadb_client, tags: [mariadb] }
+    - { role: redis, tags: [redis] }
+    - { role: bench, tags: [bench] }
+    - { role: shared_files, tags: [shared_files] }
+    - { role: supervisor, tags: [supervisor] }
+    - { role: frappe_site, tags: [frappe_site] }
+    - { role: nginx_ssl, tags: [nginx_ssl] }
+
+- name: Launchpad Tier 3 - web server
+  hosts: web
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 3
+  roles:
+    - { role: web_proxy, tags: [nginx_ssl] }
+
+# After the web play, so steps report in order. Only the primary holds the sites directory.
+- name: Launchpad Tier 3 - backups (primary app server)
+  hosts: app
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 3
+  roles:
+    - { role: backups, tags: [backups], when: lp_primary_app | bool }
+
+- name: Launchpad Tier 3 - monitoring and report
+  hosts: all
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../versions.yml
+  vars:
+    lp_tier: 3
+  roles:
+    - { role: monitoring, tags: [monitoring] }
+  post_tasks:
+    - name: Installed versions
+      ansible.builtin.import_tasks: ../tasks/report_versions.yml
+      tags: [always]

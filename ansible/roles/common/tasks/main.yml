@@ -42,11 +42,21 @@
   community.general.ufw:
     state: enabled
 
+# Tier 3 with several app servers shares files over NFS, which needs the same uid/gid
+# everywhere (decisions D13). Otherwise the system picks them.
+- name: Create the {{ lp_c.frappe_user }} group with the shared gid (Tier 3, several app servers)
+  when: lp_shared_files | default(false) | bool
+  ansible.builtin.group:
+    name: "{{ lp_c.frappe_user }}"
+    gid: "{{ lp_c.shared_files.frappe_uid }}"
+
 - name: Create the {{ lp_c.frappe_user }} user (no password, not a sudoer; see decisions D11)
   ansible.builtin.user:
     name: "{{ lp_c.frappe_user }}"
     shell: /bin/bash
     create_home: true
+    uid: "{{ lp_c.shared_files.frappe_uid if (lp_shared_files | default(false) | bool) else omit }}"
+    group: "{{ lp_c.frappe_user if (lp_shared_files | default(false) | bool) else omit }}"
 
 - name: Let nginx read static files in the bench user's home (chmod {{ lp_c.home_dir_mode }})
   ansible.builtin.file:

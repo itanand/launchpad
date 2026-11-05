@@ -37,7 +37,7 @@ const STEP_ICON = {
 };
 
 // Must match backend app/services/deploy.py STEPS.
-const STEP_KEYS = ["prepare", "common", "mariadb", "redis", "bench", "supervisor", "frappe_site", "nginx_ssl", "backups", "monitoring", "report"];
+const STEP_KEYS = ["prepare", "common", "mariadb", "redis", "bench", "shared_files", "supervisor", "frappe_site", "nginx_ssl", "backups", "monitoring", "report"];
 
 function FailureCard({ run, failure, canResume }: { run: Run; failure: RunFailure | undefined; canResume: boolean }) {
   const router = useRouter();

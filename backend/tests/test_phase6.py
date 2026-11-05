@@ -1,0 +1,76 @@
+"""Phase 6: Tier 2 and Tier 3 plans/installs (extra vars, inventory groups, primary app server)."""
+
+from pathlib import Path
+
+import yaml
+
+from app.core.config import get_settings
+from app.services import deploy
+from tests.conftest import auth_headers
+from tests.test_deploy import ready_deployment, runner  # noqa: F401  (fixture)
+from tests.test_inventory import tier3
+
+
+def test_tier3_multi_app_vars_and_inventory(client, db, engineer, runner):  # noqa: F811
+    h = auth_headers(client, engineer.email)
+    dep = ready_deployment(client, db, h, tier=3, servers=tier3(apps=3))
+    plan = client.post(f"/api/deployments/{dep['id']}/plan", headers=h)
+    assert plan.status_code == 202, plan.text
+    call = runner.calls[-1]
+    assert call["playbook"].endswith("tier3.yml")
+    ev_ = call["extravars"]
+    assert ev_["lp_shared_files"] is True
+    assert ev_["lp_primary_app_ip"] == "10.0.0.11"
+    assert ev_["lp_secondary_app_ips"] == ["10.0.0.12", "10.0.0.13"]
+    assert ev_["lp_app_private_ips"] == ["10.0.0.11", "10.0.0.12", "10.0.0.13"]
+    assert ev_["lp_web_private_ips"] == ["10.0.0.5"]
+    assert ev_["lp_db_host"] == ev_["lp_db_bind_address"] == "10.0.0.30"
+    assert ev_["lp_db_login_scope"] == "%"
+    assert ev_["lp_site_url"] == f"https://{dep['site_name']}"
+    hosts = call["inventory"]["all"]["hosts"]
+    assert hosts["app-01"]["lp_primary_app"] is True
+    assert hosts["app-02"]["lp_primary_app"] is False and hosts["web-01"]["lp_primary_app"] is False
+    assert hosts["app-02"]["lp_private_ip"] == "10.0.0.12"
+    groups = call["inventory"]["all"]["children"]
+    assert list(groups["web"]["hosts"]) == ["web-01"] and len(groups["app"]["hosts"]) == 3
+
+
+def test_tier3_single_app_has_no_shared_files(client, db, engineer, runner):  # noqa: F811
+    h = auth_headers(client, engineer.email)
+    dep = ready_deployment(client, db, h, tier=3, servers=tier3(apps=1))
+    client.post(f"/api/deployments/{dep['id']}/plan", headers=h)
+    ev_ = runner.calls[-1]["extravars"]
+    assert ev_["lp_shared_files"] is False and ev_["lp_secondary_app_ips"] == []
+    assert ev_["lp_db_login_scope"] == "10.0.0.11"
+
+
+def test_tier3_production_needs_admin(client, db, admin, engineer, runner):  # noqa: F811
+    eh = auth_headers(client, engineer.email)
+    servers = [{**s, "environment": "production"} for s in tier3(apps=2)]
+    dep = ready_deployment(client, db, eh, tier=3, servers=servers)
+    plan = client.post(f"/api/deployments/{dep['id']}/plan", headers=eh).json()
+    assert client.post(f"/api/runs/{plan['id']}/approve", headers=eh).status_code == 403
+    ah = auth_headers(client, admin.email)
+    assert client.post(f"/api/runs/{plan['id']}/approve", headers=ah).status_code == 202
+
+
+def _plays(name: str) -> list[dict]:
+    return yaml.safe_load((Path(get_settings().ansible_dir) / "playbooks" / name).read_text(encoding="utf-8"))
+
+
+def test_playbooks_cover_every_step_and_role_tags_match_steps():
+    """Every role in the tier playbooks maps to a step and is tagged with that step's key (resume)."""
+    steps = {k for k, _ in deploy.STEPS}
+    for name in ("tier1.yml", "tier2.yml", "tier3.yml"):
+        for play in _plays(name):
+            for r in play.get("roles", []):
+                step = deploy.ROLE_STEP.get(r["role"], r["role"])
+                assert step in steps, (name, r["role"])
+                assert r.get("tags") == [step], (name, r["role"], r.get("tags"))
+            assert play.get("any_errors_fatal", True) is True or name == "tier1.yml"
+    tier3_roles = [r["role"] for p in _plays("tier3.yml") for r in p.get("roles", [])]
+    for role in ("web_proxy", "shared_files", "mariadb_client", "backups", "monitoring"):
+        assert role in tier3_roles
+    roles_dir = Path(get_settings().ansible_dir) / "roles"
+    for role in set(tier3_roles):
+        assert (roles_dir / role / "tasks" / "main.yml").exists(), role

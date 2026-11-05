@@ -108,7 +108,7 @@ def test_resume_on_production_needs_admin(client, db, admin, engineer, runner): 
 def test_resume_tags():
     assert deploy.resume_tags(None) is None and deploy.resume_tags(1) is None
     assert deploy.resume_tags(len(deploy.STEPS)) == []
-    assert deploy.resume_tags(7) == ["frappe_site", "nginx_ssl", "backups", "monitoring"]
+    assert deploy.resume_tags(8) == ["frappe_site", "nginx_ssl", "backups", "monitoring"]
 
 
 def test_hints():

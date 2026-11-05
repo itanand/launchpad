@@ -195,8 +195,9 @@ def other_warnings(spec: DeploymentSpec) -> list[Issue]:
         warnings.append(
             Issue(
                 loc="servers",
-                message="Multiple app servers need shared files (NFS or S3) and socketio sticky sessions. "
-                "Those are set up with Tier 3 support in Phase 6.",
+                message="Several app servers: the first one (by hostname) shares the sites directory over NFS "
+                "and runs the scheduler and Redis; the web server keeps socket.io sessions sticky. "
+                "Use fresh servers (the frappe user needs the same uid on each).",
             )
         )
     if spec.backup.enabled and not spec.backup.s3_bucket:

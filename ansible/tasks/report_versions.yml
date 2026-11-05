@@ -48,7 +48,9 @@
   changed_when: false
   failed_when: false
   check_mode: false
-  when: lp_installed.results[1].stat.exists or not ansible_check_mode
+  when:
+    - lp_installed.results[1].stat.exists or not ansible_check_mode
+    - "'app' in (lp_roles | default(['app']))"
 
 - name: Report - installed versions
   ansible.builtin.debug:

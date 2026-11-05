@@ -127,7 +127,7 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
     if dep.status not in deploy.PLANNABLE:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Run preflight first. A plan needs a passed preflight")
     if not deploy.playbook_path(dep.tier):
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Tier {dep.tier} installs arrive in Phase 6")
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Tier {dep.tier} isn't supported")
     if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(deploy.ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="A plan or install is already running for this deployment")
     deploy.ensure_credentials(db, dep, user)

@@ -97,11 +97,23 @@ def test_plan_requires_passed_preflight(client, engineer, runner):
     assert resp.status_code == 409 and "preflight" in resp.json()["detail"]
 
 
-def test_tier2_plan_not_available_yet(client, db, engineer, runner):
+def test_tier2_plan_uses_tier2_playbook_and_private_db(client, db, engineer, runner):
     h = auth_headers(client, engineer.email)
     dep = ready_deployment(client, db, h, tier=2, servers=tier2())
     resp = client.post(f"/api/deployments/{dep['id']}/plan", headers=h)
-    assert resp.status_code == 409 and "Phase 6" in resp.json()["detail"]
+    assert resp.status_code == 202, resp.text
+    call = runner.calls[-1]
+    assert call["playbook"].endswith("tier2.yml")
+    ev_ = call["extravars"]
+    db_srv = next(s for s in tier2() if s["roles"] == ["db"])
+    app_srv = next(s for s in tier2() if "app" in s["roles"])
+    assert ev_["lp_db_host"] == db_srv["private_ip"] == ev_["lp_db_bind_address"]
+    assert ev_["lp_app_private_ips"] == [app_srv["private_ip"]]
+    assert ev_["lp_db_login_scope"] == app_srv["private_ip"]
+    assert ev_["lp_shared_files"] is False and ev_["lp_web_private_ips"] == []
+    groups = call["inventory"]["all"]["children"]
+    assert list(groups["db"]["hosts"]) == [db_srv["hostname"]]
+    assert list(groups["app"]["hosts"]) == list(groups["web"]["hosts"]) == [app_srv["hostname"]]
 
 
 def test_full_flow_plan_approve_execute_then_noop(client, db, engineer, runner):

@@ -1,0 +1,82 @@
+# Tier 3 with several app servers (decisions D13): the primary app server exports the bench
+# `sites` directory (site configs, uploaded files, private files, backups) over NFSv4 to the
+# other app servers, which mount it in place. Only their private IPs may connect.
+# No-op unless lp_shared_files is true.
+#
+# Vars: lp_shared_files, lp_primary_app (host var), lp_primary_app_ip, lp_secondary_app_ips.
+
+- name: Shared sites directory (NFS)
+  when: lp_shared_files | default(false) | bool
+  block:
+    - name: Read the {{ lp_c.frappe_user }} user's uid
+      ansible.builtin.command: id -u {{ lp_c.frappe_user }}
+      register: lp_frappe_uid_now
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Check the {{ lp_c.frappe_user }} user has the shared uid on every app server
+      ansible.builtin.assert:
+        that: lp_frappe_uid_now.stdout == (lp_c.shared_files.frappe_uid | string)
+        fail_msg: >-
+          The {{ lp_c.frappe_user }} user has uid {{ lp_frappe_uid_now.stdout }}, but NFS needs the same uid
+          ({{ lp_c.shared_files.frappe_uid }}) on every app server. Use fresh servers for Tier 3 with several app servers.
+        quiet: true
+      when: lp_frappe_uid_now.rc == 0
+
+    # ------------------------------------------------------------ primary: NFS server
+    - name: NFS server on the primary app server
+      when: lp_primary_app | bool
+      block:
+        - name: Install the NFS server
+          ansible.builtin.apt:
+            name: "{{ lp_c.shared_files.server_packages }}"
+            state: present
+
+        - name: Export the sites directory to each other app server
+          ansible.builtin.lineinfile:
+            path: /etc/exports
+            regexp: "^{{ lp_bench_path }}/sites\\s+{{ item | regex_escape }}\\("
+            line: "{{ lp_bench_path }}/sites {{ item }}(rw,sync,no_subtree_check,root_squash)"
+            create: true
+            mode: "0644"
+          loop: "{{ lp_secondary_app_ips }}"
+          register: lp_exports
+
+        - name: Start the NFS server
+          ansible.builtin.service:
+            name: nfs-kernel-server
+            state: started
+            enabled: true
+          when: not ansible_check_mode
+
+        - name: Reload the exports
+          ansible.builtin.command: exportfs -ra
+          when: lp_exports is changed and not ansible_check_mode
+          changed_when: true
+
+        - name: Firewall - allow NFSv4 from the other app servers only
+          community.general.ufw:
+            rule: allow
+            port: "2049"
+            proto: tcp
+            from_ip: "{{ item }}"
+          loop: "{{ lp_secondary_app_ips }}"
+
+    # ------------------------------------------------------------ secondaries: NFS mount
+    - name: NFS mount on the other app servers
+      when: not (lp_primary_app | bool)
+      block:
+        - name: Install the NFS client
+          ansible.builtin.apt:
+            name: "{{ lp_c.shared_files.client_packages }}"
+            state: present
+
+        - name: Mount the primary's sites directory over the local one
+          ansible.posix.mount:
+            src: "{{ lp_primary_app_ip }}:{{ lp_bench_path }}/sites"
+            path: "{{ lp_bench_path }}/sites"
+            fstype: nfs4
+            opts: rw,hard,noatime,_netdev
+            state: mounted
+          when: lp_bench_ready | bool

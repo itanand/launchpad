@@ -1,0 +1,128 @@
+# Tier 3 web server: nginx reverse proxy + Let's Encrypt in front of the app servers
+# (decisions D13). Sticky sessions (ip_hash) for socket.io. Idempotent.
+#
+# Vars: lp_site_name, lp_ssl_enabled, lp_ssl_email, lp_app_private_ips.
+
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+  register: lp_nginx_pkg
+
+# Plan mode on a fresh server can't write into /etc/nginx before nginx exists.
+- name: Note whether nginx config can be checked now
+  ansible.builtin.set_fact:
+    lp_nginx_ready: "{{ not ansible_check_mode or lp_nginx_pkg is not changed }}"
+
+- name: Install certbot
+  when: lp_ssl_enabled | bool
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+
+- name: Firewall - allow HTTP and HTTPS
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: ["80", "443"]
+
+- name: Create the ACME challenge directory
+  ansible.builtin.file:
+    path: /var/www/letsencrypt
+    state: directory
+    mode: "0755"
+
+- name: Check for an existing certificate
+  ansible.builtin.stat:
+    path: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
+  register: lp_cert
+
+- name: Write the site config (HTTP first if there's no certificate yet)
+  ansible.builtin.template:
+    src: site.conf.j2
+    dest: /etc/nginx/sites-available/launchpad-{{ lp_site_name }}.conf
+    mode: "0644"
+  vars:
+    lp_cert_ready: "{{ lp_ssl_enabled | bool and lp_cert.stat.exists }}"
+  register: lp_proxy_conf
+  when: lp_nginx_ready | bool
+
+- name: Enable the site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/launchpad-{{ lp_site_name }}.conf
+    dest: /etc/nginx/sites-enabled/launchpad-{{ lp_site_name }}.conf
+    state: link
+  register: lp_proxy_link
+  when: not ansible_check_mode or (lp_nginx_ready | bool and lp_proxy_conf is not changed)
+
+- name: Disable nginx's default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  register: lp_default_site
+  when: lp_nginx_ready | bool
+
+- name: Check and reload nginx
+  when: not ansible_check_mode and (lp_proxy_conf is changed or lp_proxy_link is changed or lp_default_site is changed)
+  block:
+    - name: Check the nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+- name: Ensure nginx is running
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Issue the certificate and switch to HTTPS
+  when: lp_ssl_enabled | bool and not lp_cert.stat.exists and not ansible_check_mode
+  block:
+    - name: Issue the Let's Encrypt certificate (webroot)
+      ansible.builtin.command:
+        argv: >-
+          {{ ['certbot', 'certonly', '--webroot', '-w', '/var/www/letsencrypt', '-d', lp_site_name,
+              '--non-interactive', '--agree-tos']
+             + (['--email', lp_ssl_email] if lp_ssl_email else ['--register-unsafely-without-email']) }}
+        creates: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
+
+    - name: Write the site config with HTTPS
+      ansible.builtin.template:
+        src: site.conf.j2
+        dest: /etc/nginx/sites-available/launchpad-{{ lp_site_name }}.conf
+        mode: "0644"
+      vars:
+        lp_cert_ready: true
+
+    - name: Check the nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Reload nginx with HTTPS
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+- name: Create the certbot deploy-hook directory
+  when: lp_ssl_enabled | bool
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    mode: "0755"
+
+- name: Reload nginx after each certificate renewal
+  when: lp_ssl_enabled | bool and (not ansible_check_mode or lp_cert.stat.exists)
+  ansible.builtin.copy:
+    dest: /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Launchpad (role: web_proxy)
+      systemctl reload nginx

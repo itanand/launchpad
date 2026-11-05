@@ -53,7 +53,7 @@ export function InstallCard({ deploymentId, status, tier }: { deploymentId: stri
   const [verifying, setVerifying] = useState(false);
   const busyRun = runs?.find((r) => r.kind !== "preflight" && isActive(r.status));
   const awaitingApproval = plan && plan.status === "succeeded" && !runs?.some((r) => r.plan_run_id === plan.id);
-  const canPlan = PLANNABLE.includes(status) && !busyRun && tier === 1;
+  const canPlan = PLANNABLE.includes(status) && !busyRun;
 
   async function startVerify() {
     setVerifying(true);
@@ -101,8 +101,7 @@ export function InstallCard({ deploymentId, status, tier }: { deploymentId: stri
       )}
       <div className="space-y-3 border-t border-slate-100 bg-slate-50/50 px-6 py-4">
         {error && <Alert tone="error">{error}</Alert>}
-        {tier !== 1 && <Alert tone="info">Tier {tier} installs arrive in Phase 6.</Alert>}
-        {!PLANNABLE.includes(status) && tier === 1 && <Alert tone="info">Run preflight first. A plan needs a passed preflight.</Alert>}
+        {!PLANNABLE.includes(status) && <Alert tone="info">Run preflight first. A plan needs a passed preflight.</Alert>}
         {awaitingApproval && (
           <Link
             href={`/runs/${plan!.id}`}

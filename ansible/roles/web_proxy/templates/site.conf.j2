@@ -1,0 +1,60 @@
+# Managed by Launchpad (role: web_proxy, Tier 3). Do not edit; changes are overwritten.
+# Reverse proxy for {{ lp_site_name }} to the app servers' bench nginx (port 80, private IPs).
+# ip_hash keeps each client on one app server: socket.io sessions are sticky.
+
+upstream lp_app_servers {
+    ip_hash;
+{% for ip in lp_app_private_ips %}
+    server {{ ip }}:80 max_fails=3 fail_timeout=15s;
+{% endfor %}
+    keepalive 32;
+}
+
+map $http_upgrade $lp_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ lp_site_name }};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+    }
+
+{% if lp_cert_ready | bool %}
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name {{ lp_site_name }};
+
+    ssl_certificate     /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{{ lp_site_name }}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:lp_ssl:10m;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+{% endif %}
+
+    client_max_body_size 50m;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+
+    location / {
+        proxy_pass http://lp_app_servers;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $lp_connection_upgrade;
+        proxy_buffering off;
+    }
+}

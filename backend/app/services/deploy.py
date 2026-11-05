@@ -42,6 +42,7 @@ STEPS: list[tuple[str, str]] = [
     ("mariadb", "MariaDB"),
     ("redis", "Redis"),
     ("bench", "Python, Node.js, wkhtmltopdf & bench"),
+    ("shared_files", "Shared files (NFS, Tier 3 with several app servers)"),
     # Production setup runs before the site: install-app needs bench's Redis queue running.
     ("supervisor", "Production services (nginx, supervisor, bench Redis)"),
     ("frappe_site", "Site & apps"),
@@ -56,7 +57,7 @@ ALWAYS_STEPS = {"prepare", "report"}
 # Roles that report progress under another step (Tier 2/3 variants of a step).
 ROLE_STEP = {"mariadb_client": "mariadb", "web_proxy": "nginx_ssl"}
 
-PLAYBOOKS = {1: "tier1.yml"}  # Tier 2/3 arrive in Phase 6.
+PLAYBOOKS = {1: "tier1.yml", 2: "tier2.yml", 3: "tier3.yml"}
 REPORT_TASK = "Report - installed versions"
 
 PLANNABLE = {
@@ -163,8 +164,21 @@ def backup_vars(dep: Deployment) -> dict:
 
 def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
     db_servers = [s for s in dep.servers if "db" in s.roles]
-    app_servers = [s for s in dep.servers if "app" in s.roles]
+    apps = app_servers(dep)
+    web_ips = [s.private_ip for s in dep.servers if "web" in s.roles and s.private_ip and dep.tier == 3]
+    app_ips = [s.private_ip for s in apps if s.private_ip] if dep.tier > 1 else []
+    shared = dep.tier == 3 and len(apps) > 1
+    scheme = "https" if dep.ssl_enabled else "http"
     return {
+        "lp_site_url": f"{scheme}://{dep.site_name}",
+        # Host the site's DB user may connect from: the app server, or any host when several
+        # app servers share the site (MariaDB is still bound to the private IP and firewalled
+        # to the app servers only).
+        "lp_db_login_scope": (app_ips[0] if len(app_ips) == 1 else "%") if dep.tier > 1 else "localhost",
+        "lp_shared_files": shared,
+        "lp_primary_app_ip": (apps[0].private_ip or "") if apps else "",
+        "lp_secondary_app_ips": [s.private_ip for s in apps[1:] if s.private_ip] if shared else [],
+        "lp_web_private_ips": web_ips,
         "lp_frappe_version": dep.frappe_version,
         "lp_site_name": dep.site_name,
         "lp_apps": ordered_apps(list(dep.apps)),
@@ -173,7 +187,7 @@ def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
         "lp_tier": dep.tier,
         "lp_db_host": db_servers[0].private_ip if dep.tier > 1 and db_servers else "localhost",
         "lp_db_bind_address": db_servers[0].private_ip if dep.tier > 1 and db_servers else "127.0.0.1",
-        "lp_app_private_ips": [s.private_ip for s in app_servers if s.private_ip] if dep.tier > 1 else [],
+        "lp_app_private_ips": app_ips,
         "lp_db_root_password": creds["mariadb_root_password"],
         "lp_admin_password": creds["site_admin_password"],
         "lp_backup": backup_vars(dep),
@@ -423,7 +437,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             raise RuntimeError("Refusing to execute: this run has no recorded approval")
         playbook = playbook_path(dep.tier)
         if not playbook:
-            raise RuntimeError(f"Tier {dep.tier} isn't supported yet (Phase 6)")
+            raise RuntimeError(f"Tier {dep.tier} isn't supported")
 
         run.status, run.started_at = RunStatus.running, utcnow()
         if not is_plan:

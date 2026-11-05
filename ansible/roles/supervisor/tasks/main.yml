@@ -1,4 +1,10 @@
 # Production setup: nginx + supervisor via bench (runbooks Part E).
+#
+# Tier 3 with several app servers (lp_shared_files, decisions D13):
+# - the primary runs bench's Redis (cache + queue) bound to its private IP too, and the
+#   scheduler; the shared common_site_config.json points every server at that Redis;
+# - the other app servers run web, workers and socket.io only: no Redis, no scheduler
+#   (one scheduler per site, or scheduled jobs would run several times).
 - name: Install production services (nginx, supervisor, fail2ban, ansible; runbook)
   ansible.builtin.apt:
     name: "{{ lp_c.production_packages }}"
@@ -12,6 +18,12 @@
   loop: [nginx, supervisor]
   when: not ansible_check_mode
 
+- name: Note this server's part in the bench
+  ansible.builtin.set_fact:
+    lp_secondary: "{{ (lp_shared_files | default(false) | bool) and not (lp_primary_app | default(true) | bool) }}"
+    lp_shared_redis: "{{ (lp_shared_files | default(false) | bool) and (lp_primary_app | default(true) | bool) }}"
+  tags: [always]
+
 - name: Bench production setup
   when: lp_bench_ready | bool
   block:
@@ -22,6 +34,7 @@
         chdir: "{{ lp_bench_path }}"
         creates: "{{ lp_bench_path }}/config/redis_queue.conf"
       environment: "{{ lp_bench_env }}"
+      when: not lp_secondary | bool
 
     - name: Read the common site config
       ansible.builtin.slurp:
@@ -38,14 +51,114 @@
       when:
         - lp_c.dns_multitenant | bool
         - not ansible_check_mode
+        - not lp_secondary | bool
         - not ((lp_common_config.content | b64decode | from_json).dns_multitenant | default(false) | bool)
 
+    # ------------------------------------------------------------ shared Redis (primary)
+    - name: Shared Redis for the other app servers (primary)
+      when: lp_shared_redis | bool
+      block:
+        - name: Bind bench Redis to localhost and the private IP
+          ansible.builtin.lineinfile:
+            path: "{{ lp_bench_path }}/config/{{ item }}.conf"
+            regexp: "^bind "
+            line: "bind 127.0.0.1 {{ lp_private_ip }}"
+          loop: [redis_cache, redis_queue]
+          register: lp_redis_bind
+
+        - name: Point the shared common site config at the primary's Redis
+          become_user: "{{ lp_c.frappe_user }}"
+          ansible.builtin.command:
+            argv: [bench, set-config, -g, "{{ item.key }}", "{{ item.value | regex_replace('//[^:/]+:', '//' ~ lp_private_ip ~ ':') }}"]
+            chdir: "{{ lp_bench_path }}"
+          environment: "{{ lp_bench_env }}"
+          loop: >-
+            {{ (lp_common_config.content | b64decode | from_json) | dict2items
+               | selectattr('key', 'in', ['redis_cache', 'redis_queue', 'redis_socketio']) | list }}
+          loop_control:
+            label: "{{ item.key }}"
+          when:
+            - not ansible_check_mode
+            - ("//" ~ lp_private_ip ~ ":") not in item.value
+
+        - name: Firewall - allow bench Redis from the other app servers only
+          community.general.ufw:
+            rule: allow
+            port: "{{ item.1 }}"
+            proto: tcp
+            from_ip: "{{ item.0 }}"
+          loop: >-
+            {{ lp_secondary_app_ips | product(
+                 (lp_common_config.content | default('e30=') | b64decode | from_json) | dict2items
+                 | selectattr('key', 'in', ['redis_cache', 'redis_queue']) | map(attribute='value')
+                 | map('regex_replace', '^.*:(\\d+).*$', '\\1') | list) | list }}
+
+    # ------------------------------------------------------------ primary / single server
     - name: Set up production (sudo bench setup production {{ lp_c.frappe_user }})
       ansible.builtin.command:
         cmd: bench setup production {{ lp_c.frappe_user }} --yes
         chdir: "{{ lp_bench_path }}"
         creates: /etc/supervisor/conf.d/{{ lp_c.bench_dir }}.conf
       environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+      when: not lp_secondary | bool
+      register: lp_production
+
+    - name: Restart bench Redis so the new binding applies
+      ansible.builtin.command:
+        cmd: supervisorctl restart {{ lp_c.bench_dir }}-redis:*
+      when:
+        - lp_shared_redis | bool
+        - lp_redis_bind is changed
+        - lp_production is not changed
+        - not ansible_check_mode
+
+    # ------------------------------------------------------------ other app servers
+    - name: Supervisor for an additional app server (no Redis, no scheduler)
+      when: lp_secondary | bool
+      block:
+        - name: Generate the supervisor config without Redis
+          become_user: "{{ lp_c.frappe_user }}"
+          ansible.builtin.command:
+            cmd: bench setup supervisor --skip-redis --user {{ lp_c.frappe_user }} --yes
+            chdir: "{{ lp_bench_path }}"
+            creates: "{{ lp_bench_path }}/config/supervisor.conf"
+          environment: "{{ lp_bench_env }}"
+
+        - name: Remove the scheduler program (it runs on the primary app server only)
+          community.general.ini_file:
+            path: "{{ lp_bench_path }}/config/supervisor.conf"
+            section: "program:{{ lp_c.bench_dir }}-frappe-schedule"
+            state: absent
+          register: lp_sched_removed
+          when: not ansible_check_mode
+
+        - name: Remove the scheduler from the workers group
+          ansible.builtin.replace:
+            path: "{{ lp_bench_path }}/config/supervisor.conf"
+            # middle/first: "<name>," ; last: ",<name>"
+            regexp: '^(programs=.*?)(?:{{ lp_c.bench_dir }}-frappe-schedule,|,{{ lp_c.bench_dir }}-frappe-schedule(?=\s*$))'
+            replace: '\1'
+          when: not ansible_check_mode
+
+        - name: Link the bench supervisor config
+          ansible.builtin.file:
+            src: "{{ lp_bench_path }}/config/supervisor.conf"
+            dest: /etc/supervisor/conf.d/{{ lp_c.bench_dir }}.conf
+            state: link
+          register: lp_sup_link
+          when: not ansible_check_mode
+
+        - name: Let the bench user manage supervisor and nginx (bench setup sudoers)
+          ansible.builtin.command:
+            cmd: bench setup sudoers {{ lp_c.frappe_user }}
+            chdir: "{{ lp_bench_path }}"
+            creates: /etc/sudoers.d/frappe
+          environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+
+        - name: Load the supervisor config
+          ansible.builtin.command: supervisorctl update
+          when: (lp_sup_link is changed or lp_sched_removed is changed) and not ansible_check_mode
+          changed_when: true
 
     - name: Wait until every bench process is RUNNING
       ansible.builtin.command:

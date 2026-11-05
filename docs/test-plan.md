@@ -158,3 +158,28 @@ Manual (needs a throwaway VM, ≥ 2 GB RAM, plus a test S3 bucket and keys):
 6. As admin, open **Audit log**: logins, the approval, the resume, secret access and the report
    downloads are listed. As an engineer, the page and API are refused.
 7. `sudo -u frappe crontab -l` on the server shows the `launchpad-backup` entry at 02:00.
+
+## Phase 6 — Tier 2 and Tier 3
+
+Automated (`backend/tests/test_phase6.py`, `test_deploy.py`):
+- [x] Tier 2 plan uses `tier2.yml`; DB host/bind = DB private IP; login scope = app private IP;
+      inventory groups app/web/db
+- [x] Tier 3 with 3 app servers: shared files on, primary = first app by hostname, secondary IPs,
+      web private IPs, login scope `%`, `host_name` URL; with 1 app server, no shared files
+- [x] Production approval needs an admin on Tier 3 too
+- [x] Every role in every tier playbook maps to a step and is tagged with that step (resume works)
+
+Manual (throwaway VMs on one private network, ≥ 2 GB RAM each):
+1. **Tier 2** (app + db): preflight → plan → approve. Then on the DB server: `ss -tlnp | grep 3306`
+   shows only the private IP; `sudo ufw status` allows 3306 from the app server only. From the app
+   server, `mysql -h <db private IP> -u root -p` works; from any other host it times out.
+   Verification passes; a second install is a no-op.
+2. **Tier 3, one app server**: the web server holds the certificate (`/etc/letsencrypt/live/<site>`);
+   `curl -I http://<app public IP>` from outside times out (port 80 only open to the web server);
+   the site loads, logs in and socket.io works through the web server.
+3. **Tier 3, two or three app servers**: on app-02, `mount | grep sites` shows the NFS mount from app-01,
+   `sudo supervisorctl status` has no redis and no schedule; on app-01 both are running.
+   Upload a file in the desk while connected through one app server; open it again after stopping
+   nginx on that app server (the web server fails over, and the file is there).
+   Realtime updates keep working (sticky sessions).
+4. Re-run each tier: "Already up to date".

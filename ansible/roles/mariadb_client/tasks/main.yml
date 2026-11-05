@@ -1,0 +1,44 @@
+# MariaDB client and development files on the app server(s) in Tier 2/3 (decisions D11):
+# the same major version as the DB server, so bench backup/restore and the mysqlclient
+# build work. The server itself runs on the DB server (role: mariadb).
+
+- name: Add the MariaDB {{ lp_v.mariadb.version }} repository signing key
+  when: lp_v.mariadb.source == 'mariadb_repo'
+  ansible.builtin.get_url:
+    url: https://supplychain.mariadb.com/mariadb-keyring-2019.gpg
+    dest: /etc/apt/keyrings/mariadb-keyring-2019.gpg
+    mode: "0644"
+
+- name: Add the official MariaDB {{ lp_v.mariadb.version }} apt repository
+  when: lp_v.mariadb.source == 'mariadb_repo'
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [signed-by=/etc/apt/keyrings/mariadb-keyring-2019.gpg]
+      https://dlm.mariadb.com/repo/mariadb-server/{{ lp_v.mariadb.version }}/repo/ubuntu
+      {{ ansible_facts.distribution_release }} main
+    filename: mariadb
+    update_cache: false
+  register: lp_mariadb_client_repo
+
+- name: Refresh the package cache after adding the repository
+  when: lp_mariadb_client_repo is changed
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Install the MariaDB client and development files (no server)
+  when: not (ansible_check_mode and lp_mariadb_client_repo is changed)
+  ansible.builtin.apt:
+    name:
+      - mariadb-client
+      - "{{ lp_v.mariadb.client_dev_package }}"
+    state: present
+
+- name: Use utf8mb4 for the MariaDB client (runbook [mysql] section)
+  community.general.ini_file:
+    path: /etc/mysql/conf.d/launchpad-client.cnf
+    section: mysql
+    option: "{{ item.key }}"
+    value: "{{ item.value }}"
+    mode: "0644"
+  loop: "{{ lp_c.mariadb_utf8mb4.mysql | dict2items }}"
+  when: not ansible_check_mode or lp_mariadb_client_repo is not changed

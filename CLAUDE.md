@@ -179,10 +179,12 @@ VMs, and a second run on the same server is a no-op.
 can be fixed and resumed.
 
 ### Phase 6 — Tier 2 and Tier 3
-- [ ] `tier2.yml`: separate DB server, private bind, firewall rules
-- [ ] `tier3.yml`: web/proxy server, app server(s), DB server
-- [ ] Multi-app-server support: shared files (NFS or S3), socketio sticky sessions
-- [ ] Production approval restricted to admins
+- [x] `tier2.yml`: separate DB server, private bind, firewall rules
+- [x] `tier3.yml`: web/proxy server, app server(s), DB server
+- [x] Multi-app-server support: shared files (NFS or S3), socketio sticky sessions
+- [x] Production approval restricted to admins
+
+(Built and unit-tested; the "Done when" VM deployments are still to do. See docs/test-plan.md.)
 
 **Done when:** both tiers deploy cleanly on fresh VMs, and verification and reports
 work for each.
