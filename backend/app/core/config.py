@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     intake_model: str = "claude-opus-5-5"
 
+    # Cloud pricing (Phase 8). Read-only credentials for each provider's pricing API.
+    # Region per provider for estimates: "aws=ap-south-1,azure=centralindia,..."
+    pricing_regions: str = "aws=ap-south-1,azure=centralindia,gcp=asia-south1,digitalocean=blr1,hetzner=sin"
+    pricing_max_age_hours: int = 24
+    aws_pricing_access_key_id: str = ""
+    aws_pricing_secret_access_key: str = ""
+    gcp_billing_api_key: str = ""
+    digitalocean_token: str = ""
+    hcloud_token: str = ""
+
     @field_validator("first_admin_email", "first_admin_password", mode="before")
     @classmethod
     def _blank_to_none(cls, v):

@@ -204,3 +204,26 @@ Manual (needs `ANTHROPIC_API_KEY` in `.env`):
    filled in. Add hostnames/IPs and save: validation passes.
 4. Without `ANTHROPIC_API_KEY`, **Draft with Claude** shows "Claude isn't configured…", and
    the manual form still works.
+
+## Phase 8 — Multi-cloud cost comparison
+
+Automated (`backend/tests/test_phase8.py`), against recorded-shape mock API responses:
+- [x] AWS (fake pricing client): Linux on-demand parsed, Graviton excluded, gp3 price
+- [x] Azure: pagination, spot/low-priority skipped, specs from SKU names, Premium SSD tiers
+- [x] GCP: shapes built from E2/N2 core + RAM rates, preemptible ignored, balanced PD price;
+      missing key → clear error
+- [x] DigitalOcean: region filter, MB→GB; Hetzner: arm excluded, EUR
+- [x] Refresh converts EUR→USD with the ECB rate; a failed refresh keeps old prices and never
+      shows the API token
+- [x] Nearest-instance mapping, storage modes, cheapest complete provider per tier, CSV/Markdown export
+- [x] API: estimate with uncached providers shown as "not fetched", catalog status, refresh queued,
+      unknown provider rejected
+
+Manual (needs the credentials in `.env`; Azure needs none):
+1. **Cloud costs → Refresh prices**. Within a minute each catalog shows a count and a time (Azure
+   works with no setup). A provider without credentials says so.
+2. Pick an intake: the table shows a monthly total per provider for Tiers 1–3, with the cheapest
+   marked. Check one line against the provider's own pricing page: same instance, same hourly ×730.
+3. Change a region (e.g. aws `us-east-1`), **Refresh prices**: the estimate updates.
+4. Download CSV and Markdown and check they match the screen.
+5. `docker compose logs beat` shows the daily `launchpad.refresh_pricing` schedule.

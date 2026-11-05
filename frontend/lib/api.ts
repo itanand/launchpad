@@ -1,5 +1,7 @@
 import type {
   AuditPage,
+  CatalogStatus,
+  CostEstimate,
   Client,
   Deployment,
   DeploymentSummary,
@@ -132,4 +134,12 @@ export const intakesApi = {
   prefill: (id: string, tier?: number) =>
     api<{ client_id: string; name: string; data: Record<string, unknown> }>(`/intakes/${id}/prefill${tier ? `?tier=${tier}` : ""}`),
   remove: (id: string) => api<void>(`/intakes/${id}`, { method: "DELETE" }),
+};
+
+export const pricingApi = {
+  catalogs: () => api<CatalogStatus[]>("/pricing/catalogs"),
+  refresh: (provider?: string, region?: string) => api<{ task_id: string }>("/pricing/refresh", json("POST", { provider: provider ?? null, region: region ?? null })),
+  estimate: (intakeId: string, regions?: string) => api<CostEstimate>(`/pricing/estimate?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`),
+  csvUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.csv?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
+  mdUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.md?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
 };

@@ -199,11 +199,12 @@ work for each.
 **Done when:** an intake produces a sensible recommendation that flows into a deployment.
 
 ### Phase 8 — Multi-cloud cost comparison (v2)
-- [ ] Pricing fetched from provider APIs (AWS, Azure, GCP, DigitalOcean, Hetzner) and
+- [x] Pricing fetched from provider APIs (AWS, Azure, GCP, DigitalOcean, Hetzner) and
       cached, never hardcoded
-- [ ] Map recommended sizes to the nearest instance types per provider
-- [ ] Comparison page: monthly cost per provider, per tier, exportable estimate
+- [x] Map recommended sizes to the nearest instance types per provider
+- [x] Comparison page: monthly cost per provider, per tier, exportable estimate
 - [ ] Optional: provision servers via Terraform or provider APIs from the chosen option
+      (not built, see docs/decisions.md D15)
 
 **Done when:** an estimate shows current monthly costs across providers and can be
 exported for the client.

@@ -238,3 +238,27 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
 - **Pre-fill**: `/deployments/new?intake=<id>&tier=<n>` loads `GET /api/intakes/{id}/prefill`, the
   same shape as an uploaded inventory (tier, apps, servers with roles and sizes, placeholder
   hostnames). The engineer adds hostnames and IPs; normal validation applies.
+
+### D15. Multi-cloud cost comparison (Phase 8, 2026-11-05)
+- **Prices come only from provider APIs**, cached in `price_catalogs` (one row per provider + region),
+  refreshed daily by Celery beat (`beat` service in both compose files; only stale catalogs) or
+  on demand (**Refresh prices**). A failed refresh records the error and keeps the previous prices.
+  On-demand Linux list prices, before tax/discounts/bandwidth; monthly = hourly × 730.
+  | Provider | API | Credentials | Specs |
+  |---|---|---|---|
+  | AWS | Price List Query API (`pricing:GetProducts`, boto3) | `AWS_PRICING_ACCESS_KEY_ID/SECRET` (IAM user with only that action) | From the API; current-generation general/compute/memory families, x86 only (Graviton excluded until arm64 installs are tested) |
+  | Azure | Retail Prices API (public) | none | API has no specs: vCPU from the SKU name, RAM from the series ratio (Dsv5/Dasv5 4 GiB, Esv5/Easv5 8, Fsv2 2 per vCPU) |
+  | Google Cloud | Cloud Billing Catalog API | `GCP_BILLING_API_KEY` | E2/N2/N2D vCPU-hour + GiB-hour rates × Google's predefined shapes (standard 4, highmem 8, highcpu 1 GiB/vCPU) |
+  | DigitalOcean | `/v2/sizes` | `DIGITALOCEAN_TOKEN` (read) | From the API; droplet disk included. The API has no volume price, so extra disk is flagged "partial" |
+  | Hetzner | `/v1/server_types`, `/v1/pricing` | `HCLOUD_TOKEN` (read) | From the API; x86, not deprecated; net prices in EUR |
+- **Currency**: everything is shown in USD. Non-USD prices (Hetzner EUR) are converted with the
+  ECB daily reference rate, fetched at refresh time and stored with the catalog.
+- **Storage**: AWS gp3, GCP balanced PD, Hetzner volumes per GB-month; Azure the smallest Premium SSD
+  tier that fits; DigitalOcean the included droplet disk.
+- **Mapping**: for each sized server, the cheapest instance with at least the vCPU and RAM (5% RAM
+  slack for GiB vs GB). Every tier from the Phase 7 recommendation is priced; the cheapest *complete*
+  estimate per tier is marked. Export as CSV (line items) or Markdown (a client-ready summary).
+- **Default regions** (`PRICING_REGIONS`): aws `ap-south-1`, azure `centralindia`, gcp `asia-south1`,
+  digitalocean `blr1`, hetzner `sin` (no India location). Any region can be compared from the page.
+- **Provisioning servers** from the chosen option (the optional checklist item) is **not built**:
+  it would need write credentials per provider and its own approval flow. Left for a later decision.

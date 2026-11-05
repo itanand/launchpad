@@ -358,3 +358,50 @@ export interface IntakeDraft {
   missing: string[];
   model: string;
 }
+
+/* ------------------------------------------------------------------ pricing (Phase 8) */
+
+export interface CatalogStatus {
+  provider: string;
+  label: string;
+  region: string;
+  configured: boolean;
+  status: "ok" | "error" | "never";
+  error: string | null;
+  fetched_at: string | null;
+  count: number;
+  stale: boolean;
+  source: string | null;
+}
+
+export interface PricedServer extends SizedServer {
+  sku: string | null;
+  sku_vcpu?: number;
+  sku_ram_gb?: number;
+  compute_monthly?: number;
+  storage_monthly?: number | null;
+  storage_note?: string;
+  monthly_each?: number;
+  monthly_total?: number;
+  note?: string;
+}
+
+export interface ProviderEstimate {
+  provider: string;
+  label: string;
+  region: string;
+  fetched_at: string | null;
+  status: string;
+  error: string | null;
+  tiers: Partial<Record<"1" | "2" | "3", { servers: PricedServer[]; monthly_total: number; complete: boolean }>>;
+}
+
+export interface CostEstimate {
+  generated_at: string;
+  recommended_tier: Tier;
+  currency: "USD";
+  providers: ProviderEstimate[];
+  cheapest: Record<"1" | "2" | "3", string | null>;
+  disclaimer: string;
+  intake: { id: string; name: string; client_name: string };
+}

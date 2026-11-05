@@ -3,6 +3,7 @@ from app.models.base import Base
 from app.models.client import Client
 from app.models.deployment import Deployment
 from app.models.intake import Intake
+from app.models.pricing import PriceCatalog
 from app.models.enums import (
     DeploymentStatus,
     Environment,
@@ -26,6 +27,7 @@ __all__ = [
     "DeploymentStatus",
     "Environment",
     "Intake",
+    "PriceCatalog",
     "Run",
     "RunKind",
     "RunStatus",

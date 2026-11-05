@@ -18,4 +18,8 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     timezone="UTC",
     broker_connection_retry_on_startup=True,
+    # Phase 8: refresh cloud prices once a day (run `celery beat`, see docker-compose).
+    beat_schedule={
+        "refresh-pricing-daily": {"task": "launchpad.refresh_pricing", "schedule": 24 * 3600, "kwargs": {"only_stale": True}},
+    },
 )

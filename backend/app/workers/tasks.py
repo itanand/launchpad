@@ -65,3 +65,20 @@ def enqueue_verify(run_id: uuid.UUID) -> str:
     """Queue a verify run. Returns the Celery task id. Patched in tests."""
     result = verify_run.apply_async(args=[str(run_id)], retry=False)
     return result.id
+
+
+@celery_app.task(name="launchpad.refresh_pricing")
+def refresh_pricing(provider: str | None = None, region: str | None = None, only_stale: bool = False) -> int:
+    """Fetch provider prices into the cache. Read-only calls to provider pricing APIs."""
+    from app.services import pricing  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        if provider:
+            pricing.refresh(db, provider, region or pricing.regions().get(provider, ""))
+            return 1
+        return len(pricing.refresh_all(db, only_stale=only_stale))
+
+
+def enqueue_pricing_refresh(provider: str | None, region: str | None) -> str:
+    """Queue a pricing refresh. Patched in tests."""
+    return refresh_pricing.apply_async(kwargs={"provider": provider, "region": region}, retry=False).id

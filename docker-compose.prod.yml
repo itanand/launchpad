@@ -76,6 +76,14 @@ services:
       backend:
         condition: service_healthy
 
+  beat:
+    <<: *backend
+    # Daily pricing refresh (Phase 8). Schedules only; the worker runs the tasks.
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
   frontend:
     build:
       context: ./frontend

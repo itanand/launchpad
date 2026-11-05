@@ -25,6 +25,8 @@ class AuditAction:
     AUDIT_VIEWED = "audit.viewed"
     INTAKE_CREATED = "intake.created"
     INTAKE_EXTRACTED = "intake.extracted"
+    PRICING_REFRESHED = "pricing.refreshed"
+    ESTIMATE_EXPORTED = "estimate.exported"
 
 
 def record(
