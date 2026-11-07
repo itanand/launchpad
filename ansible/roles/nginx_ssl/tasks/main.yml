@@ -97,13 +97,48 @@
              + (['--email', lp_ssl_email] if lp_ssl_email else ['--register-unsafely-without-email']) }}
         creates: /etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org
 
-    - name: Issue the Let's Encrypt certificate (sudo bench setup lets-encrypt {{ lp_site_name }})
-      when: lp_bench_ready | bool
+    # The renewal job is the last thing bench adds, so the certificate plus the job means the whole
+    # setup finished. The certificate alone isn't enough: bench gets it before it writes nginx.conf.
+    - name: Check whether the certificate exists
+      ansible.builtin.stat:
+        path: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
+      register: lp_le_cert
+
+    - name: Check whether the certificate renewal job exists
       ansible.builtin.command:
-        cmd: bench setup lets-encrypt {{ lp_site_name }} --non-interactive
-        chdir: "{{ lp_bench_path }}"
-        creates: /etc/letsencrypt/live/{{ lp_site_name }}/fullchain.pem
-      environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+        cmd: crontab -l -u root
+      register: lp_le_cron
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Let's Encrypt setup
+      when:
+        - lp_bench_ready | bool
+        - not (lp_le_cert.stat.exists and 'Renew lets-encrypt every month' in lp_le_cron.stdout)
+      block:
+        # Reruns are safe: certbot keeps a certificate that isn't due for renewal.
+        # --non-interactive only covers certbot. Bench still asks before overwriting nginx.conf
+        # and has no --yes option for it, so answer on stdin. It reports some failures with exit 0.
+        - name: Issue the Let's Encrypt certificate (sudo bench setup lets-encrypt {{ lp_site_name }})
+          ansible.builtin.command:
+            cmd: bench setup lets-encrypt {{ lp_site_name }} --non-interactive
+            chdir: "{{ lp_bench_path }}"
+            stdin: "y\ny\ny"
+          environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
+          when: not ansible_check_mode
+          register: lp_le
+          failed_when: >-
+            lp_le.rc != 0
+            or 'There was a problem trying to setup SSL' in lp_le.stdout
+            or 'You cannot setup SSL' in lp_le.stdout
+      always:
+        # Bench stops nginx to get the certificate, so don't leave the site down if it fails.
+        - name: Make sure nginx is running again
+          ansible.builtin.service:
+            name: nginx
+            state: started
+          when: not ansible_check_mode
 
 - name: Reload nginx
   ansible.builtin.service:

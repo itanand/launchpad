@@ -112,9 +112,27 @@ def test_supervisor_role_repairs_pkg_resources_before_installing():
     assert names.index("Restart supervisor now that it can start") > names.index("Ensure nginx and supervisor are running")
 
 
-def test_first_production_setup_links_supervisor():
-    """bench reads restart_supervisor_on_update before generating the config, so set it first."""
+def test_production_steps_run_in_order():
+    """bench setup supervisor must come first, or bench's first setup production doesn't load the config."""
     production = next(t for t in _supervisor_tasks() if t["name"] == "Bench production setup")["block"]
     names = [t["name"] for t in production]
-    setting = next(n for n in names if "restart_supervisor_on_update" in n)
-    assert names.index(setting) < next(i for i, n in enumerate(names) if n.startswith("Set up production"))
+    index = lambda prefix: next(i for i, n in enumerate(names) if n.startswith(prefix))  # noqa: E731
+    assert index("Generate the nginx config") < index("Generate the supervisor config") < index("Set up production")
+    assert index("Set up production") < index("Restart nginx after production setup")
+    assert index("Set up production") < index("Ensure Redis and supervisor are running")
+    for name in ("Generate the nginx config", "Generate the supervisor config"):
+        assert "--yes" in production[index(name)]["ansible.builtin.command"]["cmd"]
+
+
+def test_lets_encrypt_is_non_interactive_and_resumable():
+    path = Path(get_settings().ansible_dir) / "roles" / "nginx_ssl" / "tasks" / "main.yml"
+    tasks = yaml.safe_load(path.read_text(encoding="utf-8"))
+    ssl_block = next(t for t in tasks if t["name"] == "Let's Encrypt on this server (Tier 1/2)")["block"]
+    setup = next(t for t in ssl_block if t["name"] == "Let's Encrypt setup")
+    issue = setup["block"][0]["ansible.builtin.command"]
+    # Bench asks before overwriting nginx.conf; a guard on the certificate alone can't resume after that.
+    assert issue["stdin"].startswith("y")
+    assert "creates" not in issue
+    assert any("Renew lets-encrypt every month" in str(cond) for cond in setup["when"])
+    # Bench stops nginx first, so a failure mustn't leave it stopped.
+    assert setup["always"][0]["ansible.builtin.service"] == {"name": "nginx", "state": "started"}

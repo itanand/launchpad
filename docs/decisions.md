@@ -132,8 +132,8 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
     server only. The bench flow (`--db-root-password`, `--db-host`) is unchanged.
   - **`frappe` user:** no password and not in the `sudo` group. Ansible runs as the SSH user with
     `become`, and the supervisor role runs `bench setup sudoers` on every app server for the narrow
-    rules bench needs (nginx, certbot; `bench setup production` doesn't add them). Bench gives the
-    user supervisorctl access through the supervisor socket.
+    rules bench needs (nginx, certbot; `bench setup production` doesn't add them). These rules don't
+    cover supervisorctl, and bench doesn't change the supervisor socket's permissions.
   - **Size warnings:** production servers below the runbook's recommended 4 vCPU / 8 GB RAM / 40 GB
     disk get a warning (not a rejection). Every server warns below 4 GB RAM. The hard minimum stays
     1 vCPU / 2 GB / 24 GB.
@@ -170,8 +170,14 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
 - **Supervisor on 24.04 with current bench** (found on a real deployment, 2026-11-07): `frappe-bench`
   requires `setuptools>=83`, which no longer ships `pkg_resources`, and Ubuntu's supervisor 4.2.5 can't
   start without it. The supervisor role checks the import and reinstalls `python3-pkg-resources` if it
-  fails. It also sets `restart_supervisor_on_update` before `bench setup production`, because bench reads
-  that setting before generating the config, and the first run wouldn't load the supervisor config.
+  fails. The role follows the production steps: `bench setup nginx` and `bench setup supervisor` run
+  before `bench setup production`, because bench reads `restart_supervisor_on_update` (which `bench setup
+  supervisor` sets) before generating the config, so otherwise the first run doesn't load it. Afterwards
+  it restarts nginx and makes sure redis-server and supervisor are running. `dns_multitenant on` stays
+  before these steps rather than last, because `bench setup lets-encrypt` refuses to run without it.
+- **Let's Encrypt**: `bench setup lets-encrypt` asks before overwriting `nginx.conf` even with
+  `--non-interactive`, so the role answers on stdin. The certificate appears before `nginx.conf` is
+  written, so "finished" means the certificate and bench's renewal cron job both exist.
 - **Resume from a failed step**: "Resume" on a failed install creates a new execute run that
   records its own approval (user + time), keeps the original plan link, and runs the playbook with
   `--tags` for the failed step onwards. The prepare and report tasks are untagged, so they always

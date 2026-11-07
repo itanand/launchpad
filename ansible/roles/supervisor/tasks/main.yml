@@ -87,18 +87,27 @@
         - not lp_secondary | bool
         - not ((lp_common_config.content | b64decode | from_json).dns_multitenant | default(false) | bool)
 
-    # bench setup production reads this setting before it generates the supervisor config, so
-    # without it the first run doesn't link the config and no bench process (Redis included) starts.
-    - name: Have bench manage supervisor (bench config restart_supervisor_on_update on)
+    # Production steps, in order: bench setup nginx, bench setup supervisor, then setup production.
+    # This order matters: bench setup production reads restart_supervisor_on_update before it
+    # generates the supervisor config, and bench setup supervisor is what turns it on. Without it
+    # the first run doesn't link the config and no bench process (Redis included) starts.
+    - name: Generate the nginx config (bench setup nginx)
       become_user: "{{ lp_c.frappe_user }}"
       ansible.builtin.command:
-        cmd: bench config restart_supervisor_on_update on
+        cmd: bench setup nginx --yes
         chdir: "{{ lp_bench_path }}"
+        creates: "{{ lp_bench_path }}/config/nginx.conf"
       environment: "{{ lp_bench_env }}"
-      when:
-        - not ansible_check_mode
-        - not lp_secondary | bool
-        - not ((lp_common_config.content | b64decode | from_json).restart_supervisor_on_update | default(false) | bool)
+      when: not lp_secondary | bool
+
+    - name: Generate the supervisor config (bench setup supervisor)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench setup supervisor --user {{ lp_c.frappe_user }} --yes
+        chdir: "{{ lp_bench_path }}"
+        creates: "{{ lp_bench_path }}/config/supervisor.conf"
+      environment: "{{ lp_bench_env }}"
+      when: not lp_secondary | bool
 
     # ------------------------------------------------------------ shared Redis (primary)
     - name: Shared Redis for the other app servers (primary)
@@ -148,6 +157,24 @@
       environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
       when: not lp_secondary | bool
       register: lp_production
+
+    - name: Restart nginx after production setup
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
+      when:
+        - not lp_secondary | bool
+        - lp_production is changed
+        - not ansible_check_mode
+
+    - name: Ensure Redis and supervisor are running after production setup
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+      loop: [redis-server, supervisor]
+      when:
+        - not lp_secondary | bool
+        - not ansible_check_mode
 
     - name: Restart bench Redis so the new binding applies
       ansible.builtin.command:
