@@ -115,6 +115,8 @@ def test_hints():
     assert "dpkg" in hints.suggest("E: Could not get lock /var/lib/dpkg/lock-frontend")
     assert "Let's Encrypt" in hints.suggest("Certbot failed: DNS problem: NXDOMAIN looking up A for erp.x.com")
     assert "memory" in hints.suggest("FATAL ERROR: JavaScript heap out of memory")
+    assert "pkg_resources" in hints.suggest("ModuleNotFoundError: No module named 'pkg_resources'")
+    assert "production services" in hints.suggest("Error 111 connecting to 127.0.0.1:11000. Connection refused.")
     assert hints.suggest("something unusual") is None
     assert hints.excerpt("\n".join(str(i) for i in range(100)), 3) == "97\n98\n99"
 

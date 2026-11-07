@@ -40,6 +40,12 @@ _RULES: list[tuple[str, str]] = [
     (r"InvalidAccessKeyId|SignatureDoesNotMatch|NoSuchBucket|AccessDenied|NoCredentialsError",
      "The backup upload to S3 failed: check the bucket name, region and keys (they need s3:PutObject, "
      "s3:ListBucket and s3:DeleteObject on the prefix), then resume from the backups step."),
+    (r"No module named 'pkg_resources'",
+     "Supervisor can't start because the system Python has lost pkg_resources. Launchpad repairs this in the "
+     "production services step: resume from that step."),
+    (r"Redis (Queue|Cache) runs @|Error 111 connecting to 127\.0\.0\.1:1[13]000",
+     "Bench's Redis isn't running, and supervisor is what starts it. Check 'sudo supervisorctl status' on the "
+     "server, then resume from the production services step."),
     (r"not RUNNING",
      "Some bench processes didn't start. On the server, check 'sudo supervisorctl status' and the logs in "
      "/home/frappe/frappe-bench/logs/, then resume."),

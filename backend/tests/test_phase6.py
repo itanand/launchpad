@@ -90,3 +90,31 @@ def test_sudoers_setup_runs_on_every_app_server():
     tasks = yaml.safe_load((ansible_dir / "roles" / "supervisor" / "tasks" / "main.yml").read_text(encoding="utf-8"))
     production = next(t for t in tasks if t["name"] == "Bench production setup")["block"]
     assert any("bench setup sudoers" in str(t.get("ansible.builtin.command")) for t in production)
+
+
+def _supervisor_tasks():
+    path = Path(get_settings().ansible_dir) / "roles" / "supervisor" / "tasks" / "main.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_supervisor_gate_fails_when_status_output_is_empty():
+    """A crashed supervisor prints nothing on stdout; the site step must not start after that."""
+    production = next(t for t in _supervisor_tasks() if t["name"] == "Bench production setup")["block"]
+    gate = next(t for t in production if t["name"].startswith("Fail with the process list"))
+    assert any("length) == 0" in str(cond) for cond in gate["when"])
+    assert "stderr" in gate["ansible.builtin.fail"]["msg"]
+
+
+def test_supervisor_role_repairs_pkg_resources_before_installing():
+    names = [t["name"] for t in _supervisor_tasks()]
+    assert names.index("Restore pkg_resources for supervisor") < names.index(
+        "Install production services (nginx, supervisor, fail2ban, ansible; runbook)")
+    assert names.index("Restart supervisor now that it can start") > names.index("Ensure nginx and supervisor are running")
+
+
+def test_first_production_setup_links_supervisor():
+    """bench reads restart_supervisor_on_update before generating the config, so set it first."""
+    production = next(t for t in _supervisor_tasks() if t["name"] == "Bench production setup")["block"]
+    names = [t["name"] for t in production]
+    setting = next(n for n in names if "restart_supervisor_on_update" in n)
+    assert names.index(setting) < next(i for i, n in enumerate(names) if n.startswith("Set up production"))

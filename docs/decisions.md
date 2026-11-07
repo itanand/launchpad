@@ -167,6 +167,11 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   by default, so no port is opened; Launchpad reads it over SSH. With `MONITORING_SCRAPE_IPS` it
   listens on all interfaces and ufw allows only those IPs. sysstat keeps 28 days of 10-minute
   CPU/memory/disk/network samples, which Phase 9 usage reports read.
+- **Supervisor on 24.04 with current bench** (found on a real deployment, 2026-11-07): `frappe-bench`
+  requires `setuptools>=83`, which no longer ships `pkg_resources`, and Ubuntu's supervisor 4.2.5 can't
+  start without it. The supervisor role checks the import and reinstalls `python3-pkg-resources` if it
+  fails. It also sets `restart_supervisor_on_update` before `bench setup production`, because bench reads
+  that setting before generating the config, and the first run wouldn't load the supervisor config.
 - **Resume from a failed step**: "Resume" on a failed install creates a new execute run that
   records its own approval (user + time), keeps the original plan link, and runs the playbook with
   `--tags` for the failed step onwards. The prepare and report tasks are untagged, so they always

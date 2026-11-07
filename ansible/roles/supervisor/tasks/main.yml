@@ -5,6 +5,33 @@
 #   scheduler; the shared common_site_config.json points every server at that Redis;
 # - the other app servers run web, workers and socket.io only: no Redis, no scheduler
 #   (one scheduler per site, or scheduled jobs would run several times).
+# Ubuntu's supervisor imports pkg_resources, and neither supervisord nor supervisorctl starts
+# without it. The bench CLI pulls in a setuptools too new to include it, and the system copy
+# can end up missing with dpkg still listing it, so reinstall instead of `state: present`.
+- name: Check that the system Python has pkg_resources (supervisor needs it)
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "import pkg_resources"]
+  register: lp_pkg_resources
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Restore pkg_resources for supervisor
+  ansible.builtin.command:
+    cmd: apt-get install --reinstall -y python3-pkg-resources
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  register: lp_pkg_restored
+  when:
+    - lp_pkg_resources.rc != 0
+    - not ansible_check_mode
+
+- name: Confirm pkg_resources now imports
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "import pkg_resources"]
+  changed_when: false
+  when: lp_pkg_restored is changed
+
 - name: Install production services (nginx, supervisor, fail2ban, ansible; runbook)
   ansible.builtin.apt:
     name: "{{ lp_c.production_packages }}"
@@ -17,6 +44,12 @@
     enabled: true
   loop: [nginx, supervisor]
   when: not ansible_check_mode
+
+- name: Restart supervisor now that it can start
+  ansible.builtin.service:
+    name: supervisor
+    state: restarted
+  when: lp_pkg_restored is changed
 
 - name: Note this server's part in the bench
   ansible.builtin.set_fact:
@@ -53,6 +86,19 @@
         - not ansible_check_mode
         - not lp_secondary | bool
         - not ((lp_common_config.content | b64decode | from_json).dns_multitenant | default(false) | bool)
+
+    # bench setup production reads this setting before it generates the supervisor config, so
+    # without it the first run doesn't link the config and no bench process (Redis included) starts.
+    - name: Have bench manage supervisor (bench config restart_supervisor_on_update on)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        cmd: bench config restart_supervisor_on_update on
+        chdir: "{{ lp_bench_path }}"
+      environment: "{{ lp_bench_env }}"
+      when:
+        - not ansible_check_mode
+        - not lp_secondary | bool
+        - not ((lp_common_config.content | b64decode | from_json).restart_supervisor_on_update | default(false) | bool)
 
     # ------------------------------------------------------------ shared Redis (primary)
     - name: Shared Redis for the other app servers (primary)
@@ -176,9 +222,12 @@
       failed_when: false
       when: not ansible_check_mode
 
+    # Empty output also fails: it means supervisor crashed or has no bench programs loaded.
     - name: Fail with the process list if any bench process isn't RUNNING
       ansible.builtin.fail:
-        msg: "Some bench processes are not RUNNING:\n{{ lp_supervisor.stdout }}"
+        msg: "Some bench processes are not RUNNING:\n{{ lp_supervisor.stdout | default('') }}\n{{ lp_supervisor.stderr | default('') }}"
       when:
         - not ansible_check_mode
-        - (lp_supervisor.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0
+        - >-
+          (lp_supervisor.stdout_lines | default([]) | length) == 0 or
+          (lp_supervisor.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0
