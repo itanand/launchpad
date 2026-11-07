@@ -176,6 +176,16 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   supervisor` sets) before generating the config, so otherwise the first run doesn't load it. Afterwards
   it restarts nginx and makes sure redis-server and supervisor are running. `dns_multitenant on` stays
   before these steps rather than last, because `bench setup lets-encrypt` refuses to run without it.
+- **Node on the PATH**: newer bench starts socket.io with `bench socketio`, which needs `node` on the PATH,
+  and supervisor's PATH doesn't include nvm. The supervisor role links node, npm, npx and yarn into
+  `/usr/local/bin`.
+- **Automatic repair**: if a bench process isn't RUNNING, the supervisor role runs once `bench setup
+  supervisor`, `bench setup redis`, `supervisorctl reload` and `bench restart`, then checks again and
+  includes recent error logs in any failure. `bench setup socketio` is left out: it's deprecated and does
+  nothing. Tier 3 servers sharing Redis only reload and restart, since regenerating would undo their setup.
+- **"Repair" buttons**: on a failed install, "Repair and continue" resumes from step 2; on a failed
+  verification, "Repair" creates a full plan to approve. Every step is idempotent, so they reuse the normal
+  flow and record the same approval. They run no separate commands.
 - **Scheduler**: a new site has `enable_scheduler` off in System Settings, so the role checks
   `is_scheduler_disabled` and runs `bench enable-scheduler`. Frappe v16 prints `true`/`false`, older
   versions `True`/`False`; verification reads either.

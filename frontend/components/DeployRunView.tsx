@@ -14,6 +14,7 @@ import {
   MinusCircle,
   Rocket,
   RotateCw,
+  Wrench,
   ShieldCheck,
   User,
   XCircle,
@@ -46,13 +47,16 @@ function FailureCard({ run, failure, canResume }: { run: Run; failure: RunFailur
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function resume() {
-    const step = run.steps.find((s) => s.position === from);
-    if (!confirm(`Resume the install on ${run.site_name} from step ${from} (${step?.name})? This is recorded as an approval with your name and the time.`)) return;
+  // Step 2 onwards: everything Launchpad sets up, including its automatic repairs. Step 1 always runs.
+  const repairFrom = Math.min(failedAt, 2);
+
+  async function resume(start: number = from) {
+    const step = run.steps.find((s) => s.position === start);
+    if (!confirm(`Resume the install on ${run.site_name} from step ${start} (${step?.name})? This is recorded as an approval with your name and the time.`)) return;
     setBusy(true);
     setError(null);
     try {
-      const next = await runsApi.resume(run.id, from);
+      const next = await runsApi.resume(run.id, start);
       router.push(`/runs/${next.id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not resume");
@@ -91,7 +95,10 @@ function FailureCard({ run, failure, canResume }: { run: Run; failure: RunFailur
         {run.kind === "execute" ? (
           canResume ? (
             <>
-              <span className="text-sm text-slate-600">Resume from</span>
+              <Button onClick={() => resume(repairFrom)} loading={busy} title="Re-runs the install from step 2. Finished steps change nothing, and Launchpad repairs what it can.">
+                <Wrench className="size-4" /> Repair and continue
+              </Button>
+              <span className="text-sm text-slate-600">or resume from</span>
               <Select value={from} onChange={(e) => setFrom(Number(e.target.value))} className="w-auto">
                 {run.steps.filter((s) => s.position <= failedAt).map((s) => (
                   <option key={s.position} value={s.position}>
@@ -99,7 +106,7 @@ function FailureCard({ run, failure, canResume }: { run: Run; failure: RunFailur
                   </option>
                 ))}
               </Select>
-              <Button onClick={resume} loading={busy}>
+              <Button variant="secondary" onClick={() => resume()} loading={busy}>
                 <RotateCw className="size-4" /> Resume install
               </Button>
               <span className="text-xs text-slate-500">Earlier steps are skipped. Every step is idempotent, so starting earlier is also safe.</span>

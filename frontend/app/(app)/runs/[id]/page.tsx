@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, BadgeCheck, ChevronDown, Clock, Download, Globe, Radar, RotateCw, Server as ServerIcon, User } from "lucide-react";
+import { ArrowLeft, BadgeCheck, ChevronDown, Clock, Download, Globe, Radar, RotateCw, Server as ServerIcon, User, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
@@ -46,6 +46,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   const router = useRouter();
   const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [repairing, setRepairing] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [, tick] = useState(0);
@@ -86,6 +87,19 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not start the run");
       setRerunning(false);
+    }
+  }
+
+  // A full plan: nothing changes until someone approves it, and finished steps stay as they are.
+  async function repair() {
+    if (!run) return;
+    setRepairing(true);
+    try {
+      const next = await runsApi.startPlan(run.deployment_id);
+      router.push(`/runs/${next.id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not create the plan");
+      setRepairing(false);
     }
   }
 
@@ -135,6 +149,11 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             <a href={runsApi.logUrl(run.id)} className="inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-slate-600 hover:bg-slate-100">
               <Download className="size-4" /> Log
             </a>
+            {isVerify && run.status === "failed" && (
+              <Button onClick={repair} loading={repairing} title="Creates a full plan for you to approve. Finished steps change nothing, and Launchpad repairs what it can.">
+                <Wrench className="size-4" /> Repair
+              </Button>
+            )}
             <Button variant="secondary" onClick={rerun} loading={rerunning}>
               <RotateCw className="size-4" /> Run again
             </Button>

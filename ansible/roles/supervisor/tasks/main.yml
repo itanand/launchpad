@@ -87,6 +87,18 @@
         - not lp_secondary | bool
         - not ((lp_common_config.content | b64decode | from_json).dns_multitenant | default(false) | bool)
 
+    # Bench's supervisor config starts socket.io with `bench socketio`, which looks for node on the
+    # PATH. Supervisor's PATH doesn't include nvm, so without these links socket.io exits at once.
+    # They also let scripts and cron jobs that have no nvm in their shell run bench commands.
+    - name: Put Node.js and Yarn on the system PATH
+      ansible.builtin.file:
+        src: "{{ lp_node_bin.stdout }}/{{ item }}"
+        dest: /usr/local/bin/{{ item }}
+        state: link
+        force: true
+      loop: [node, npm, npx, yarn]
+      when: lp_node_bin.stdout is defined
+
     # Production steps, in order: bench setup nginx, bench setup supervisor, then setup production.
     # This order matters: bench setup production reads restart_supervisor_on_update before it
     # generates the supervisor config, and bench setup supervisor is what turns it on. Without it
@@ -249,15 +261,92 @@
       failed_when: false
       when: not ansible_check_mode
 
-    # Empty output also fails: it means supervisor crashed or has no bench programs loaded.
-    - name: Fail with the process list if any bench process isn't RUNNING
-      ansible.builtin.fail:
-        msg: "Some bench processes are not RUNNING:\n{{ lp_supervisor.stdout | default('') }}\n{{ lp_supervisor.stderr | default('') }}"
+    # Recovery steps: bench setup supervisor, bench setup redis, supervisorctl reload, bench restart.
+    # Runs once, only if something isn't RUNNING. Servers sharing Redis keep their configs, because
+    # regenerating them would undo the private-IP binding and the secondary's scheduler removal.
+    - name: Repair the bench processes
       when:
         - not ansible_check_mode
         - >-
           (lp_supervisor.stdout_lines | default([]) | length) == 0 or
           (lp_supervisor.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0
+      block:
+        - name: Regenerate the supervisor config (bench setup supervisor)
+          become_user: "{{ lp_c.frappe_user }}"
+          ansible.builtin.command:
+            cmd: bench setup supervisor --user {{ lp_c.frappe_user }} --yes
+            chdir: "{{ lp_bench_path }}"
+          environment: "{{ lp_bench_env }}"
+          when: not (lp_secondary | bool or lp_shared_redis | bool)
+
+        - name: Regenerate the Redis config (bench setup redis)
+          become_user: "{{ lp_c.frappe_user }}"
+          ansible.builtin.command:
+            cmd: bench setup redis
+            chdir: "{{ lp_bench_path }}"
+          environment: "{{ lp_bench_env }}"
+          when: not (lp_secondary | bool or lp_shared_redis | bool)
+
+        - name: Reload supervisor (supervisorctl reload)
+          ansible.builtin.command:
+            cmd: supervisorctl reload
+
+        # Supervisor takes a moment to come back. The check below decides whether this worked.
+        - name: Restart the bench processes (bench restart)
+          become_user: "{{ lp_c.frappe_user }}"
+          ansible.builtin.command:
+            cmd: bench restart
+            chdir: "{{ lp_bench_path }}"
+          environment: "{{ lp_bench_env }}"
+          register: lp_bench_restart
+          retries: 6
+          delay: 5
+          until: lp_bench_restart.rc == 0
+          failed_when: false
+
+        - name: Wait until every bench process is RUNNING after the repair
+          ansible.builtin.command:
+            cmd: supervisorctl status
+          register: lp_supervisor_repaired
+          changed_when: false
+          retries: 12
+          delay: 5
+          until: >-
+            lp_supervisor_repaired.stdout_lines | length > 0 and
+            (lp_supervisor_repaired.stdout_lines | reject('search', 'RUNNING') | list | length) == 0
+          failed_when: false
+
+    # A skipped task still overwrites its registered variable, so use the repair's result only if it ran.
+    - name: Note the latest bench process status
+      ansible.builtin.set_fact:
+        lp_bench_status: "{{ lp_supervisor if (lp_supervisor_repaired is not defined or lp_supervisor_repaired is skipped) else lp_supervisor_repaired }}"
+      when: not ansible_check_mode
+
+    - name: Read the bench error logs if a process still isn't RUNNING
+      ansible.builtin.shell:
+        cmd: tail -q -n 15 {{ lp_bench_path }}/logs/*.error.log
+      register: lp_bench_errors
+      changed_when: false
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - >-
+          (lp_bench_status.stdout_lines | default([]) | length) == 0 or
+          (lp_bench_status.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0
+
+    # Empty output also fails: it means supervisor crashed or has no bench programs loaded.
+    - name: Fail with the process list if any bench process isn't RUNNING
+      ansible.builtin.fail:
+        msg: >-
+          Some bench processes are not RUNNING after an automatic repair:
+          {{ lp_bench_status.stdout | default('') }}
+          {{ lp_bench_status.stderr | default('') }}
+          Recent errors: {{ (lp_bench_errors.stdout | default(''))[-1500:] }}
+      when:
+        - not ansible_check_mode
+        - >-
+          (lp_bench_status.stdout_lines | default([]) | length) == 0 or
+          (lp_bench_status.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0
 
     # bench restart and bench update run this as the bench user.
     - name: Check that {{ lp_c.frappe_user }} can manage the bench processes (sudo supervisorctl status)

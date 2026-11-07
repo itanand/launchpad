@@ -103,6 +103,7 @@ def test_supervisor_gate_fails_when_status_output_is_empty():
     gate = next(t for t in production if t["name"].startswith("Fail with the process list"))
     assert any("length) == 0" in str(cond) for cond in gate["when"])
     assert "stderr" in gate["ansible.builtin.fail"]["msg"]
+    assert "lp_bench_status" in gate["ansible.builtin.fail"]["msg"]
 
 
 def test_supervisor_role_repairs_pkg_resources_before_installing():
@@ -147,3 +148,27 @@ def test_frappe_user_gets_passwordless_sudo():
     # Must sort after bench's /etc/sudoers.d/frappe, and sudo skips names with a dot.
     name = copy["dest"].rsplit("/", 1)[1].replace("{{ lp_c.frappe_user }}", "frappe")
     assert name > "frappe" and "." not in name
+
+
+def test_node_is_on_the_system_path_for_socketio():
+    """Supervisor runs `bench socketio`, which needs node on the PATH; nvm's directory isn't."""
+    production = next(t for t in _supervisor_tasks() if t["name"] == "Bench production setup")["block"]
+    names = [t["name"] for t in production]
+    link = production[names.index("Put Node.js and Yarn on the system PATH")]
+    assert "node" in link["loop"] and link["ansible.builtin.file"]["dest"] == "/usr/local/bin/{{ item }}"
+    assert names.index("Put Node.js and Yarn on the system PATH") < next(i for i, n in enumerate(names) if n.startswith("Set up production"))
+
+
+def test_processes_are_repaired_once_before_the_install_fails():
+    production = next(t for t in _supervisor_tasks() if t["name"] == "Bench production setup")["block"]
+    names = [t["name"] for t in production]
+    assert names.index("Wait until every bench process is RUNNING") < names.index("Repair the bench processes")
+    assert names.index("Repair the bench processes") < names.index("Note the latest bench process status")
+    assert names.index("Note the latest bench process status") < next(i for i, n in enumerate(names) if n.startswith("Fail with"))
+    repair = production[names.index("Repair the bench processes")]["block"]
+    commands = [str(t.get("ansible.builtin.command", {}).get("cmd")) for t in repair]
+    assert commands[:4] == ["bench setup supervisor --user {{ lp_c.frappe_user }} --yes", "bench setup redis",
+                            "supervisorctl reload", "bench restart"]
+    # Regenerating would undo the shared-Redis binding and the secondary's scheduler removal.
+    for task in repair[:2]:
+        assert "lp_shared_redis" in task["when"] and "lp_secondary" in task["when"]
