@@ -176,6 +176,11 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   supervisor` sets) before generating the config, so otherwise the first run doesn't load it. Afterwards
   it restarts nginx and makes sure redis-server and supervisor are running. `dns_multitenant on` stays
   before these steps rather than last, because `bench setup lets-encrypt` refuses to run without it.
+- **Scheduler**: a new site has `enable_scheduler` off in System Settings, so the role checks
+  `is_scheduler_disabled` and runs `bench enable-scheduler`. Frappe v16 prints `true`/`false`, older
+  versions `True`/`False`; verification reads either.
+- **Bench commands as `frappe`**: the install and verification both run `sudo -n supervisorctl status`
+  as `frappe`, because that's what `bench restart` runs.
 - **Let's Encrypt**: `bench setup lets-encrypt` asks before overwriting `nginx.conf` even with
   `--non-interactive`, so the role answers on stdin. The certificate appears before `nginx.conf` is
   written, so "finished" means the certificate and bench's renewal cron job both exist.

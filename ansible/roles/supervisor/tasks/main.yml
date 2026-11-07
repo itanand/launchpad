@@ -258,3 +258,12 @@
         - >-
           (lp_supervisor.stdout_lines | default([]) | length) == 0 or
           (lp_supervisor.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length) > 0
+
+    # bench restart and bench update run this as the bench user.
+    - name: Check that {{ lp_c.frappe_user }} can manage the bench processes (sudo supervisorctl status)
+      become_user: "{{ lp_c.frappe_user }}"
+      ansible.builtin.command:
+        argv: [sudo, -n, supervisorctl, status]
+      environment: "{{ lp_bench_env }}"
+      changed_when: false
+      when: not ansible_check_mode

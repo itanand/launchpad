@@ -58,6 +58,15 @@
           changed_when: false
           failed_when: false
 
+        - name: Bench user can manage the bench processes (what bench restart runs)
+          become_user: "{{ common.frappe_user }}"
+          ansible.builtin.command:
+            argv: [sudo, -n, supervisorctl, status]
+          environment: "{{ lp_bench_env }}"
+          register: lp_bench_sudo
+          changed_when: false
+          failed_when: false
+
         - name: Read the common site config (Redis URLs)
           ansible.builtin.slurp:
             src: "{{ lp_bench_path }}/sites/common_site_config.json"
@@ -112,6 +121,8 @@
           supervisor: "{{ lp_supervisor.stdout_lines | default([]) }}"
           redis: >-
             {{ (lp_redis.results | default([])) | map(attribute='stdout', default='') | list }}
+          bench_sudo_rc: "{{ lp_bench_sudo.rc | default(-1) }}"
+          bench_sudo_err: "{{ (lp_bench_sudo.stderr | default(''))[-300:] }}"
           db_rc: "{{ lp_db_apps.rc | default(-1) }}"
           db_out: "{{ ((lp_db_apps.stdout | default('')) ~ (lp_db_apps.stderr | default('')))[-600:] }}"
           scheduler_out: "{{ (lp_scheduler.stdout | default(''))[-200:] }}"

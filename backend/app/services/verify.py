@@ -33,6 +33,7 @@ LABELS = {
     "ssh": "SSH reachable",
     "services": "System services",
     "processes": "Bench processes",
+    "bench_commands": "Bench commands",
     "redis": "Redis reachable",
     "database": "Database reachable",
     "scheduler": "Scheduler enabled",
@@ -169,6 +170,12 @@ def evaluate_server(server, report: dict | None, unreachable: str | None, dep: D
 
     if "app" in roles:
         checks.append(process_check([str(x) for x in _as_list(report.get("supervisor"))], primary))
+        if "bench_sudo_rc" in report:
+            if _as_int(report.get("bench_sudo_rc")) == 0:
+                checks.append(check("bench_commands", PASS, "The frappe user can manage the bench processes"))
+            else:
+                checks.append(check("bench_commands", FAIL, "bench restart won't work as the frappe user: 'sudo -n "
+                                    "supervisorctl status' failed. " + str(report.get("bench_sudo_err", ""))[-200:]))
         pongs = [str(x).strip() for x in _as_list(report.get("redis"))]
         if not pongs:
             checks.append(check("redis", FAIL, "No Redis URLs in common_site_config.json"))
@@ -183,10 +190,10 @@ def evaluate_server(server, report: dict | None, unreachable: str | None, dep: D
             checks.append(check("database", FAIL, "bench couldn't reach the site database: " + str(report.get("db_out", ""))[-300:]))
         if primary:
             out = str(report.get("scheduler_out", "")).strip().splitlines()
-            last = out[-1].strip() if out else ""
-            if _as_int(report.get("scheduler_rc")) == 0 and last == "False":
+            last = out[-1].strip().lower() if out else ""  # v16 prints true/false, older versions True/False
+            if _as_int(report.get("scheduler_rc")) == 0 and last == "false":
                 checks.append(check("scheduler", PASS, "Enabled for the site"))
-            elif last == "True":
+            elif last == "true":
                 checks.append(check("scheduler", FAIL, f"Inactive. Run: bench --site {dep.site_name} enable-scheduler"))
             else:
                 checks.append(check("scheduler", WARN, "Couldn't read the scheduler state"))

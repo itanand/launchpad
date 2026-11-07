@@ -16,7 +16,7 @@ const CHECK_ORDER = [
   // preflight
   "ssh", "os", "sudo", "cpu", "ram", "disk", "ports", "network", "dns",
   // verify
-  "services", "processes", "redis", "database", "scheduler", "backup", "db_bind", "monitoring",
+  "services", "processes", "bench_commands", "redis", "database", "scheduler", "backup", "db_bind", "monitoring",
   "https", "certificate", "login", "socketio",
 ];
 

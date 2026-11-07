@@ -46,6 +46,9 @@ _RULES: list[tuple[str, str]] = [
     (r"Redis (Queue|Cache) runs @|Error 111 connecting to 127\.0\.0\.1:1[13]000",
      "Bench's Redis isn't running, and supervisor is what starts it. Check 'sudo supervisorctl status' on the "
      "server, then resume from the production services step."),
+    (r"a (terminal|password) is required|is not in the sudoers file",
+     "The frappe user doesn't have passwordless sudo yet. Run the install again from the 'Base system' step, "
+     "which adds it."),
     (r"not RUNNING",
      "Some bench processes didn't start. On the server, check 'sudo supervisorctl status' and the logs in "
      "/home/frappe/frappe-bench/logs/, then resume."),

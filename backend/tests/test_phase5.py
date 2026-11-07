@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import httpx
 from sqlalchemy import select
@@ -117,6 +118,7 @@ def test_hints():
     assert "memory" in hints.suggest("FATAL ERROR: JavaScript heap out of memory")
     assert "pkg_resources" in hints.suggest("ModuleNotFoundError: No module named 'pkg_resources'")
     assert "production services" in hints.suggest("Error 111 connecting to 127.0.0.1:11000. Connection refused.")
+    assert "sudo" in hints.suggest("sudo: a password is required")
     assert hints.suggest("something unusual") is None
     assert hints.excerpt("\n".join(str(i) for i in range(100)), 3) == "97\n98\n99"
 
@@ -302,3 +304,21 @@ def test_audit_log_is_admin_only_and_filterable(client, db, admin, engineer):
     assert r["total"] >= 2 and all(i["action"] == "auth.login" for i in r["items"])
     r = client.get("/api/audit-logs", params={"action": "auth.", "actor": "ENGINEER"}, headers=ah).json()
     assert r["total"] == 1 and r["items"][0]["actor_email"] == engineer.email
+
+
+def _evaluate(**report):
+    server = SimpleNamespace(roles=["app"], hostname="erp", public_ip="203.0.113.10", private_ip=None, ssh_user="u", ssh_port=22)
+    dep = SimpleNamespace(site_name="erp.example.com", backup_config={"enabled": False}, tier=1)
+    return {c["id"]: c for c in verify.evaluate_server(server, {**GOOD_REPORT, **report}, None, dep, True)}
+
+
+def test_scheduler_check_reads_frappe_v16_lowercase():
+    assert _evaluate(scheduler_out="false")["scheduler"]["status"] == "pass"
+    assert _evaluate(scheduler_out="true")["scheduler"]["status"] == "fail"
+    assert _evaluate(scheduler_out="False")["scheduler"]["status"] == "pass"
+
+
+def test_bench_commands_check():
+    assert _evaluate(bench_sudo_rc="0")["bench_commands"]["status"] == "pass"
+    failed = _evaluate(bench_sudo_rc="1", bench_sudo_err="sudo: a password is required")["bench_commands"]
+    assert failed["status"] == "fail" and "password is required" in failed["detail"]
