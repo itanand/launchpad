@@ -18,6 +18,8 @@ const CHECK_ORDER = [
   // verify
   "services", "processes", "bench_commands", "redis", "database", "scheduler", "backup", "db_bind", "monitoring",
   "https", "certificate", "login", "socketio",
+  // restore test
+  "rt_backup", "rt_disk", "rt_import", "rt_tables", "rt_data", "rt_public_files", "rt_private_files", "rt_cleanup",
 ];
 
 function Summary({ run }: { run: Run }) {
@@ -106,9 +108,10 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   if (error) return <Alert tone="error">{error}</Alert>;
   if (!run) return <Spinner />;
   if (run.kind === "usage") return <UsageRunView run={run} />;
-  if (run.kind !== "preflight" && run.kind !== "verify") return <DeployRunView key={run.id} initial={run} />;
+  if (run.kind !== "preflight" && run.kind !== "verify" && run.kind !== "restore_test") return <DeployRunView key={run.id} initial={run} />;
   const isVerify = run.kind === "verify";
-  const title = isVerify ? "Verification" : "Preflight";
+  const isRestore = run.kind === "restore_test";
+  const title = isRestore ? "Restore test" : isVerify ? "Verification" : "Preflight";
 
   const servers = run.result && "servers" in run.result ? run.result.servers : [];
   const checkIds = CHECK_ORDER.filter((cid) => servers.some((s) => s.checks.some((c) => c.id === cid)));
@@ -128,6 +131,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           <div className="flex items-center gap-2 text-sm font-medium text-brand-600">
             {isVerify ? <BadgeCheck className="size-4" /> : <Radar className="size-4" />} {title}
             {isVerify && <span className="font-normal text-slate-500">· post-install checks, read-only</span>}
+            {isRestore && <span className="font-normal text-slate-500">· into a scratch database, the live site isn&apos;t changed</span>}
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{run.site_name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
@@ -154,9 +158,11 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                 <Wrench className="size-4" /> Repair
               </Button>
             )}
-            <Button variant="secondary" onClick={rerun} loading={rerunning}>
-              <RotateCw className="size-4" /> Run again
-            </Button>
+            {!isRestore && (
+              <Button variant="secondary" onClick={rerun} loading={rerunning}>
+                <RotateCw className="size-4" /> Run again
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -167,9 +173,11 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             <div className="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-brand-50">
               <Radar className="size-7 animate-pulse text-brand-600" />
             </div>
-            <div className="font-medium">{run.status === "pending" ? "Waiting for a worker…" : isVerify ? "Verifying the install…" : "Checking servers…"}</div>
+            <div className="font-medium">{isRestore ? (run.status === "running" ? "Restoring the backup…" : "Waiting for a worker…") : run.status === "pending" ? "Waiting for a worker…" : isVerify ? "Verifying the install…" : "Checking servers…"}</div>
             <p className="mt-1 text-sm text-slate-500">
-              {isVerify
+              {isRestore
+                ? "Reading the backup, importing it into a scratch database, unpacking the files and comparing them. This can take a while on a large site."
+                : isVerify
                 ? "Checking services and bench processes over SSH, then loading the site, logging in and opening socket.io from Launchpad."
                 : "Connecting over SSH and collecting facts. This usually takes under a minute."}
             </p>
@@ -187,6 +195,8 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             run.result.summary.passed
               ? run.result.summary.warn
                 ? `${title} passed, with warnings`
+                : isRestore
+                  ? "The backup restored correctly, and the scratch copy has been removed."
                 : isVerify
                   ? "Verified: the site, login, workers, scheduler, socket.io, database, Redis and backups all check out."
                   : "All checks passed. The servers are ready for planning."
@@ -252,7 +262,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                       <div className="font-mono font-medium">{s.hostname}</div>
                       <div className="font-mono text-xs text-slate-500">{s.address}</div>
                     </div>
-                    {failed ? <Badge tone="red">{failed} failed</Badge> : <Badge tone="green">{isVerify ? "Healthy" : "Ready"}</Badge>}
+                    {failed ? <Badge tone="red">{failed} failed</Badge> : <Badge tone="green">{isRestore ? "Passed" : isVerify ? "Healthy" : "Ready"}</Badge>}
                   </div>
                   <ul className="divide-y divide-slate-50">
                     {CHECK_ORDER.map((cid) => find(s.checks, cid))

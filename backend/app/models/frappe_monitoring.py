@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPk, utcnow
@@ -41,6 +41,8 @@ class FrappeSite(UUIDPk, Timestamps, Base):
     error_log: Mapped[dict] = mapped_column(JSON, default=dict)     # {last_hour, last_day, latest: [...]}
     scheduled_job_failures: Mapped[dict] = mapped_column(JSON, default=dict)
     errors: Mapped[list] = mapped_column(JSON, default=list)        # probe errors for this site
+    backup_info: Mapped[dict] = mapped_column(JSON, default=dict)   # {local_bytes, local_count, offsite, checker, last_run}
+    last_restore_test: Mapped[dict] = mapped_column(JSON, default=dict)  # {run_id, at, ok, backup, detail}
 
 
 class FrappeSample(Base):
@@ -59,6 +61,31 @@ class FrappeSample(Base):
     busy_workers: Mapped[int] = mapped_column(Integer, default=0)
     long_running: Mapped[int] = mapped_column(Integer, default=0)
     errors_last_hour: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class FrappeBackup(UUIDPk, Base):
+    """One backup file seen on a site: size and age over time, integrity, offsite copy."""
+
+    __tablename__ = "frappe_backups"
+    __table_args__ = (
+        UniqueConstraint("site_id", "name", name="uq_frappe_backups_site_name"),
+        Index("ix_frappe_backups_site_taken", "site_id", "taken_at"),
+    )
+
+    site_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("frappe_sites.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(16))                   # database, public_files, private_files, config
+    partial: Mapped[bool] = mapped_column(Boolean, default=False)
+    encrypted: Mapped[bool] = mapped_column(Boolean, default=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # the file's modification time, not its name (site-local)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    integrity: Mapped[str] = mapped_column(String(16), default="pending")  # pending, ok, warn, failed, skipped
+    integrity_detail: Mapped[str | None] = mapped_column(Text)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)         # {uncompressed_bytes, tables, files}
+    offsite: Mapped[str] = mapped_column(String(16), default="unknown")  # not_configured, unknown, confirmed, missing, mismatch
+    local_present: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class FrappeVersionEvent(UUIDPk, Base):

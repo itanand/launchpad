@@ -96,6 +96,7 @@ export const runsApi = {
   approve: (planRunId: string) => api<Run>(`/runs/${planRunId}/approve`, { method: "POST" }),
   resume: (runId: string, startAtStep?: number) => api<Run>(`/runs/${runId}/resume`, json("POST", { start_at_step: startAtStep ?? null })),
   startVerify: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/verify`, { method: "POST" }),
+  startRestoreTest: (deploymentId: string, site: string) => api<Run>(`/deployments/${deploymentId}/restore-tests`, { method: "POST", body: JSON.stringify({ site }) }),
   streamUrl: (runId: string) => `/api/runs/${runId}/stream`,
   logUrl: (runId: string) => `/api/runs/${runId}/log`,
 };

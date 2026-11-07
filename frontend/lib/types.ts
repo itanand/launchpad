@@ -146,7 +146,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -606,6 +606,35 @@ export interface FrappeSiteInfo {
   scheduled_job_failures: { last_day?: number; latest?: { job: string; at: string; error: string }[] };
   checks: HealthCheck[];
   status: HealthStatus;
+  backup?: BackupInfo;
+}
+
+export interface BackupFile {
+  name: string;
+  kind: string;
+  partial: boolean;
+  encrypted: boolean;
+  bytes: number;
+  taken_at: string;
+  integrity: "pending" | "ok" | "warn" | "failed" | "skipped";
+  integrity_detail: string | null;
+  verified_at: string | null;
+  stats: { uncompressed_bytes?: number; tables?: number; files?: number };
+  offsite: "not_configured" | "unknown" | "confirmed" | "missing" | "mismatch";
+  local_present: boolean;
+}
+
+export interface BackupInfo {
+  status: HealthStatus;
+  checks: HealthCheck[];
+  latest: BackupFile[];
+  history: { name: string; bytes: number; taken_at: string; integrity: string; offsite: string; local_present: boolean }[];
+  local_bytes: number;
+  local_count: number;
+  offsite: { configured?: boolean; target?: string; checked_at?: string | null; objects?: number; bytes?: number; error?: string | null };
+  last_run: { ok?: boolean; started_at?: string | null; finished_at?: string | null; error?: string | null; s3?: string };
+  checker: { checked_at?: string | null; version?: string | null };
+  last_restore_test: { run_id: string; at: string; ok: boolean; backup: string | null; detail: string } | null;
 }
 
 export interface FrappeOverview {

@@ -24,7 +24,7 @@ from app.core.config import get_settings
 from app.models import Deployment, SecretKind, Server, User
 from app.models.base import utcnow
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
-from app.services import audit, frappe_monitoring, integrations, secrets
+from app.services import audit, backups, frappe_monitoring, integrations, secrets
 from app.services.audit import AuditAction
 
 TOKEN_PREFIX = "lpa_"
@@ -363,6 +363,7 @@ def purge(db: Session, now: datetime | None = None) -> dict:
         removed["rollups"] += r2.rowcount or 0
         removed["frappe_samples"] = removed.get("frappe_samples", 0) + frappe_monitoring.purge(
             db, now - timedelta(days=cfg["raw_retention_days"]), ids)
+        removed["backups"] = removed.get("backups", 0) + backups.purge(db, now - timedelta(days=cfg["rollup_retention_days"]), ids)
     return removed
 
 

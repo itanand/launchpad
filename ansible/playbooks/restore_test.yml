@@ -1,0 +1,34 @@
+# Launchpad controlled restore test (docs/decisions.md D20). Runs only from an approved run.
+# Launchpad judges the result from the report task's output (backend/app/services/restore_test.py).
+#
+# Inventory groups: app, db. Host var: lp_primary_app.
+# Extra vars (secrets marked *): lp_site_name, lp_db_host, lp_db_login_scope, lp_db_root_password*, lp_restore_token.
+
+- name: Launchpad restore test - free disk on the database server
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the free space where MariaDB keeps its data
+      ansible.builtin.command:
+        argv: [df, --output=avail, -B1, /var/lib/mysql]
+      register: lp_db_df
+      changed_when: false
+
+    - name: Note the free space
+      ansible.builtin.set_fact:
+        lp_db_free: "{{ lp_db_df.stdout_lines[-1] | trim }}"
+
+- name: Launchpad restore test - primary app server
+  hosts: app
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../versions.yml
+  tasks:
+    - name: Restore test
+      ansible.builtin.include_role:
+        name: restore_test
+      vars:
+        lp_db_free_bytes: "{{ hostvars[groups['db'][0]].lp_db_free }}"
+      when: lp_primary_app | bool

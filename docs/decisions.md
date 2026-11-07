@@ -411,3 +411,39 @@ that are already installed.
   - Failed and long-running jobs: warn.
   - Errors: warn on any in the last hour, fail at 50.
   - Freshness: warn when the probe has missed 3 intervals.
+
+### D20. Phase 10 backup intelligence (2026-11-07)
+Chosen as defaults, not yet confirmed by the user: restore into a scratch database on the live database
+server, and offsite checks for S3 only.
+- **Detection** (probe, every probe interval): lists `sites/<site>/private/backups/` and classifies files by
+  Frappe's names (`frappe/utils/backups.py`, version-16): database, public files, private files, site config,
+  including `-partial-` and `-enc` forms. It covers every site and any backup in that folder, not only
+  Launchpad's. A partial database backup doesn't count as a backup, because it can't restore the site. Age
+  comes from the file's modification time, since the name uses the site's time zone.
+- **Integrity** (`lp_backup_check.py`, hourly at :40 as `frappe`, `nice`/`ionice`, `flock`): reads the newest
+  file of each kind in full, and re-reads only if its size or time changes. Database: gzip CRC, tables counted,
+  `tabDocType` and `tabUser` required. Missing `Dump completed` only warns, because the dump options can vary
+  by version and this hasn't been seen on a real server yet. Archives: every member read. Site config: valid
+  JSON only, and its contents are never stored because they include the database password. Encrypted files
+  can't be read, so they warn. Separate from the probe because reading a large backup would exceed its timeout.
+- **Offsite**: the checker lists the bucket with the keys already in `/etc/launchpad/backup.json` and records
+  what's really there: newest copy per kind and size against the local file. Launchpad's own upload message
+  isn't trusted. The keys stay on the server. Only the site in that config has an offsite target; other sites
+  report "not configured". Frappe's own S3 Backup Settings aren't detected.
+- **Storage** (migration 0009): `frappe_backups`, one row per file seen. Rows stay after the file leaves the
+  server, as size history, until the rollup retention. `frappe_sites.backup_info` and `last_restore_test`.
+- **Health rules**: in `app/services/backups.py`. They're shown separately from site status, so a late backup
+  doesn't read as an application fault.
+- **Restore test** (`POST /deployments/{id}/restore-tests`, run kind `restore_test`):
+  - **Approval**: starting it is the recorded approval (user + time, audited), and production needs an admin.
+    There's no check-mode plan because a dry run of an import proves nothing; the confirmation states what
+    happens and which file it uses. It's excluded from running alongside a plan or install.
+  - **Safety**: the import runs as a throwaway MariaDB user granted only the scratch database, so a dump
+    naming the live database can't change it. Cleanup drops only names matching `lp_rt_<hex>`, and any left
+    by a killed run are removed at the start of the next one. It refuses to start if the database server has
+    less than 1.5x the dump's size + 1 GB free (`df` on `/var/lib/mysql`), or if the backup is damaged.
+  - **What it proves**: the dump imports without error, tables match the dump, core data exists, and archives
+    unpack with the right file count. It doesn't boot a site from the restored copy, restore from S3, or test
+    encrypted backups.
+  - **Load**: the import runs at low client priority, but MariaDB still does the work on the live server, and
+    binary logging (if on) records it. So it's on demand only, never scheduled.

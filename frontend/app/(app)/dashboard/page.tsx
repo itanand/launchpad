@@ -1,28 +1,6 @@
 "use client";
 
-import {
-  Activity,
-  AlertTriangle,
-  ArrowRight,
-  BadgeCheck,
-  Building2,
-  Calculator,
-  CheckCircle2,
-  DollarSign,
-  FileText,
-  GitBranch,
-  HeartPulse,
-  PlayCircle,
-  Plus,
-  Radar,
-  Rocket,
-  RotateCw,
-  Server,
-  Settings,
-  ShieldCheck,
-  TrendingDown,
-  XCircle,
-} from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, BadgeCheck, Building2, Calculator, CheckCircle2, DatabaseBackup, DollarSign, FileText, GitBranch, HeartPulse, PlayCircle, Plus, Radar, Rocket, RotateCw, Server, Settings, ShieldCheck, TrendingDown, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -43,6 +21,7 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   execute: { label: "Install", icon: Rocket },
   verify: { label: "Verify", icon: BadgeCheck },
   usage: { label: "Usage", icon: Activity },
+  restore_test: { label: "Restore test", icon: DatabaseBackup },
 };
 
 const ATTENTION = {

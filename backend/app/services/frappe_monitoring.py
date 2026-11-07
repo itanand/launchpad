@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.models.base import utcnow
 from app.models.frappe_monitoring import FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
@@ -57,6 +57,7 @@ class SiteReport(BaseModel):
     error_log: dict = Field(default_factory=dict)
     scheduled_job_failures: dict = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list, max_length=20)
+    backups: dict = Field(default_factory=dict)
 
 
 class ProbeReport(BaseModel):
@@ -180,6 +181,13 @@ def ingest(db: Session, agent: MonitoringAgent, raw: dict) -> dict:
             errors_hour += site.error_log.get("last_hour", 0)
         if s.scheduled_job_failures:
             site.scheduled_job_failures = _job_failures(s.scheduled_job_failures)
+        if s.backups:
+            from app.services import backups  # noqa: PLC0415 (backups imports this module)
+
+            try:
+                backups.ingest_site(db, site, s.backups, now)
+            except ValueError as exc:  # one malformed section must not lose the rest of the probe
+                site.errors = [*site.errors, _t(exc)]
 
     db.add(FrappeSample(
         server_id=server.id, collected_at=at,
@@ -296,12 +304,15 @@ def overall(checks: list[dict]) -> str:
 
 
 def site_out(site: FrappeSite, bench: FrappeBench | None, probe_interval: int) -> dict:
+    from app.services import backups  # noqa: PLC0415 (backups imports this module)
+
     checks = site_checks(site) + bench_checks(bench, probe_interval)
     return {"id": str(site.id), "site_name": site.site_name, "deployment_id": str(site.deployment_id),
             "server_id": str(site.server_id) if site.server_id else None, "first_seen_at": site.first_seen_at,
             "collected_at": site.collected_at, "apps": site.apps, "frappe_version": site.frappe_version,
             "erpnext_version": site.erpnext_version, "scheduler": site.scheduler, "error_log": site.error_log,
-            "scheduled_job_failures": site.scheduled_job_failures, "checks": checks, "status": overall(checks)}
+            "scheduled_job_failures": site.scheduled_job_failures, "checks": checks, "status": overall(checks),
+            "backup": backups.site_view(object_session(site), site)}
 
 
 def latest_bench(benches: list[FrappeBench]) -> FrappeBench | None:

@@ -67,6 +67,24 @@ def enqueue_verify(run_id: uuid.UUID) -> str:
     return result.id
 
 
+@celery_app.task(name="launchpad.restore_test", acks_late=False)
+def restore_test_run(run_id: str) -> str:
+    """Approved restore test. Not acks_late: a lost worker shouldn't start the import again unasked."""
+    from app.services import restore_test as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_restore_test(run_id: uuid.UUID) -> str:
+    """Queue a restore test. Patched in tests."""
+    return restore_test_run.apply_async(args=[str(run_id)], retry=False).id
+
+
 @celery_app.task(name="launchpad.refresh_pricing")
 def refresh_pricing(provider: str | None = None, region: str | None = None, only_stale: bool = False,
                     client_id: str | None = None) -> int:

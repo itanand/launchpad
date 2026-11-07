@@ -5,7 +5,7 @@ Python (the only command the agent may sudo to frappe):
     /home/frappe/frappe-bench/env/bin/python /usr/local/lib/launchpad/lp_frappe_probe.py
 
 Read-only. Prints one JSON line: per site the installed apps and versions, scheduler state and last
-run, Error Log counts with the latest entries, and failed scheduled jobs; for the bench, the RQ
+run, Error Log counts with the latest entries, failed scheduled jobs and backups; for the bench, the RQ
 queues (backlog, running, failed), workers, failed jobs and long-running jobs. Every section is
 guarded: a failure is reported in "errors" and the rest still comes back.
 
@@ -19,7 +19,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 BENCH = os.environ.get("LP_BENCH_PATH", "/home/frappe/frappe-bench")
 LONG_RUNNING_SECONDS = 600
 MAX_ITEMS = 20
@@ -165,6 +165,25 @@ def rq_info(conn, now: datetime) -> dict:
     return out
 
 
+def backup_sections(sites: list[dict]) -> None:
+    """Add each site's backups. lp_backup_check.py sits next to this script and verifies them hourly."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import lp_backup_check as checker
+
+        folder = checker.state_dir(BENCH)
+        state, last_run = checker.read_json(folder / "backup_check.json"), checker.read_json(folder / "last_backup.json")
+    except Exception as exc:  # noqa: BLE001 - backups must not hide the rest of the report
+        for entry in sites:
+            entry.setdefault("errors", []).append(f"backups: {last_line(exc)}")
+        return
+    for entry in sites:
+        try:
+            entry["backups"] = checker.site_section(BENCH, entry["site"], state, last_run)
+        except Exception as exc:  # noqa: BLE001
+            entry.setdefault("errors", []).append(f"backups: {last_line(exc)}")
+
+
 def main(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     sites_path = os.path.join(BENCH, "sites")
@@ -186,6 +205,7 @@ def main(now: datetime | None = None) -> int:
             except Exception:  # noqa: BLE001
                 pass
         out["sites"].append(entry)
+    backup_sections(out["sites"])
 
     if out["sites"]:
         try:

@@ -1,0 +1,50 @@
+# Controlled restore test (docs/decisions.md D20): imports the newest backup into a scratch database
+# with a throwaway user, unpacks the file archives into a scratch directory, compares, removes it all.
+# Only runs from an approved restore test run. Doesn't touch the live site's database or files.
+#
+# Vars: lp_site_name, lp_db_host, lp_db_login_scope, lp_db_root_password*, lp_restore_token, lp_db_free_bytes.
+
+- name: Create the Launchpad scripts directory
+  ansible.builtin.file:
+    path: /usr/local/lib/launchpad
+    state: directory
+    mode: "0755"
+
+- name: Install the restore test scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/lib/launchpad/{{ item | basename }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - lp_restore_test.py
+    - ../../monitoring/files/lp_backup_check.py
+
+# The settings go on stdin, so the password is never on a command line. no_log hides it in the events,
+# and the registered result keeps the output for the report task below.
+- name: Run the restore test
+  become_user: "{{ common.frappe_user }}"
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_restore_test.py]
+    stdin: "{{ lp_restore_settings | to_json }}"
+  vars:
+    lp_restore_settings:
+      site: "{{ lp_site_name }}"
+      bench_path: "/home/{{ common.frappe_user }}/{{ common.bench_dir }}"
+      db_host: "{{ lp_db_host }}"
+      db_login_scope: "{{ lp_db_login_scope }}"
+      db_root_password: "{{ lp_db_root_password }}"
+      token: "{{ lp_restore_token }}"
+      db_free_bytes: "{{ lp_db_free_bytes }}"
+  register: lp_restore
+  changed_when: true
+  failed_when: false
+  no_log: true
+
+- name: Launchpad restore test report
+  ansible.builtin.debug:
+    msg:
+      rc: "{{ lp_restore.rc | default(-1) }}"
+      out: "{{ lp_restore.stdout | default('') }}"
+      err: "{{ (lp_restore.stderr | default(''))[-500:] }}"

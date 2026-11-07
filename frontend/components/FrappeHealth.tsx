@@ -36,7 +36,7 @@ export function CheckList({ checks }: { checks: HealthCheck[] }) {
 
 /** Compact summary of a site for the Monitoring overview. */
 export function SiteSummary({ site }: { site: FrappeSiteInfo }) {
-  const bad = site.checks.filter((c) => c.status === "fail" || c.status === "warn");
+  const bad = [...site.checks, ...(site.backup?.checks ?? []).map((c) => ({ ...c, id: `backup-${c.id}` }))].filter((c) => c.status === "fail" || c.status === "warn");
   return (
     <div className="flex flex-wrap items-center gap-3 px-6 py-3 text-sm">
       <span className="font-mono font-medium">{site.site_name}</span>
@@ -125,7 +125,7 @@ export function BenchDetail({ bench }: { bench: FrappeBenchInfo }) {
 }
 
 /** Full site detail: checks, apps and versions, scheduler, recent errors. */
-export function SiteDetail({ site }: { site: FrappeSiteInfo }) {
+export function SiteDetail({ site, children }: { site: FrappeSiteInfo; children?: React.ReactNode }) {
   const errs = site.error_log.latest ?? [];
   const jf = site.scheduled_job_failures.latest ?? [];
   return (
@@ -175,6 +175,7 @@ export function SiteDetail({ site }: { site: FrappeSiteInfo }) {
           )}
         </div>
       </div>
+      {children}
     </Card>
   );
 }

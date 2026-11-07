@@ -4,7 +4,7 @@ from app.models.client import Client
 from app.models.deployment import Deployment
 from app.models.intake import Intake
 from app.models.integration import IntegrationSetting
-from app.models.frappe_monitoring import FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
+from app.models.frappe_monitoring import FrappeBackup, FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
 from app.models.pricing import PriceCatalog
 from app.models.enums import (
@@ -29,6 +29,7 @@ __all__ = [
     "Deployment",
     "DeploymentStatus",
     "Environment",
+    "FrappeBackup",
     "FrappeBench",
     "FrappeSample",
     "FrappeSite",

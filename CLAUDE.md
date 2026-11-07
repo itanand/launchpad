@@ -243,12 +243,15 @@ and operations intelligence platform.
 (Built and unit-tested, see docs/decisions.md D19. Running the probe against a real bench is still to do.)
 
 ### Backup intelligence
-- [ ] Detect database backup status.
-- [ ] Detect public/private files backup status.
-- [ ] Track backup age and size.
-- [ ] Verify backup integrity.
-- [ ] Record offsite backup status.
-- [ ] Support controlled restore testing.
+- [x] Detect database backup status.
+- [x] Detect public/private files backup status.
+- [x] Track backup age and size.
+- [x] Verify backup integrity.
+- [x] Record offsite backup status.
+- [x] Support controlled restore testing.
+
+(Built and unit-tested, see docs/decisions.md D20. Running the checker and a restore test against a real
+bench and S3 bucket is still to do.)
 
 ### Central monitoring dashboard
 - [ ] Infrastructure overview.

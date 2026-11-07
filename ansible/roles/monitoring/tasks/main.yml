@@ -168,6 +168,39 @@
         mode: "0644"
       when: lp_agent_frappe_probe | bool
 
+    - name: Backup checker (primary app server)
+      when: lp_agent_frappe_probe | bool
+      block:
+        # The probe imports it from the same directory, as frappe, so it's root-owned like the probe.
+        - name: Install the backup checker
+          ansible.builtin.copy:
+            src: lp_backup_check.py
+            dest: /usr/local/lib/launchpad/lp_backup_check.py
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Create the state directory in the frappe user's home
+          when: lp_user_ready | bool
+          ansible.builtin.file:
+            path: "{{ lp_frappe_home }}/.launchpad"
+            state: directory
+            owner: "{{ lp_c.frappe_user }}"
+            group: "{{ lp_c.frappe_user }}"
+            mode: "0700"
+
+        # flock: a large backup can take over an hour to read, so a run never overlaps the one before.
+        - name: Check the backups every hour, at low priority
+          when: lp_user_ready | bool
+          ansible.builtin.cron:
+            name: launchpad-backup-check
+            user: "{{ lp_c.frappe_user }}"
+            minute: "40"
+            job: >-
+              flock -n {{ lp_frappe_home }}/.launchpad/backup_check.lock
+              nice -n 19 ionice -c3 /usr/bin/python3 /usr/local/lib/launchpad/lp_backup_check.py
+              > {{ lp_frappe_home }}/.launchpad/backup_check.log 2>&1
+
     - name: Write the agent configuration (contains its token; readable by lp-agent only)
       ansible.builtin.copy:
         dest: /etc/launchpad/agent.json

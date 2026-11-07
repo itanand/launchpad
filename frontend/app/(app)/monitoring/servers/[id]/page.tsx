@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 
+import { BackupDetail } from "@/components/BackupHealth";
 import { BenchDetail, CheckList, SiteDetail } from "@/components/FrappeHealth";
 import { AgentStateBadge, ServiceChips, ago, pct, rate } from "@/components/monitoring";
 import { Alert, Badge, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
@@ -107,7 +108,7 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
             <CardHeader title="Bench health" description={`Probe every ${Math.round(fr.probe_interval_seconds / 60)} min${fr.bench?.probe_version ? ` · probe v${fr.bench.probe_version}` : ""}`} />
             <CheckList checks={fr.bench_checks} />
           </Card>
-          {fr.sites.map((s) => <SiteDetail key={s.id} site={s} />)}
+          {fr.sites.map((s) => <SiteDetail key={s.id} site={s}><BackupDetail site={s} /></SiteDetail>)}
           {fr.bench && <BenchDetail bench={fr.bench} />}
           <Card className="overflow-hidden">
             <CardHeader title="Version history" description="App installs, upgrades and removals seen by the probe" />

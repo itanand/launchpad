@@ -44,6 +44,7 @@ class RunKind(str, enum.Enum):
     execute = "execute"
     verify = "verify"
     usage = "usage"  # Phase 9: read-only usage collection
+    restore_test = "restore_test"  # Phase 10: approved test restore into a scratch database
 
 
 class RunStatus(str, enum.Enum):

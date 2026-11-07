@@ -67,6 +67,8 @@ PLANNABLE = {
     DeploymentStatus.failed,
 }
 ACTIVE = (RunStatus.pending, RunStatus.approved, RunStatus.running)
+# An install can restart MariaDB or nginx, so it never overlaps a plan, another install or a restore test.
+EXCLUSIVE_KINDS = (RunKind.plan, RunKind.execute, RunKind.restore_test)
 PLAN_MAX_AGE = timedelta(hours=24)
 
 CREDENTIALS = [
@@ -389,7 +391,7 @@ def approve(db: Session, plan: Run, user: User) -> Run:
         finished = finished.replace(tzinfo=utcnow().tzinfo)
     if finished is None or utcnow() - finished > PLAN_MAX_AGE:
         raise ApprovalError("This plan is older than 24 hours. Run a new plan")
-    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
+    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind.in_(EXCLUSIVE_KINDS))):
         raise ApprovalError("Another plan or install is already running for this deployment")
     if requires_admin(dep) and user.role != UserRole.admin:
         raise ApprovalError("This deployment has production servers. Only an admin can approve it")
@@ -438,7 +440,7 @@ def resume(db: Session, failed: Run, user: User, start_at_step: int | None = Non
     )
     if latest is None or latest.id != failed.id:
         raise ApprovalError("A newer install exists for this deployment. Resume that one")
-    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind.in_((RunKind.plan, RunKind.execute)))):
+    if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(ACTIVE), Run.kind.in_(EXCLUSIVE_KINDS))):
         raise ApprovalError("Another plan or install is already running for this deployment")
     if requires_admin(dep) and user.role != UserRole.admin:
         raise ApprovalError("This deployment has production servers. Only an admin can approve it")
