@@ -10,7 +10,20 @@ import { Alert, Button, Card, formatDate } from "@/components/ui";
 import { ApiError, runsApi } from "@/lib/api";
 import type { RunSummary } from "@/lib/types";
 
-export function PreflightCard({ deploymentId, onStatusChange }: { deploymentId: string; onStatusChange?: () => void }) {
+const PREFLIGHT_TEXT = {
+  title: "Preflight",
+  description: "Read-only checks on every server: SSH, OS, sudo, resources, ports and DNS. Changes nothing.",
+  verb: "preflight",
+};
+// An existing setup's preflight is the read-only scan (backend/app/services/existing.py).
+const SCAN_TEXT = {
+  title: "Scan (read-only)",
+  description: "Connects over SSH and looks for the benches, sites, versions and ports already on the servers. Changes nothing.",
+  verb: "scan",
+};
+
+export function PreflightCard({ deploymentId, onStatusChange, scan = false }: { deploymentId: string; onStatusChange?: () => void; scan?: boolean }) {
+  const text = scan ? SCAN_TEXT : PREFLIGHT_TEXT;
   const router = useRouter();
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [starting, setStarting] = useState(false);
@@ -42,7 +55,7 @@ export function PreflightCard({ deploymentId, onStatusChange }: { deploymentId: 
       const run = await runsApi.startPreflight(deploymentId);
       router.push(`/runs/${run.id}`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not start preflight");
+      setError(e instanceof ApiError ? e.message : `Could not start the ${text.verb}`);
       setStarting(false);
     }
   }
@@ -54,10 +67,8 @@ export function PreflightCard({ deploymentId, onStatusChange }: { deploymentId: 
           <Radar className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold">Preflight</h3>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Read-only checks on every server: SSH, OS, sudo, resources, ports and DNS. Changes nothing.
-          </p>
+          <h3 className="font-semibold">{text.title}</h3>
+          <p className="mt-0.5 text-sm text-slate-500">{text.description}</p>
         </div>
       </div>
       {last && (
@@ -80,9 +91,9 @@ export function PreflightCard({ deploymentId, onStatusChange }: { deploymentId: 
       <div className="border-t border-slate-100 bg-slate-50/50 px-6 py-4">
         {error && <Alert tone="error" className="mb-3">{error}</Alert>}
         <Button onClick={start} loading={starting} disabled={!!last && isActive(last.status)} className="w-full">
-          <Radar className="size-4" /> {last ? "Run preflight again" : "Run preflight"}
+          <Radar className="size-4" /> {last ? `Run ${text.verb} again` : `Run ${text.verb}`}
         </Button>
-        {preflights.length > 1 && <p className="mt-2 text-center text-xs text-slate-500">{preflights.length} preflight runs so far</p>}
+        {preflights.length > 1 && <p className="mt-2 text-center text-xs text-slate-500">{preflights.length} {text.verb} runs so far</p>}
       </div>
     </Card>
   );

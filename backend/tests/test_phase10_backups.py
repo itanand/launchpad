@@ -832,9 +832,10 @@ def test_restore_role_keeps_the_password_out_of_logs():
 
 
 def test_checker_is_scheduled_with_the_probe():
-    tasks = yaml.safe_load((ANSIBLE / "roles" / "monitoring" / "tasks" / "main.yml").read_text(encoding="utf-8"))
+    tasks = yaml.safe_load((ANSIBLE / "roles" / "monitoring" / "tasks" / "agent.yml").read_text(encoding="utf-8"))
     agent = next(t for t in tasks if t["name"] == "Launchpad monitoring agent")["block"]
     block = next(t for t in agent if t["name"] == "Backup checker (primary app server)")
     assert block["when"] == "lp_agent_frappe_probe | bool"
     cron = next(t for t in block["block"] if "ansible.builtin.cron" in t)["ansible.builtin.cron"]
-    assert "flock -n" in cron["job"] and "lp_backup_check.py" in cron["job"] and cron["user"] == "{{ lp_c.frappe_user }}"
+    assert "flock -n" in cron["job"] and "lp_backup_check.py" in cron["job"] and cron["user"] == "{{ lp_agent_bench_user }}"
+    assert cron["job"].startswith("LP_BENCH_PATH=")

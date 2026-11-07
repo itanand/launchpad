@@ -26,6 +26,9 @@ class Client(UUIDPk, Timestamps, Base):
     deployments: Mapped[list["Deployment"]] = relationship(  # noqa: F821
         back_populates="client", cascade="all, delete-orphan"
     )
+    projects: Mapped[list["Project"]] = relationship(  # noqa: F821
+        back_populates="client", cascade="all, delete-orphan", order_by="Project.name"
+    )
     secrets: Mapped[list["Secret"]] = relationship(  # noqa: F821
         back_populates="client", cascade="all, delete-orphan"
     )

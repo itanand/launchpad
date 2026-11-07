@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Mail, Plus, Rocket, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, Mail, Plus, Rocket, User } from "lucide-react";
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
 import { IntegrationsForm } from "@/components/IntegrationsForm";
+import { ProjectsPanel } from "@/components/ProjectsPanel";
 import { SshKeyPanel } from "@/components/SshKeyPanel";
 import { Alert, Card, CardHeader, EmptyState, LinkButton, PageHeader, Spinner, formatDate } from "@/components/ui";
 import { ApiError, clientsApi, deploymentsApi } from "@/lib/api";
@@ -51,9 +52,14 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </span>
         }
         actions={
-          <LinkButton href={`/deployments/new?client=${client.id}`}>
-            <Plus className="size-4" /> New deployment
-          </LinkButton>
+          <div className="flex gap-2">
+            <LinkButton variant="secondary" href={`/existing/new?client=${client.id}`}>
+              <Eye className="size-4" /> Add existing setup
+            </LinkButton>
+            <LinkButton href={`/deployments/new?client=${client.id}`}>
+              <Plus className="size-4" /> New deployment
+            </LinkButton>
+          </div>
         }
       />
 
@@ -63,8 +69,9 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          <ProjectsPanel clientId={client.id} deployments={deps} />
           <Card>
-            <CardHeader title="Deployments" description={`${deps.length} for this client`} />
+            <CardHeader title="Deployments and existing setups" description={`${deps.length} for this client`} />
             {deps.length === 0 ? (
               <EmptyState
                 icon={Rocket}
@@ -80,7 +87,8 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{d.site_name}</div>
                         <div className="text-sm text-slate-500">
-                          {d.name} · {d.frappe_version} · {d.server_count} server{d.server_count === 1 ? "" : "s"}
+                          {d.kind === "existing" ? "Monitor only" : d.name} · {d.frappe_version} · {d.server_count} server{d.server_count === 1 ? "" : "s"}
+                          {d.stage_name && <> · {d.project_name} / {d.stage_name}</>}
                         </div>
                       </div>
                       {d.is_production && <EnvBadge env="production" />}

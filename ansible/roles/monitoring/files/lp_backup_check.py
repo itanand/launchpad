@@ -18,6 +18,9 @@ The Frappe probe imports this module for `site_section`, so the top level uses t
 only and has no side effects. boto3 is imported only when S3 is configured.
 """
 
+# Existing client servers may still run Python 3.8 (Ubuntu 20.04): keep annotations lazy.
+from __future__ import annotations
+
 import gzip
 import json
 import os

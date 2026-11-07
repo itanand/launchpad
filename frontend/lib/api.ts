@@ -17,6 +17,7 @@ import type {
   LoginResponse,
   Meta,
   MetricHistory,
+  Project,
   MonitoredServer,
   OptimizationReport,
   ReportListItem,
@@ -117,10 +118,33 @@ export const auditApi = {
 };
 
 export const deploymentsApi = {
-  list: (clientId?: string) => api<DeploymentSummary[]>(`/deployments${clientId ? `?client_id=${clientId}` : ""}`),
+  list: (clientId?: string, kind?: "install" | "existing") => {
+    const q = new URLSearchParams();
+    if (clientId) q.set("client_id", clientId);
+    if (kind) q.set("kind", kind);
+    return api<DeploymentSummary[]>(`/deployments${q.size ? `?${q}` : ""}`);
+  },
+  assign: (id: string, data: { project_id?: string | null; stage_id?: string | null; bench_user?: string | null; bench_path?: string | null }) =>
+    api<Deployment>(`/deployments/${id}/assignment`, json("PATCH", data)),
   get: (id: string) => api<Deployment>(`/deployments/${id}`),
   create: (data: unknown) => api<Deployment>("/deployments", json("POST", data)),
   remove: (id: string) => api<void>(`/deployments/${id}`, { method: "DELETE" }),
+};
+
+export const projectsApi = {
+  list: (clientId: string) => api<Project[]>(`/clients/${clientId}/projects`),
+  create: (clientId: string, data: { name: string; description?: string | null; stages?: { name: string; is_production: boolean }[] }) =>
+    api<Project>(`/clients/${clientId}/projects`, json("POST", data)),
+  update: (id: string, data: { name?: string; description?: string | null }) => api<Project>(`/projects/${id}`, json("PATCH", data)),
+  remove: (id: string) => api<void>(`/projects/${id}`, { method: "DELETE" }),
+  addStage: (projectId: string, data: { name: string; is_production: boolean }) => api<Project>(`/projects/${projectId}/stages`, json("POST", data)),
+  updateStage: (stageId: string, data: { name?: string; is_production?: boolean; position?: number }) =>
+    api<Project>(`/stages/${stageId}`, json("PATCH", data)),
+  removeStage: (stageId: string) => api<Project>(`/stages/${stageId}`, { method: "DELETE" }),
+};
+
+export const existingApi = {
+  create: (data: unknown) => api<Deployment>("/existing-setups", json("POST", data)),
 };
 
 export const inventoryApi = {

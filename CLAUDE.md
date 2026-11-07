@@ -253,6 +253,17 @@ and operations intelligence platform.
 (Built and unit-tested, see docs/decisions.md D20. Running the checker and a restore test against a real
 bench and S3 bucket is still to do.)
 
+### Existing client setups and projects (added 2026-11-07, on request)
+- [x] Projects inside clients, with editable stages (Production, UAT, Staging, Development).
+- [x] Production stages make runs admin-only.
+- [x] Register a client's running setup as monitor-only (never runs install playbooks).
+- [x] Read-only scan: benches, sites, versions, ports; suggests a free bench name and ports.
+- [x] Agent-only install (plan -> approval -> execute), bench user/path configurable.
+- [ ] Install a second bench next to a running one (needs a shared-server mode in the install roles).
+
+(Built and unit-tested, see docs/decisions.md D21 and docs/existing-setups.md. Running the scan and the
+agent-only install against a real existing server is still to do.)
+
 ### Central monitoring dashboard
 - [ ] Infrastructure overview.
 - [ ] Server health.

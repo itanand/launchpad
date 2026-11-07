@@ -7,6 +7,7 @@ from app.models.integration import IntegrationSetting
 from app.models.frappe_monitoring import FrappeBackup, FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
 from app.models.pricing import PriceCatalog
+from app.models.project import DEFAULT_STAGES, Project, ProjectStage
 from app.models.enums import (
     DeploymentStatus,
     Environment,
@@ -40,6 +41,9 @@ __all__ = [
     "MetricSample",
     "MonitoringAgent",
     "PriceCatalog",
+    "Project",
+    "ProjectStage",
+    "DEFAULT_STAGES",
     "Run",
     "RunKind",
     "RunStatus",

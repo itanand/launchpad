@@ -1,0 +1,160 @@
+# Launchpad monitoring agent (Phase 10). Imported by main.yml and, on its own, by playbooks/agent.yml
+# for existing client setups, so it must not depend on anything else in this role.
+
+# Pushes metrics and service health to Launchpad over HTTPS with this server's own token.
+# Skipped when Launchpad has no public URL configured or the server has no agent registered.
+# Host vars: lp_agent_token* (per server), lp_agent_server_id, lp_roles, lp_primary_app.
+# Extra vars: lp_agent_url, lp_agent_interval, and for existing setups lp_bench_user / lp_bench_path
+# (default: Launchpad's own frappe user and frappe-bench).
+- name: Resolve the bench this agent watches
+  ansible.builtin.set_fact:
+    lp_agent_bench_user: "{{ lp_bench_user | default(lp_c.frappe_user, true) }}"
+    lp_agent_bench_path: "{{ (lp_bench_path | default('/home/' ~ lp_c.frappe_user ~ '/' ~ lp_c.bench_dir, true)) | regex_replace('/+$', '') }}"
+
+- name: Decide whether this server runs the Frappe probe (primary app server only)
+  ansible.builtin.set_fact:
+    lp_agent_frappe_probe: "{{ ('app' in (lp_roles | default([]))) and (lp_primary_app | default(false) | bool) }}"
+
+- name: Launchpad monitoring agent
+  when:
+    - lp_agent_url | default('') | length > 0
+    - lp_agent_token | default('') | length > 0
+  block:
+    - name: Create the agent's system user
+      ansible.builtin.user:
+        name: lp-agent
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+      register: lp_agent_user
+
+    - name: Create the agent directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /usr/local/lib/launchpad, mode: "0755" }
+        - { path: /etc/launchpad, mode: "0755" }
+
+    - name: Install the agent
+      ansible.builtin.copy:
+        src: lp_agent.py
+        dest: /usr/local/lib/launchpad/lp_agent.py
+        mode: "0755"
+      notify: Restart Launchpad agent
+
+    # Root-owned and not writable by frappe or lp-agent: sudo lets lp-agent run exactly this as frappe.
+    - name: Install the Frappe probe (primary app server)
+      ansible.builtin.copy:
+        src: lp_frappe_probe.py
+        dest: /usr/local/lib/launchpad/lp_frappe_probe.py
+        owner: root
+        group: root
+        mode: "0644"
+      when: lp_agent_frappe_probe | bool
+
+    - name: Backup checker (primary app server)
+      when: lp_agent_frappe_probe | bool
+      block:
+        # The probe imports it from the same directory, as frappe, so it's root-owned like the probe.
+        - name: Install the backup checker
+          ansible.builtin.copy:
+            src: lp_backup_check.py
+            dest: /usr/local/lib/launchpad/lp_backup_check.py
+            owner: root
+            group: root
+            mode: "0644"
+
+        # Next to the bench (lp_backup_check.state_dir): the bench user's home for a standard bench.
+        - name: Create the state directory next to the bench
+          when: lp_user_ready | bool
+          ansible.builtin.file:
+            path: "{{ lp_agent_bench_path | dirname }}/.launchpad"
+            state: directory
+            owner: "{{ lp_agent_bench_user }}"
+            group: "{{ lp_agent_bench_user }}"
+            mode: "0700"
+
+        # flock: a large backup can take over an hour to read, so a run never overlaps the one before.
+        - name: Check the backups every hour, at low priority
+          when: lp_user_ready | bool
+          ansible.builtin.cron:
+            name: launchpad-backup-check
+            user: "{{ lp_agent_bench_user }}"
+            minute: "40"
+            job: >-
+              LP_BENCH_PATH={{ lp_agent_bench_path | quote }}
+              flock -n {{ lp_agent_bench_path | dirname }}/.launchpad/backup_check.lock
+              nice -n 19 ionice -c3 /usr/bin/python3 /usr/local/lib/launchpad/lp_backup_check.py
+              > {{ lp_agent_bench_path | dirname }}/.launchpad/backup_check.log 2>&1
+
+    - name: Write the agent configuration (contains its token; readable by lp-agent only)
+      ansible.builtin.copy:
+        dest: /etc/launchpad/agent.json
+        owner: lp-agent
+        group: lp-agent
+        mode: "0600"
+        content: "{{ lp_agent_config | to_nice_json }}\n"
+      vars:
+        lp_agent_config:
+          url: "{{ lp_agent_url }}"
+          token: "{{ lp_agent_token }}"
+          server_id: "{{ lp_agent_server_id }}"
+          interval: "{{ lp_agent_interval | default(60) | int }}"
+          roles: "{{ lp_roles | default([]) }}"
+          frappe_probe: "{{ lp_agent_frappe_probe | bool }}"
+          frappe_interval: "{{ lp_agent_frappe_interval | default(300) | int }}"
+          bench_user: "{{ lp_agent_bench_user }}"
+          bench_path: "{{ lp_agent_bench_path }}"
+      no_log: true
+      # Plan mode on a fresh server: the user doesn't exist yet, so ownership can't be checked.
+      when: not ansible_check_mode or lp_agent_user is not changed
+      notify: Restart Launchpad agent
+
+    - name: Allow the agent to read supervisor status (that command only)
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/launchpad-agent
+        mode: "0440"
+        content: |
+          # Managed by Launchpad (role: monitoring, agent). Read-only checks for the monitoring agent.
+          lp-agent ALL=(root) NOPASSWD: /usr/bin/supervisorctl status
+          {% if lp_agent_frappe_probe | bool %}
+          lp-agent ALL=({{ lp_agent_bench_user }}) NOPASSWD: {{ lp_agent_bench_path }}/env/bin/python /usr/local/lib/launchpad/lp_frappe_probe.py
+          {% endif %}
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Install the agent service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/launchpad-agent.service
+        mode: "0644"
+        content: |
+          # Managed by Launchpad (role: monitoring, agent)
+          [Unit]
+          Description=Frappe Launchpad monitoring agent
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=lp-agent
+          Group=lp-agent
+          ExecStart=/usr/bin/python3 /usr/local/lib/launchpad/lp_agent.py
+          Restart=always
+          RestartSec=30
+          ProtectSystem=strict
+          ProtectHome=read-only
+          # The Frappe probe (run as frappe) may write bench logs.
+          ReadWritePaths=-{{ lp_agent_bench_path }}/logs
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart Launchpad agent
+
+    - name: Start the agent
+      ansible.builtin.systemd_service:
+        name: launchpad-agent
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode

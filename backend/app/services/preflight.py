@@ -271,6 +271,12 @@ def evaluate(deployment: Deployment, outcome: PlaybookOutcome, resolver: Callabl
 def execute(db: Session, run: Run, runner: Callable[..., PlaybookOutcome] = run_playbook) -> Run:
     """Run preflight for `run` (already created, status pending). Commits progress as it goes."""
     deployment = run.deployment
+    if (deployment.kind or "install") == "existing":
+        # An existing setup's preflight is the read-only scan: install-readiness checks (free ports,
+        # minimum sizes) would fail on a server that is already running Frappe.
+        from app.services import existing  # noqa: PLC0415
+
+        return existing.execute_scan(db, run) if runner is run_playbook else existing.execute_scan(db, run, runner)
     step = RunStep(run_id=run.id, position=1, name="Preflight checks", status=RunStepStatus.running, started_at=utcnow())
     db.add(step)
     run.status, run.started_at = RunStatus.running, utcnow()

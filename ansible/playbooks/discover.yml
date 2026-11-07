@@ -1,0 +1,53 @@
+# Launchpad scan of an existing client setup: read-only, changes nothing on the servers.
+#
+# Finds the Frappe benches (path, owner, sites, apps, versions, ports), the listening ports and the
+# active services, so Launchpad can check the bench it was told to monitor and suggest a free bench
+# name and ports for another setup on the same server. Decisions are made by
+# backend/app/services/existing.py from the report printed by the last task.
+#
+# Manual run:  ansible-playbook -i <inventory> playbooks/discover.yml
+
+- name: Launchpad scan (existing setup)
+  hosts: all
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Gather facts
+      ansible.builtin.setup:
+        gather_subset: [min, hardware]
+
+    - name: Check passwordless sudo
+      ansible.builtin.command: /usr/bin/true
+      become: true
+      changed_when: false
+      ignore_errors: true
+      register: lp_sudo
+
+    - name: Measure root filesystem
+      ansible.builtin.command: df -B1 --output=size,used /
+      changed_when: false
+      ignore_errors: true
+      register: lp_df
+
+    # Copied to a temporary folder, run, then removed by Ansible. Reads files only.
+    - name: Look for Frappe benches (read-only)
+      ansible.builtin.script:
+        cmd: files/lp_discover.py
+        executable: /usr/bin/python3
+      become: "{{ lp_sudo is succeeded }}"
+      changed_when: false
+      ignore_errors: true
+      register: lp_scan
+
+    - name: Launchpad scan report
+      ansible.builtin.debug:
+        msg:
+          distribution: "{{ ansible_facts.distribution | default('') }}"
+          distribution_version: "{{ ansible_facts.distribution_version | default('') }}"
+          vcpus: "{{ ansible_facts.processor_vcpus | default(0) }}"
+          memtotal_mb: "{{ ansible_facts.memtotal_mb | default(0) }}"
+          df: "{{ lp_df.stdout_lines | default(['']) | last }}"
+          sudo_ok: "{{ lp_sudo is succeeded }}"
+          scan: "{{ lp_scan.stdout | default('') }}"
+          scan_error: "{{ ((lp_scan.stderr | default('')) ~ (lp_scan.msg | default('')))[-500:] if lp_scan is failed else '' }}"

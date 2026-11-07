@@ -13,14 +13,27 @@ Times: Frappe stores naive datetimes in the site's system time zone (System Sett
 probe filters in site-local time and reports every timestamp converted to UTC.
 """
 
+# Existing client servers may still run Python 3.8 (Ubuntu 20.04): keep annotations lazy.
+from __future__ import annotations
+
 import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-VERSION = "1.1.0"
-BENCH = os.environ.get("LP_BENCH_PATH", "/home/frappe/frappe-bench")
+VERSION = "1.2.0"
+
+
+def _bench_from_python(executable: str) -> str | None:
+    """The probe runs as <bench>/env/bin/python, so that path names the bench (sudo drops LP_BENCH_PATH)."""
+    parts = executable.replace("\\", "/").split("/")
+    if len(parts) > 3 and parts[-2] == "bin" and parts[-3] == "env" and parts[-1].startswith("python"):
+        return "/".join(parts[:-3]) or None
+    return None
+
+
+BENCH = os.environ.get("LP_BENCH_PATH") or _bench_from_python(sys.executable) or "/home/frappe/frappe-bench"
 LONG_RUNNING_SECONDS = 600
 MAX_ITEMS = 20
 TEXT = 300

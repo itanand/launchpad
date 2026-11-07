@@ -447,3 +447,45 @@ server, and offsite checks for S3 only.
     encrypted backups.
   - **Load**: the import runs at low client priority, but MariaDB still does the work on the live server, and
     binary logging (if on) records it. So it's on demand only, never scheduled.
+
+
+### D21. Projects, stages and existing (monitor-only) client setups (2026-11-07)
+
+Asked for by the user: clients whose sites already run should be monitorable without any risk to the
+running setup; clients hold projects; a project has several stages of servers. SSH access will be added
+to those servers. A second setup on an already-used server should get a new bench name when
+`frappe-bench` is taken.
+
+- **Structure** (migration 0010): Client -> Project -> Stage -> setups. New projects start with
+  Production, UAT, Staging, Development (editable: add, rename, remove). A stage marked production makes
+  every run on its setups admin-only, like a production server. Only admins can change whether a stage is
+  production, move a setup into or out of one, or remove a production stage. *Default chosen by Claude
+  (the user didn't pick the hierarchy or stage list); confirm.*
+- **Existing setup** = a `deployments` row with `kind = 'existing'`, so the monitoring, Frappe probe and
+  backup pages work unchanged. It is never validated as an install inventory and never gets a tier playbook:
+  - Its preflight is a read-only scan (`playbooks/discover.yml` + `files/lp_discover.py`, copied to a temp
+    folder and removed by Ansible). It finds benches under `/home/*/`, `/home/*/*/`, `/opt/*/`, `/srv/*/`
+    (path, owner, sites, apps and versions, ports in `common_site_config.json`, supervisor/nginx config
+    present), listening ports and active services. `site_config.json` contents are never read out.
+  - Its only plan/install is `playbooks/agent.yml`, which imports just `roles/monitoring/tasks/agent.yml`
+    (split out of the monitoring role). No packages, firewall, node_exporter, MariaDB, Redis, nginx,
+    supervisor or bench changes. It still goes plan -> recorded approval -> execute.
+  - Launchpad never generates or stores MariaDB root / Administrator passwords for it, so post-install
+    verification and restore tests are refused for existing setups (both need those passwords).
+  - Removing an existing setup from Launchpad is always allowed (it's only a record); the agent on the
+    server stays until revoked or uninstalled (docs/existing-setups.md).
+  - Migration 0010's downgrade deletes existing setups, because without `kind` they would look like
+    Launchpad installs and could be planned with an install playbook.
+- **Bench location**: entered (user + path) or, when left blank and the server has exactly one bench,
+  filled in by the scan. The agent, probe, backup checker cron, sudoers line and systemd unit now take the
+  bench user/path instead of the hard-coded `frappe` / `/home/frappe/frappe-bench`. The probe finds its
+  bench from its own interpreter path (`<bench>/env/bin/python`) because sudo drops environment variables.
+- **Python**: the agent scripts use `from __future__ import annotations` so they run on Python 3.8
+  (Ubuntu 20.04). The probe uses `zoneinfo`, so site/worker/backup health needs a bench on Python 3.9+;
+  the scan warns when it isn't.
+- **Another setup on a used server**: the scan suggests the next free bench name in the same folder
+  (`frappe-bench`, else `frappe-bench-2`, `-3`, ... skipping any existing folder name) and the smallest
+  shift of bench's default ports (13000/11000/12000/8000/9000) at which none is listening or claimed by
+  another bench. **Actually installing a second bench next to a running one is not built yet**: the
+  install roles assume a fresh server (they set the MariaDB root password, change the firewall, use fixed
+  Redis ports and run `bench setup production`), so each needs a careful "shared server" mode first.

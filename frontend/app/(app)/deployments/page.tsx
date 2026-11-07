@@ -15,7 +15,7 @@ export default function DeploymentsPage() {
   const [tier, setTier] = useState("");
 
   useEffect(() => {
-    deploymentsApi.list().then(setDeps).catch(() => setDeps([]));
+    deploymentsApi.list(undefined, "install").then(setDeps).catch(() => setDeps([]));
   }, []);
 
   const rows = useMemo(

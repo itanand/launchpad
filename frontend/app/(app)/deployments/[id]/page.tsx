@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
+import { ExistingSetupView, StageAssign } from "@/components/ExistingSetup";
 import { InstallCard } from "@/components/InstallCard";
 import { PreflightCard } from "@/components/PreflightCard";
 import { TierDiagram } from "@/components/TierDiagram";
@@ -31,7 +32,10 @@ function Detail({ id }: { id: string }) {
   useEffect(load, [load]);
 
   async function remove() {
-    if (!dep || !confirm(`Delete the deployment for ${dep.site_name}? This can't be undone.`)) return;
+    const what = dep?.kind === "existing"
+      ? `Remove ${dep.site_name} from Launchpad? Nothing on its servers changes; revoke the agents first if they're installed.`
+      : `Delete the deployment for ${dep?.site_name}? This can't be undone.`;
+    if (!dep || !confirm(what)) return;
     setDeleting(true);
     try {
       await deploymentsApi.remove(dep.id);
@@ -44,6 +48,7 @@ function Detail({ id }: { id: string }) {
 
   if (error) return <Alert tone="error">{error}</Alert>;
   if (!dep) return <Spinner />;
+  if (dep.kind === "existing") return <ExistingSetupView dep={dep} reload={load} onDelete={remove} deleting={deleting} />;
 
   return (
     <>
@@ -129,6 +134,7 @@ function Detail({ id }: { id: string }) {
         </Card>
 
         <div className="space-y-6">
+          <StageAssign dep={dep} onChange={setDep} />
           <PreflightCard deploymentId={dep.id} onStatusChange={load} />
           <InstallCard key={dep.status} deploymentId={dep.id} status={dep.status} tier={dep.tier} />
           <Card className="p-6">

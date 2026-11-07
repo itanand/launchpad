@@ -12,7 +12,7 @@ from app.core.deps import CurrentUser, DbSession
 from app.db import SessionLocal
 from app.models import Deployment, Run, RunKind, RunStatus, User
 from app.schemas.run import RunOut, RunStepOut, RunSummary
-from app.services import audit, deploy, restore_test, ssh_keys, verify
+from app.services import audit, deploy, existing, restore_test, ssh_keys, verify
 from app.services.audit import AuditAction
 from app.workers import tasks
 
@@ -128,8 +128,10 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
     dep = get_deployment_or_404(db, deployment_id)
     if dep.status not in deploy.PLANNABLE:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Run preflight first. A plan needs a passed preflight")
-    if not deploy.playbook_path(dep.tier):
+    if not deploy.playbook_path(dep.tier, dep.kind):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Tier {dep.tier} isn't supported")
+    if existing.is_existing(dep):
+        scope = None  # an existing setup's plan is always the agent-only playbook
     if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(deploy.ACTIVE), Run.kind.in_(deploy.EXCLUSIVE_KINDS))):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="A plan, install or restore test is already running for this deployment")
     try:
@@ -202,6 +204,9 @@ def resume_run(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSes
 def start_verify(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
     """Post-install verification. Read-only, so it needs no approval."""
     dep = get_deployment_or_404(db, deployment_id)
+    if existing.is_existing(dep):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Verification logs in as Administrator, so it's only for Launchpad installs. "
+                            "Existing setups are checked by the monitoring agent")
     if not db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.kind == RunKind.execute)):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Nothing to verify yet. Install first")
     if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.kind == RunKind.verify, Run.status.in_(_ACTIVE))):

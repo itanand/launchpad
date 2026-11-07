@@ -9,7 +9,10 @@ from app.models.enums import DeploymentStatus
 
 class Deployment(UUIDPk, Timestamps, Base):
     __tablename__ = "deployments"
-    __table_args__ = (CheckConstraint("tier IN (1, 2, 3)", name="tier_valid"),)
+    __table_args__ = (
+        CheckConstraint("tier IN (1, 2, 3)", name="tier_valid"),
+        CheckConstraint("kind IN ('install', 'existing')", name="kind_valid"),
+    )
 
     client_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("clients.id", ondelete="CASCADE"), index=True
@@ -30,8 +33,20 @@ class Deployment(UUIDPk, Timestamps, Base):
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # install = Launchpad sets the servers up; existing = a client's running setup that Launchpad
+    # only monitors. Existing setups never run the install roles: only the agent-only playbook.
+    kind: Mapped[str] = mapped_column(String(16), default="install", server_default="install")
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    stage_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_stages.id", ondelete="SET NULL"), index=True)
+    # Existing setups: where the bench is and who owns it (None = Launchpad's standard frappe / frappe-bench).
+    bench_user: Mapped[str | None] = mapped_column(String(64))
+    bench_path: Mapped[str | None] = mapped_column(String(255))
+    # Existing setups: what the last read-only scan found (benches, sites, ports, free bench name).
+    discovery: Mapped[dict | None] = mapped_column(JSON)
 
     client: Mapped["Client"] = relationship(back_populates="deployments")  # noqa: F821
+    project: Mapped["Project | None"] = relationship()  # noqa: F821
+    stage: Mapped["ProjectStage | None"] = relationship()  # noqa: F821
     servers: Mapped[list["Server"]] = relationship(  # noqa: F821
         back_populates="deployment", cascade="all, delete-orphan"
     )

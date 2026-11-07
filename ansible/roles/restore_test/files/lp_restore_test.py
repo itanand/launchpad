@@ -17,6 +17,9 @@ db_login_scope, db_root_password, token, db_free_bytes. Prints one JSON line of 
 judges (backend/app/services/restore_test.py). Contains no client data: only counts and file names.
 """
 
+# Existing client servers may still run Python 3.8 (Ubuntu 20.04): keep annotations lazy.
+from __future__ import annotations
+
 import gzip
 import json
 import os

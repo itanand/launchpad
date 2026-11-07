@@ -1,0 +1,83 @@
+# Existing client setups: install or update ONLY the Launchpad monitoring agent.
+#
+# Runs the monitoring role's agent tasks (roles/monitoring/tasks/agent.yml) and nothing else: no
+# packages, firewall, MariaDB, Redis, nginx, supervisor or bench changes. What it adds:
+#   - system user lp-agent, /usr/local/lib/launchpad/*, /etc/launchpad/agent.json (0600)
+#   - /etc/sudoers.d/launchpad-agent (checked with visudo): `supervisorctl status`, and on the
+#     primary app server the Frappe probe as the bench user
+#   - the launchpad-agent systemd service
+#   - primary app server: <bench parent>/.launchpad and an hourly low-priority backup-check line
+#     in the bench user's crontab
+# Removal steps: docs/existing-setups.md.
+#
+# Launchpad passes: lp_bench_user, lp_bench_path, lp_agent_url, lp_agent_interval,
+# lp_agent_frappe_interval; per host lp_roles, lp_primary_app, lp_agent_token*, lp_agent_server_id.
+
+- name: Launchpad agent (existing setup)
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../versions.yml
+  pre_tasks:
+    - name: Prepare
+      tags: [always]
+      block:
+        - name: Gather facts
+          ansible.builtin.setup:
+            gather_subset: [min]
+
+        - name: Use the shared settings
+          ansible.builtin.set_fact:
+            lp_c: "{{ common }}"
+
+        - name: Check the system Python (the agent needs 3.8 or newer)
+          ansible.builtin.command: /usr/bin/python3 -c "import sys; print(int(sys.version_info >= (3, 8)))"
+          changed_when: false
+          check_mode: false
+          register: lp_py
+
+        - name: Stop if the system Python is too old
+          ansible.builtin.assert:
+            that: lp_py.stdout | trim == '1'
+            fail_msg: "/usr/bin/python3 on {{ inventory_hostname }} is older than 3.8, so the agent can't run there. Nothing was changed."
+            quiet: true
+
+        - name: Decide whether this server watches the bench
+          ansible.builtin.set_fact:
+            lp_watch_bench: "{{ ('app' in (lp_roles | default([]))) and (lp_primary_app | default(false) | bool) }}"
+
+        - name: Check the bench user exists
+          ansible.builtin.command: id -u {{ lp_bench_user | quote }}
+          changed_when: false
+          check_mode: false
+          failed_when: false
+          register: lp_bench_user_id
+          when: lp_watch_bench | bool
+
+        - name: Check the bench is where Launchpad was told
+          ansible.builtin.stat:
+            path: "{{ lp_bench_path }}/env/bin/python"
+          register: lp_bench_python
+          when: lp_watch_bench | bool
+
+        - name: Stop if the bench isn't there
+          ansible.builtin.assert:
+            that:
+              - lp_bench_user_id.rc == 0
+              - lp_bench_python.stat.exists
+            fail_msg: >-
+              No bench at {{ lp_bench_path }} for user {{ lp_bench_user }} on {{ inventory_hostname }}.
+              Run Scan again and pick the bench it found. Nothing was changed.
+            quiet: true
+          when: lp_watch_bench | bool
+
+        - name: Note whether the bench user is ready (for the backup check cron)
+          ansible.builtin.set_fact:
+            lp_user_ready: "{{ lp_watch_bench | bool }}"
+
+  tasks:
+    - name: Launchpad agent only
+      ansible.builtin.import_role:
+        name: monitoring
+        tasks_from: agent.yml

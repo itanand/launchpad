@@ -136,6 +136,9 @@ def _known_sites(db: Session, dep: Deployment) -> set[str]:
 def start(db: Session, dep: Deployment, user: User, site_name: str | None = None) -> Run:
     """Record the approval and create the run. Raises RestoreTestError. The caller audits and queues it."""
     site = site_name or dep.site_name
+    if (dep.kind or "install") == "existing":
+        raise RestoreTestError("Restore tests need the MariaDB root password, which Launchpad doesn't hold for existing setups. "
+                               "Not available for them yet")
     if site not in _known_sites(db, dep):
         raise RestoreTestError(f"{site} isn't a site of this deployment")
     if deploy.requires_admin(dep) and user.role != UserRole.admin:

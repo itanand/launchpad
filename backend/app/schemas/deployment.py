@@ -43,6 +43,12 @@ class DeploymentSummary(BaseModel):
     server_count: int
     is_production: bool
     created_at: datetime
+    # install = set up by Launchpad; existing = a client's running setup, monitored only.
+    kind: str = "install"
+    project_id: uuid.UUID | None = None
+    project_name: str | None = None
+    stage_id: uuid.UUID | None = None
+    stage_name: str | None = None
 
 
 class DeploymentOut(DeploymentSummary):
@@ -52,3 +58,6 @@ class DeploymentOut(DeploymentSummary):
     backup: BackupSettings
     has_backup_credentials: bool
     servers: list[ServerOut]
+    bench_user: str | None = None
+    bench_path: str | None = None
+    discovery: dict | None = None

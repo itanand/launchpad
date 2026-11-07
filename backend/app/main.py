@@ -11,6 +11,7 @@ from app.api import (
     intakes,
     integrations,
     monitoring,
+    projects,
     inventory,
     optimization,
     pricing,
@@ -54,4 +55,5 @@ api.include_router(optimization.router)
 api.include_router(integrations.router)
 api.include_router(dashboard.router)
 api.include_router(monitoring.router)
+api.include_router(projects.router)
 app.include_router(api)

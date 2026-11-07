@@ -96,6 +96,12 @@ export interface DeploymentSummary {
   server_count: number;
   is_production: boolean;
   created_at: string;
+  /** install = set up by Launchpad; existing = a client's running setup that Launchpad only monitors. */
+  kind: "install" | "existing";
+  project_id: string | null;
+  project_name: string | null;
+  stage_id: string | null;
+  stage_name: string | null;
 }
 
 export interface Deployment extends DeploymentSummary {
@@ -105,6 +111,64 @@ export interface Deployment extends DeploymentSummary {
   backup: BackupSettings;
   has_backup_credentials: boolean;
   servers: Server[];
+  bench_user: string | null;
+  bench_path: string | null;
+  discovery: Discovery | null;
+}
+
+export interface ProjectStage {
+  id: string;
+  name: string;
+  position: number;
+  is_production: boolean;
+  setup_count: number;
+}
+
+export interface Project {
+  id: string;
+  client_id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  stages: ProjectStage[];
+  setup_count: number;
+}
+
+export interface FoundBench {
+  path: string;
+  name: string;
+  user: string;
+  sites: string[];
+  apps: { app: string; version: string }[];
+  frappe_version: string;
+  python: string;
+  ports: Record<string, number | null>;
+  supervisor_conf: boolean;
+  nginx_conf: boolean;
+}
+
+export interface ScannedServer {
+  os: string;
+  python3: string | null;
+  benches: FoundBench[];
+  services: Record<string, boolean>;
+  listening: number[];
+  new_bench: { name: string; path: string; ports: Record<string, number> } | null;
+  monitored_bench: string | null;
+}
+
+export interface Discovery {
+  scanned_at: string | null;
+  servers: Record<string, ScannedServer>;
+}
+
+export interface ExistingServerInput {
+  hostname: string;
+  public_ip: string;
+  private_ip: string;
+  ssh_port: number;
+  ssh_user: string;
+  roles: ServerRole[];
 }
 
 export interface Issue {

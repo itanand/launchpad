@@ -12,7 +12,7 @@ from app.core.deps import CurrentUser, DbSession
 from app.models import Deployment, DeploymentStatus, Environment, Secret, SecretKind, Server
 from app.schemas.deployment import DeploymentOut, DeploymentSummary, ServerOut
 from app.schemas.inventory import AppSpec, BackupCredentials, BackupSettings, Issue, ValidationResult
-from app.services import audit, inventory, secrets
+from app.services import audit, deploy, inventory, secrets
 from app.services.audit import AuditAction
 
 router = APIRouter(prefix="/deployments", tags=["deployments"])
@@ -32,8 +32,13 @@ def _summary_fields(dep: Deployment) -> dict:
         tier=dep.tier,
         status=dep.status,
         server_count=len(dep.servers),
-        is_production=any(s.environment == Environment.production for s in dep.servers),
+        is_production=deploy.requires_admin(dep),
         created_at=dep.created_at,
+        kind=dep.kind or "install",
+        project_id=dep.project_id,
+        project_name=dep.project.name if dep.project else None,
+        stage_id=dep.stage_id,
+        stage_name=dep.stage.name if dep.stage else None,
     )
 
 
@@ -51,6 +56,9 @@ def to_out(db, dep: Deployment) -> DeploymentOut:
         backup=BackupSettings.model_validate(dep.backup_config or {}),
         has_backup_credentials=bool(has_creds),
         servers=[ServerOut.model_validate(s) for s in sorted(dep.servers, key=lambda s: s.hostname)],
+        bench_user=dep.bench_user,
+        bench_path=dep.bench_path,
+        discovery=dep.discovery,
     )
 
 
@@ -69,10 +77,12 @@ def _invalid(result: ValidationResult, detail: str = "The inventory has errors")
 
 
 @router.get("", response_model=list[DeploymentSummary])
-def list_deployments(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None = None):
+def list_deployments(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None = None, kind: str | None = None):
     q = select(Deployment).options(selectinload(Deployment.servers), selectinload(Deployment.client))
     if client_id:
         q = q.where(Deployment.client_id == client_id)
+    if kind in ("install", "existing"):
+        q = q.where(Deployment.kind == kind)
     deps = db.scalars(q.order_by(Deployment.created_at.desc())).all()
     return [DeploymentSummary(**_summary_fields(d)) for d in deps]
 
@@ -87,6 +97,7 @@ def create_deployment(
     body = dict(body)
     client_id = body.pop("client_id", None)
     raw_creds = body.pop("backup_credentials", None)
+    project_id, stage_id = body.pop("project_id", None) or None, body.pop("stage_id", None) or None
     try:
         client = get_client_or_404(db, uuid.UUID(str(client_id)))
     except ValueError:
@@ -105,6 +116,13 @@ def create_deployment(
 
     if db.scalar(select(Deployment).where(Deployment.client_id == client.id, Deployment.site_name == spec.site_name)):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"{client.name} already has a deployment for {spec.site_name}")
+    from app.api.projects import _check_stage  # noqa: PLC0415 (projects imports this module)
+
+    try:
+        project, stage = _check_stage(db, client.id, uuid.UUID(str(project_id)) if project_id else None,
+                                      uuid.UUID(str(stage_id)) if stage_id else None)
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Bad project or stage") from None
 
     dep = Deployment(
         client_id=client.id,
@@ -118,6 +136,8 @@ def create_deployment(
         backup_config=spec.backup.model_dump(),
         status=DeploymentStatus.validated,
         created_by_id=user.id,
+        project_id=project.id if project else None,
+        stage_id=stage.id if stage else None,
     )
     dep.servers = [Server(**s.model_dump(mode="json")) for s in spec.servers]
     db.add(dep)
@@ -152,7 +172,8 @@ def get_deployment(deployment_id: uuid.UUID, _: CurrentUser, db: DbSession):
 @router.delete("/{deployment_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_deployment(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
     dep = get_deployment_or_404(db, deployment_id)
-    if dep.status not in _DELETABLE:
+    # An existing setup is only a record here (Launchpad didn't build it), so it can always be removed.
+    if dep.status not in _DELETABLE and (dep.kind or "install") != "existing":
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Deployments that have been executed can't be deleted")
     audit.record(
         db, AuditAction.DEPLOYMENT_DELETED, actor=user, target_type="deployment", target_id=str(dep.id),

@@ -11,6 +11,9 @@ unprivileged `lp-agent` user; `sudo supervisorctl status` is the only privileged
 by /etc/sudoers.d/launchpad-agent. Configuration: /etc/launchpad/agent.json (mode 0600).
 """
 
+# Existing client servers may still run Python 3.8 (Ubuntu 20.04): keep annotations lazy.
+from __future__ import annotations
+
 import json
 import os
 import socket
@@ -22,13 +25,15 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 CONFIG = os.environ.get("LP_AGENT_CONFIG", "/etc/launchpad/agent.json")
 MAX_QUEUE = 60
 TIMEOUT = 15
-COMMON_SITE_CONFIG = "/home/frappe/frappe-bench/sites/common_site_config.json"
-# Frappe probe (primary app server only): the one command the agent may run as frappe (sudoers).
-PROBE = ["sudo", "-n", "-u", "frappe", "/home/frappe/frappe-bench/env/bin/python", "/usr/local/lib/launchpad/lp_frappe_probe.py"]
+DEFAULT_BENCH_USER, DEFAULT_BENCH_PATH = "frappe", "/home/frappe/frappe-bench"
+PROBE_SCRIPT = "/usr/local/lib/launchpad/lp_frappe_probe.py"
+COMMON_SITE_CONFIG = f"{DEFAULT_BENCH_PATH}/sites/common_site_config.json"
+# Frappe probe (primary app server only): the one command the agent may run as the bench user (sudoers).
+PROBE = ["sudo", "-n", "-u", DEFAULT_BENCH_USER, f"{DEFAULT_BENCH_PATH}/env/bin/python", PROBE_SCRIPT]
 PROBE_TIMEOUT = 120
 
 
@@ -195,6 +200,14 @@ def check_supervisor() -> dict:
     return parse_supervisor(text)
 
 
+def configure_bench(user: str | None, path: str | None) -> None:
+    """Point the Redis check and the probe at this server's bench (existing setups may use another user or path)."""
+    global COMMON_SITE_CONFIG, PROBE
+    user, path = user or DEFAULT_BENCH_USER, (path or DEFAULT_BENCH_PATH).rstrip("/")
+    COMMON_SITE_CONFIG = f"{path}/sites/common_site_config.json"
+    PROBE = ["sudo", "-n", "-u", user, f"{path}/env/bin/python", PROBE_SCRIPT]
+
+
 def run_frappe_probe() -> dict:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
@@ -277,6 +290,7 @@ def main() -> int:
     if not url.startswith("https://") and not cfg.get("allow_http"):
         print("refusing to send metrics over plain HTTP", file=sys.stderr)
         return 2
+    configure_bench(cfg.get("bench_user"), cfg.get("bench_path"))
     interval = int(cfg.get("interval", 60))
     frappe_probe = bool(cfg.get("frappe_probe"))
     frappe_interval = int(cfg.get("frappe_interval", 300))
