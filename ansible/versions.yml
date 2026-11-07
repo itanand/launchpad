@@ -87,7 +87,7 @@ common:
   app_install_order: [erpnext, payments, hrms]
   nvm_version: "v0.40.3"          # pinned (the runbook installs from master)
   pdf_packages: [xvfb, libfontconfig, xfonts-75dpi, xfonts-base]
-  production_packages: [nginx, supervisor, fail2ban, ansible]
+  production_packages: [nginx, supervisor, fail2ban, ansible, certbot]
   mariadb_utf8mb4:
     mysqld:
       character-set-client-handshake: "FALSE"

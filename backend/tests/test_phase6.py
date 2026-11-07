@@ -74,3 +74,19 @@ def test_playbooks_cover_every_step_and_role_tags_match_steps():
     roles_dir = Path(get_settings().ansible_dir) / "roles"
     for role in set(tier3_roles):
         assert (roles_dir / role / "tasks" / "main.yml").exists(), role
+
+
+def test_bench_path_includes_sbin():
+    """bench finds nginx through the PATH; without /usr/sbin, `bench setup production` dies on `sudo None -t`."""
+    tasks = (Path(get_settings().ansible_dir) / "roles" / "bench" / "tasks" / "main.yml").read_text(encoding="utf-8")
+    path_line = next(line for line in tasks.splitlines() if line.strip().startswith("PATH:"))
+    assert ":/usr/sbin:" in path_line
+
+
+def test_sudoers_setup_runs_on_every_app_server():
+    """`bench setup sudoers` needs certbot installed and must not sit in the secondary-only block."""
+    ansible_dir = Path(get_settings().ansible_dir)
+    assert "certbot" in yaml.safe_load((ansible_dir / "versions.yml").read_text(encoding="utf-8"))["common"]["production_packages"]
+    tasks = yaml.safe_load((ansible_dir / "roles" / "supervisor" / "tasks" / "main.yml").read_text(encoding="utf-8"))
+    production = next(t for t in tasks if t["name"] == "Bench production setup")["block"]
+    assert any("bench setup sudoers" in str(t.get("ansible.builtin.command")) for t in production)

@@ -148,17 +148,19 @@
           register: lp_sup_link
           when: not ansible_check_mode
 
-        - name: Let the bench user manage supervisor and nginx (bench setup sudoers)
-          ansible.builtin.command:
-            cmd: bench setup sudoers {{ lp_c.frappe_user }}
-            chdir: "{{ lp_bench_path }}"
-            creates: /etc/sudoers.d/frappe
-          environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
-
         - name: Load the supervisor config
           ansible.builtin.command: supervisorctl update
           when: (lp_sup_link is changed or lp_sched_removed is changed) and not ansible_check_mode
           changed_when: true
+
+    # On every app server: bench setup production doesn't add these rules, and the bench user
+    # has no other sudo. Needs nginx on the PATH and certbot installed, or it fails or skips rules.
+    - name: Let the bench user manage nginx (bench setup sudoers)
+      ansible.builtin.command:
+        cmd: bench setup sudoers {{ lp_c.frappe_user }}
+        chdir: "{{ lp_bench_path }}"
+        creates: /etc/sudoers.d/frappe
+      environment: "{{ lp_bench_env | combine({'HOME': '/root'}) }}"
 
     - name: Wait until every bench process is RUNNING
       ansible.builtin.command:

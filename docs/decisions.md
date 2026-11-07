@@ -131,8 +131,9 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
     private IP only. MariaDB binds to the DB server's private IP, and ufw allows 3306 from the app
     server only. The bench flow (`--db-root-password`, `--db-host`) is unchanged.
   - **`frappe` user:** no password and not in the `sudo` group. Ansible runs as the SSH user with
-    `become`, and `bench setup production` adds the narrow sudoers rules bench needs (supervisorctl,
-    nginx).
+    `become`, and the supervisor role runs `bench setup sudoers` on every app server for the narrow
+    rules bench needs (nginx, certbot; `bench setup production` doesn't add them). Bench gives the
+    user supervisorctl access through the supervisor socket.
   - **Size warnings:** production servers below the runbook's recommended 4 vCPU / 8 GB RAM / 40 GB
     disk get a warning (not a rejection). Every server warns below 4 GB RAM. The hard minimum stays
     1 vCPU / 2 GB / 24 GB.

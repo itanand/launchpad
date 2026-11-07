@@ -93,10 +93,12 @@
       when: not ansible_check_mode
       tags: [always]   # later roles need lp_bench_env, also when resuming from a later step
 
+    # Keep the sbin directories: bench looks up nginx (/usr/sbin) on the PATH, and without it
+    # `bench setup production` re-runs its nginx role, then fails on "sudo None -t".
     - name: Remember the PATH for bench commands
       ansible.builtin.set_fact:
         lp_bench_env:
-          PATH: "{{ (lp_node_bin.stdout ~ ':') if lp_node_bin.stdout is defined else '' }}/usr/local/bin:/usr/bin:/bin"
+          PATH: "{{ (lp_node_bin.stdout ~ ':') if lp_node_bin.stdout is defined else '' }}/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
           HOME: "{{ lp_frappe_home }}"
       tags: [always]
 
