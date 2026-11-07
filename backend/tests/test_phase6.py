@@ -136,3 +136,14 @@ def test_lets_encrypt_is_non_interactive_and_resumable():
     assert any("Renew lets-encrypt every month" in str(cond) for cond in setup["when"])
     # Bench stops nginx first, so a failure mustn't leave it stopped.
     assert setup["always"][0]["ansible.builtin.service"] == {"name": "nginx", "state": "started"}
+
+
+def test_frappe_user_gets_passwordless_sudo():
+    path = Path(get_settings().ansible_dir) / "roles" / "common" / "tasks" / "main.yml"
+    tasks = yaml.safe_load(path.read_text(encoding="utf-8"))
+    copy = next(t for t in tasks if "passwordless sudo" in t["name"])["ansible.builtin.copy"]
+    assert "NOPASSWD:ALL" in copy["content"]
+    assert "visudo" in copy["validate"]
+    # Must sort after bench's /etc/sudoers.d/frappe, and sudo skips names with a dot.
+    name = copy["dest"].rsplit("/", 1)[1].replace("{{ lp_c.frappe_user }}", "frappe")
+    assert name > "frappe" and "." not in name

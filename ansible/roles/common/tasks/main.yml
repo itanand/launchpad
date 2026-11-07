@@ -50,13 +50,27 @@
     name: "{{ lp_c.frappe_user }}"
     gid: "{{ lp_c.shared_files.frappe_uid }}"
 
-- name: Create the {{ lp_c.frappe_user }} user (no password, not a sudoer; see decisions D11)
+- name: Create the {{ lp_c.frappe_user }} user (no password; see decisions D11)
   ansible.builtin.user:
     name: "{{ lp_c.frappe_user }}"
     shell: /bin/bash
     create_home: true
     uid: "{{ lp_c.shared_files.frappe_uid if (lp_shared_files | default(false) | bool) else omit }}"
     group: "{{ lp_c.frappe_user if (lp_shared_files | default(false) | bool) else omit }}"
+
+# The user has no password, so it needs NOPASSWD. sudo reads this directory in name order and the
+# last match wins, so this file must sort after bench's own "frappe" file, whose service and
+# systemctl rules ask for a password. Sudo ignores file names containing a dot.
+- name: Give {{ lp_c.frappe_user }} passwordless sudo
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/{{ lp_c.frappe_user }}-launchpad
+    owner: root
+    group: root
+    mode: "0440"
+    content: |
+      # Managed by Launchpad (role: common)
+      {{ lp_c.frappe_user }} ALL=(ALL:ALL) NOPASSWD:ALL
+    validate: /usr/sbin/visudo -cf %s
 
 - name: Let nginx read static files in the bench user's home (chmod {{ lp_c.home_dir_mode }})
   ansible.builtin.file:

@@ -9,7 +9,7 @@ answered by 8848 Digital before the phase that needs them.
 |-------|--------|----------|-----------|
 | Supported OS / versions | Decided 2026-11-04 | Per Frappe version: **v15 on Ubuntu 22.04 or 24.04; v16 on Ubuntu 24.04 only** (`ansible/versions.yml` → `ubuntu`). Anything else fails preflight | Phase 3 (preflight) |
 | SSH user for automation | Decided 2026-11-04 | Entered per server, default `ubuntu`. Must have passwordless sudo | Phase 3 |
-| Frappe system user name (e.g. `frappe`) | Decided 2026-11-04 | `frappe` (runbooks). Sudo setup still open, see D11 | Phase 4 |
+| Frappe system user name (e.g. `frappe`) | Decided 2026-11-04 | `frappe` (runbooks), with passwordless sudo, see D11 | Phase 4 |
 | Bench directory path (e.g. `/home/frappe/frappe-bench`) | Decided 2026-11-04 | `/home/frappe/frappe-bench` (runbooks) | Phase 4 |
 | Supported `frappe_version` list | Decided 2026-11-04 | `version-15`, `version-16` | Phase 2 (wizard) |
 | Ports exposed / internal (SSH, HTTP/S, MariaDB, Redis) | Decided 2026-11-04 | 22/80/443 on the web (or web+app) server; 3306 (MariaDB) and 6379 (Redis) free, reachable only on private IPs between tier servers | Phase 3 |
@@ -130,10 +130,11 @@ Postgres, Redis, API and frontend are reachable only from the local machine.
   - **Tier 2/3 DB access:** MariaDB `root` is allowed from `localhost` and from the app server's
     private IP only. MariaDB binds to the DB server's private IP, and ufw allows 3306 from the app
     server only. The bench flow (`--db-root-password`, `--db-host`) is unchanged.
-  - **`frappe` user:** no password and not in the `sudo` group. Ansible runs as the SSH user with
-    `become`, and the supervisor role runs `bench setup sudoers` on every app server for the narrow
-    rules bench needs (nginx, certbot; `bench setup production` doesn't add them). These rules don't
-    cover supervisorctl, and bench doesn't change the supervisor socket's permissions.
+  - **`frappe` user:** no password, with passwordless sudo on every server through
+    `/etc/sudoers.d/frappe-launchpad` (changed 2026-11-07 at the user's request: engineers run
+    `sudo supervisorctl` as `frappe`). This gives the user full root, so anyone or anything running as
+    `frappe` can become root. Ansible still runs as the SSH user with `become`, and the supervisor role
+    still runs `bench setup sudoers` on every app server (`bench setup production` doesn't add it).
   - **Size warnings:** production servers below the runbook's recommended 4 vCPU / 8 GB RAM / 40 GB
     disk get a warning (not a rejection). Every server warns below 4 GB RAM. The hard minimum stays
     1 vCPU / 2 GB / 24 GB.
