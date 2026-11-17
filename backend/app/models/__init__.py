@@ -4,6 +4,7 @@ from app.models.base import Base
 from app.models.client import Client
 from app.models.deployment import Deployment
 from app.models.intake import Intake
+from app.models.iac import CloudAccount, InfraRun, InfraStack
 from app.models.integration import IntegrationSetting
 from app.models.frappe_monitoring import FrappeBackup, FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
@@ -29,6 +30,9 @@ __all__ = [
     "Incident",
     "IncidentEvent",
     "AuditLog",
+    "CloudAccount",
+    "InfraRun",
+    "InfraStack",
     "Base",
     "Client",
     "Deployment",

@@ -542,3 +542,49 @@ thresholds, notification default and reopen window below are *defaults chosen by
   escalated and reopened incidents at or above `ALERT_NOTIFY_MIN_SEVERITY` (**default critical**), and
   the resolution of any incident that was sent. Each attempt is a `notified` / `notify_failed` timeline
   event. Not built: maintenance windows/silences, on-call routing, repeat reminders.
+
+### D23. Cloud infrastructure as code with Terraform (Phase 13, 2026-11-17)
+
+Asked for by the user: help clients who want their infrastructure automated on a cloud. Decided with the
+user: Launchpad **generates and runs** it (plan -> recorded approval -> apply), **AWS, Azure and Google
+Cloud** first, **Frappe tiers first**, **state and credentials in the client's own account**.
+
+- **Code**: one tested module per cloud (`terraform/modules/<cloud>`) behind the same variables, and a
+  static root per cloud (`terraform/roots/<cloud>`) that pins Terraform and the provider exactly. Per stack
+  Launchpad writes only `terraform.tfvars.json` (validated values) and `backend.hcl` (the client's state
+  bucket): never free-form code, in line with "never generate ad-hoc commands at runtime". The download is
+  the same project plus a README, so the client can own and run it.
+- **Versions** (`terraform/versions.json`, checked by a test against the roots and the Dockerfile):
+  Terraform 1.17.1, aws 6.71.0, azurerm 5.12.0, google 8.10.0. Each was at least two weeks old on
+  2026-11-17. Terraform is installed in the backend image from HashiCorp's signed apt repo; providers are
+  cached in the `tfplugins` volume (init is serialised with a file lock). Terraform is BSL-licensed; this
+  is an internal tool for 8848's own engagements. If that ever changes, OpenTofu reads the same code
+  (`TERRAFORM_BINARY=tofu`).
+- **What a stack builds**: private network (`10.40.0.0/16` by default, servers in its first /24) with
+  internet access; firewall with SSH only from listed CIDRs plus Launchpad's own (`IAC_SSH_ALLOWED_CIDRS`;
+  0.0.0.0/0 is refused), 80/443 to web servers, everything inside the network; Ubuntu 24.04 with the
+  client's Launchpad ed25519 key for `ubuntu` (no manual authorized_keys step); encrypted SSD root disks;
+  a static public IP per server; optionally the site's DNS A record (Route 53 / Azure DNS / Cloud DNS).
+  Every server gets a public IP (SSH limited by the firewall) because Launchpad's Ansible reaches servers
+  directly; a bastion/private-only layout is a later option. A newer Ubuntu image never replaces a server.
+- **Credentials**: AWS access key of a dedicated IAM user (policy in docs/cloud-accounts.md), Azure service
+  principal secret, GCP service account key JSON. Encrypted Secret per account, every read audited,
+  passed only as environment variables to a Terraform process that gets a **clean environment** (none of
+  Launchpad's own variables such as the database URL or encryption key), masked in logs. Not stored in
+  the plan or the download. State: S3 with lockfile locking, Azure Blob with Azure AD auth, GCS.
+- **Approval gate**: plan saves the plan file (encrypted in the DB). Approval records user + time and
+  applies exactly that file, once. Refused if the stack (or anything rendered from it, such as the SSH
+  key or Launchpad's CIDRs) changed since the plan, if a newer plan exists, if it's over 24 h old, or if it
+  changes nothing. **Admin needed** for production stacks, destroy plans, and any plan that deletes or
+  replaces a resource. Only admins can plan a destroy. A stack with cloud resources can't be removed
+  from Launchpad until it's destroyed.
+- **Hand-over to the install**: after apply, the outputs (public/private IPs) pre-fill the deployment
+  wizard (`/deployments/new?stack=<id>`), and the created deployment is linked so later applies update its
+  server IPs. Preflight, plan and install then run as for any deployment.
+- **Sizing**: a stack can start from a sizing intake: servers from the recommendation, instance types the
+  cheapest fitting ones in the cached price catalog (Phase 8) for that provider/region.
+- **Failure**: a failed apply leaves the stack "failed"; plan again and Terraform carries on from what
+  exists. A run left "running" by a dead worker is marked failed after 2 h so it doesn't block the stack.
+- **Not built yet**: general (non-Frappe) modules, DigitalOcean/Hetzner/Contabo, S3/Blob/GCS backup
+  buckets, multi-AZ and load balancers, pushing the project to the client's Git, drift detection on a
+  schedule, and checking the account's access from the UI before the first plan.

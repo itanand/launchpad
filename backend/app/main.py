@@ -9,6 +9,7 @@ from app.api import (
     dashboard,
     deployments,
     health,
+    iac,
     intakes,
     integrations,
     monitoring,
@@ -58,4 +59,5 @@ api.include_router(dashboard.router)
 api.include_router(monitoring.router)
 api.include_router(projects.router)
 api.include_router(alerts.router)
+api.include_router(iac.router)
 app.include_router(api)

@@ -321,6 +321,30 @@ report for an existing monitored environment.
 
 **Done when:** for an existing client, the report shows concrete, defensible savings.
 
+## Phase 13 — Cloud infrastructure as code (added 2026-11-17, on request)
+
+Goal: when a client wants their infrastructure automated, Launchpad builds it with Terraform in the
+client's own cloud account, then hands the servers to the existing Ansible install. Decided with the
+user: generate **and** run (plan → recorded approval → apply); **AWS, Azure, Google Cloud** first;
+**Frappe tiers first** (general modules later); **state and credentials in the client's own account**.
+
+- [x] Cloud accounts per client: scoped credentials encrypted, state bucket in the client's account.
+- [x] Terraform modules per cloud: network, firewall, VMs, disks, static IPs, optional DNS record.
+- [x] Infrastructure stacks: tier + servers + instance types, validated like inventories; pre-filled
+      from a sizing intake and the price catalog.
+- [x] Generated values only (tfvars + backend config): never free-form code at runtime.
+- [x] `terraform plan` → saved plan → recorded approval → apply exactly that plan, with live masked logs.
+- [x] Destroying or replacing anything needs an admin; production stacks need an admin.
+- [x] Outputs (IPs) flow into a deployment: the wizard pre-fills from the stack.
+- [x] Download the Terraform project (zip) so the client owns and can run it themselves.
+
+(Built and unit-tested with a fake Terraform, see docs/decisions.md D23 and docs/cloud-accounts.md. Not yet
+run with the real binary: `terraform validate` and the "Done when" applies in throwaway accounts are to do.)
+
+**Done when:** a Tier 1 and a Tier 2 stack are applied in a throwaway AWS (and Azure/GCP) account, the
+servers come up reachable, the Frappe install completes on them, and destroying the stack removes
+everything.
+
 ---
 
 ## Commands
@@ -342,4 +366,7 @@ cd frontend && npm run dev
 
 # run a playbook manually against a test VM
 cd ansible && ansible-playbook -i <inventory> playbooks/tier1.yml --check --diff
+
+# validate the Terraform modules (all clouds, pinned providers, no credentials needed)
+docker compose exec worker sh /terraform/validate.sh
 ```

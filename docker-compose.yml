@@ -6,6 +6,8 @@ x-backend-env: &backend-env
     # Built from the POSTGRES_* vars so the password is defined once.
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     SSH_KNOWN_HOSTS_FILE: /data/known_hosts
+    # Phase 13: Terraform providers are downloaded once and kept in the tfplugins volume.
+    TERRAFORM_PLUGIN_CACHE_DIR: /var/cache/terraform-plugins
 
 services:
   postgres:
@@ -44,6 +46,7 @@ services:
       - ./backend:/app
       - ./ansible:/ansible
       - ./templates:/templates
+      - ./terraform:/terraform
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -59,7 +62,9 @@ services:
     volumes:
       - ./backend:/app
       - ./ansible:/ansible
+      - ./terraform:/terraform
       - sshdata:/data
+      - tfplugins:/var/cache/terraform-plugins
     depends_on:
       backend:
         condition: service_started
@@ -96,3 +101,4 @@ services:
 volumes:
   pgdata:
   sshdata:
+  tfplugins:

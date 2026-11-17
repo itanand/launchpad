@@ -888,3 +888,103 @@ export interface AlertRule {
 }
 
 export interface NotifyResult { channel: string; ok: boolean; detail: string }
+
+/* ------------------------------------------------------------------ infrastructure as code (Phase 13) */
+
+export type CloudProvider = "aws" | "azure" | "gcp";
+export type StackStatus = "draft" | "planned" | "applying" | "applied" | "failed" | "destroying" | "destroyed";
+export type InfraRunStatus = "pending" | "approved" | "running" | "succeeded" | "failed";
+
+export interface IacMeta {
+  providers: { key: CloudProvider; label: string; secret_label: string; auth_fields: string[]; state_fields: string[]; env: string[]; provider_version: string }[];
+  terraform_version: string;
+  always_ssh_cidrs: string[];
+  default_network: string;
+}
+
+export interface CloudAccount {
+  id: string;
+  client_id: string;
+  provider: CloudProvider;
+  label: string;
+  name: string;
+  default_region: string;
+  auth: Record<string, string>;
+  state: Record<string, string>;
+  secret_label: string;
+  secret_set: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StackServer { hostname: string; roles: ServerRole[]; instance_type: string; vcpu: number; ram_gb: number; disk_gb: number }
+
+export interface StackSpecIn {
+  name: string;
+  cloud_account_id: string;
+  tier: number;
+  region: string;
+  zone?: string;
+  environment: Environment;
+  site_name?: string;
+  network_cidr: string;
+  ssh_cidrs: string[];
+  dns?: { zone: string; zone_ref?: string } | null;
+  servers: StackServer[];
+}
+
+export interface ResourceChange { address: string; type: string; action: "add" | "change" | "destroy" | "replace" }
+export interface PlanChanges { summary?: { add: number; change: number; destroy: number; replace: number; total: number }; resources?: ResourceChange[] }
+
+export interface InfraRun {
+  id: string;
+  stack_id: string;
+  kind: "plan" | "apply";
+  mode: "apply" | "destroy";
+  status: InfraRunStatus;
+  phase: string | null;
+  requested_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  plan_run_id: string | null;
+  changes: PlanChanges;
+  error_summary: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  has_plan_file: boolean;
+  log?: string;
+}
+
+export interface InfraStackSummary {
+  id: string;
+  client_id: string;
+  client_name: string;
+  name: string;
+  provider: CloudProvider;
+  provider_label: string;
+  region: string;
+  tier: number;
+  environment: Environment;
+  status: StackStatus;
+  cloud_account_id: string;
+  cloud_account_name: string;
+  servers: number;
+  site_name: string | null;
+  deployment_id: string | null;
+  deployment_site: string | null;
+  applied_at: string | null;
+  created_at: string;
+  updated_at: string;
+  active_run: InfraRun | null;
+  approvable: { run_id: string; needs_admin: string | null; stale: boolean; summary: PlanChanges["summary"] } | null;
+}
+
+export interface InfraStack extends InfraStackSummary {
+  spec: StackSpecIn;
+  outputs: { servers?: Record<string, { id: string; public_ip: string; private_ip: string }>; dns_fqdn?: string };
+  state_key: string;
+  always_ssh_cidrs: string[];
+  runs: InfraRun[];
+  terraform_version: string;
+}

@@ -98,6 +98,7 @@ def create_deployment(
     client_id = body.pop("client_id", None)
     raw_creds = body.pop("backup_credentials", None)
     project_id, stage_id = body.pop("project_id", None) or None, body.pop("stage_id", None) or None
+    infra_stack_id = body.pop("infra_stack_id", None) or None
     try:
         client = get_client_or_404(db, uuid.UUID(str(client_id)))
     except ValueError:
@@ -124,6 +125,19 @@ def create_deployment(
     except ValueError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Bad project or stage") from None
 
+    stack = None
+    if infra_stack_id:  # Phase 13: servers built by Terraform; link the stack so later applies update the IPs
+        from app.models.iac import InfraStack  # noqa: PLC0415
+
+        try:
+            stack = db.get(InfraStack, uuid.UUID(str(infra_stack_id)))
+        except ValueError:
+            stack = None
+        if stack is None or stack.client_id != client.id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="That infrastructure stack isn't this client's")
+        if stack.deployment_id is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail="That infrastructure stack already has a deployment")
+
     dep = Deployment(
         client_id=client.id,
         name=spec.name,
@@ -142,6 +156,8 @@ def create_deployment(
     dep.servers = [Server(**s.model_dump(mode="json")) for s in spec.servers]
     db.add(dep)
     db.flush()
+    if stack is not None:
+        stack.deployment_id = dep.id
 
     if creds:
         for kind, name, value in (
@@ -156,7 +172,7 @@ def create_deployment(
     audit.record(
         db, AuditAction.DEPLOYMENT_CREATED, actor=user, target_type="deployment", target_id=str(dep.id),
         details={"client": client.code, "site_name": dep.site_name, "tier": dep.tier, "servers": len(dep.servers),
-                 "warnings": len(result.warnings)},
+                 "warnings": len(result.warnings), "infra_stack": str(stack.id) if stack else None},
         request=request,
     )
     db.commit()

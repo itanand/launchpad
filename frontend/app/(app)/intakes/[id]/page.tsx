@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Rocket, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, Cloud, Rocket, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
@@ -76,9 +76,15 @@ export default function IntakePage({ params }: { params: Promise<{ id: string }>
       <TierCards
         rec={i.recommendation}
         action={(t) => (
-          <LinkButton href={`/deployments/new?intake=${i.id}&tier=${t}`} variant={t === i.recommendation.recommended_tier ? "primary" : "secondary"} className="w-full">
-            <Rocket className="size-4" /> Create Tier {t} deployment
-          </LinkButton>
+          <div className="space-y-2">
+            <LinkButton href={`/deployments/new?intake=${i.id}&tier=${t}`} variant={t === i.recommendation.recommended_tier ? "primary" : "secondary"} className="w-full">
+              <Rocket className="size-4" /> Create Tier {t} deployment
+            </LinkButton>
+            <LinkButton href={`/infrastructure/new?client=${i.client_id}&intake=${i.id}&tier=${t}`} variant="ghost" size="sm" className="w-full"
+              title="Create the servers with Terraform in the client's AWS, Azure or Google Cloud account first">
+              <Cloud className="size-4" /> Build the servers in the cloud
+            </LinkButton>
+          </div>
         )}
       />
     </>

@@ -14,10 +14,13 @@ x-backend: &backend
     # client IP. Safe because :8000 binds to 127.0.0.1 and nginx overwrites the header.
     FORWARDED_ALLOW_IPS: "*"
     SSH_KNOWN_HOSTS_FILE: /data/known_hosts
+    # Phase 13: Terraform providers are downloaded once and kept in the tfplugins volume.
+    TERRAFORM_PLUGIN_CACHE_DIR: /var/cache/terraform-plugins
   restart: unless-stopped
   volumes:
     - ./ansible:/ansible:ro
     - ./templates:/templates:ro
+    - ./terraform:/terraform:ro
 
 services:
   postgres:
@@ -70,8 +73,10 @@ services:
     volumes:
       - ./ansible:/ansible:ro
       - ./templates:/templates:ro
+      - ./terraform:/terraform:ro
       # Client servers' SSH host keys (trust on first use) must survive restarts.
       - sshdata:/data
+      - tfplugins:/var/cache/terraform-plugins
     depends_on:
       backend:
         condition: service_healthy
@@ -104,3 +109,4 @@ volumes:
   pgdata:
   redisdata:
   sshdata:
+  tfplugins:

@@ -42,6 +42,16 @@ class AuditAction:
     INCIDENT_ACKNOWLEDGED = "incident.acknowledged"
     INCIDENT_RESOLVED = "incident.resolved"
     INCIDENT_NOTE_ADDED = "incident.note_added"
+    CLOUD_ACCOUNT_CREATED = "cloud_account.created"
+    CLOUD_ACCOUNT_UPDATED = "cloud_account.updated"
+    CLOUD_ACCOUNT_DELETED = "cloud_account.deleted"
+    INFRA_STACK_CREATED = "infra_stack.created"
+    INFRA_STACK_UPDATED = "infra_stack.updated"
+    INFRA_STACK_DELETED = "infra_stack.deleted"
+    INFRA_PLAN_STARTED = "infra.plan_started"
+    INFRA_APPROVED = "infra.approved"
+    INFRA_CODE_DOWNLOADED = "infra.code_downloaded"
+    INFRA_LOG_DOWNLOADED = "infra.log_downloaded"
 
 
 def record(

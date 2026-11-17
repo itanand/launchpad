@@ -23,7 +23,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import { TIER_INFO, TierDiagram } from "@/components/TierDiagram";
 import { Alert, Badge, Button, Card, Field, Input, Kbd, Select, Spinner, Toggle, cx } from "@/components/ui";
-import { ApiError, clientsApi, deploymentsApi, intakesApi, inventoryApi } from "@/lib/api";
+import { ApiError, clientsApi, deploymentsApi, iacApi, intakesApi, inventoryApi } from "@/lib/api";
 import type { BackupFrequency, Client, Environment, Issue, Meta, ServerRole, Tier, ValidationResult } from "@/lib/types";
 
 /* ------------------------------------------------------------------ form model */
@@ -350,6 +350,21 @@ function Wizard() {
       .catch(() => setUploadMsg({ tone: "error", text: "Couldn't load the sizing intake." }));
   }, [intakeId, intakeTier]);
 
+  // Pre-fill from a built infrastructure stack (Phase 13): /deployments/new?stack=<id>. Servers come with IPs.
+  const stackId = params.get("stack");
+  const [infraStackId, setInfraStackId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!stackId) return;
+    iacApi
+      .deploymentPrefill(stackId)
+      .then((p) => {
+        setForm((f) => ({ ...fromUpload(f, p.data), client_id: p.client_id, name: f.name || p.name }));
+        setInfraStackId(p.infra_stack_id);
+        setUploadMsg({ tone: "success", text: `Pre-filled from the infrastructure stack "${p.name}": tier and the servers Terraform built, with their IPs.` });
+      })
+      .catch((e) => setUploadMsg({ tone: "error", text: e instanceof ApiError ? e.message : "Couldn't load the infrastructure stack." }));
+  }, [stackId]);
+
   // Live validation, debounced.
   const payload = useMemo(() => toPayload(form), [form]);
   useEffect(() => {
@@ -413,7 +428,7 @@ function Wizard() {
     setSaving(true);
     setSaveError(null);
     try {
-      const dep = await deploymentsApi.create(toPayload(form));
+      const dep = await deploymentsApi.create({ ...toPayload(form), ...(infraStackId ? { infra_stack_id: infraStackId } : {}) });
       router.push(`/deployments/${dep.id}?created=1`);
     } catch (e) {
       if (e instanceof ApiError) {
@@ -447,7 +462,7 @@ function Wizard() {
         <Stepper step={step} onJump={(s) => setStep(s)} errorSteps={errorSteps} />
       </div>
 
-      {intakeId && uploadMsg && step !== 2 && (
+      {(intakeId || stackId) && uploadMsg && step !== 2 && (
         <Alert tone={uploadMsg.tone} className="mb-6">
           {uploadMsg.text}
         </Alert>

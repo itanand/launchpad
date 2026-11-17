@@ -358,3 +358,41 @@ Manual (three test servers with agents installed; `docker compose logs beat` sho
    next minute). **Audit log** shows the rule changes, acknowledgements and resolutions.
 9. On a server page, the History charts match the Collected data table; the dashed lines are the
    client's thresholds.
+
+## Phase 13 — Cloud infrastructure as code
+
+Automated (`backend/tests/test_phase13_iac.py`, Terraform replaced by a fake that records calls):
+- [x] Roots and modules share one variable interface; provider pins match `terraform/versions.json` and the
+      Dockerfile's Terraform; the SSH rule is never open to the world
+- [x] Cloud accounts: per-cloud validation (key formats, service account JSON, project match), secret
+      encrypted, never returned or audited in clear, kept on update without a new one
+- [x] Stack validation: tier layout (same rules as inventories), duplicate hostnames, 0.0.0.0/0 SSH refused,
+      private network only, DNS record inside its zone, Azure/GCP zone reference, disk minimum, account owner
+- [x] Rendering: everything except `terraform.tfvars.json` and `backend.hcl` is the repo's code byte for byte;
+      values (prefix, CIDRs incl. Launchpad's, servers, DNS, client key); GCP labels cleaned; no credential in
+      any file or the download
+- [x] Plan: init/plan/show called with the backend config; credentials only in the environment, which has
+      none of Launchpad's own variables; secret masked in the log; data reads don't count as changes; plan
+      file stored encrypted
+- [x] Approval: refused after the stack changed, twice, with nothing to change; admin needed for production,
+      replace and destroy; applies exactly the saved plan once; outputs stored; wizard pre-fill; deployment
+      linked; later IP changes copied to its servers
+- [x] Destroy: engineers can't plan it; removal refused while resources exist, allowed once destroyed
+- [x] Failures (init, apply) end cleanly; a second run is refused while one is active; an apply without an
+      approval is refused by the executor; a run left by a dead worker stops blocking after 2 h
+- [x] Stack from a sizing intake picks the cheapest fitting instance from the price catalog
+
+Manual (a throwaway account per cloud; set `IAC_SSH_ALLOWED_CIDRS` to Launchpad's egress IP):
+1. `docker compose exec worker sh /terraform/validate.sh` passes (fmt, init with the pinned providers,
+   validate) for aws, azure and gcp.
+2. Create the state bucket and credential (docs/cloud-accounts.md); add the account under Infrastructure.
+3. New stack, Tier 1, a small instance type: Plan. The log streams; the plan lists the VPC/network, firewall,
+   key pair, instance, IP. Approve: the apply completes and the IP appears.
+4. **Create the deployment** from the stack: the wizard has the server and its IP. Preflight passes (SSH works
+   with the client key, no manual authorized_keys step); plan and install Frappe.
+5. Plan again with no changes: "no changes", nothing to approve.
+6. Tier 2: the DB server has no public 3306/6379; the app server reaches MariaDB over the private IP.
+7. Change an instance type: the plan shows update (or replace) and replace needs an admin.
+8. As admin: Plan destroy → approve. Everything is gone in the console; the state bucket keeps the history.
+9. Download the Terraform project, run `terraform init -backend-config=backend.hcl && terraform plan` with
+   the client's credential: it reads the same state and shows no changes.

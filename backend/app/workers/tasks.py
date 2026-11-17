@@ -158,3 +158,22 @@ def notify_incident(incident_id: str, kind: str) -> int:
 def enqueue_notification(incident_id: uuid.UUID, kind: str) -> str:
     """Queue an incident notification. Patched in tests."""
     return notify_incident.apply_async(args=[str(incident_id), kind], retry=False).id
+
+
+@celery_app.task(name="launchpad.infra_run", acks_late=False)
+def infra_run(run_id: str) -> str:
+    """Terraform plan, or apply of an approved plan. Not acks_late: never apply twice unasked."""
+    from app.models.iac import InfraRun  # noqa: PLC0415
+    from app.services import iac  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(InfraRun, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        iac.execute(db, run)
+        return run.status
+
+
+def enqueue_infra(run_id: uuid.UUID) -> str:
+    """Queue a Terraform run. Patched in tests."""
+    return infra_run.apply_async(args=[str(run_id)], retry=False).id

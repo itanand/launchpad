@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     slack_webhook_url: str = ""
 
+    # Phase 13 infrastructure as code. Terraform runs in the worker; providers are cached between runs.
+    terraform_dir: Path = _ROOT / "terraform"
+    terraform_binary: str = "terraform"
+    terraform_plugin_cache_dir: str = ""
+    # Launchpad's own egress addresses (comma-separated CIDRs), always allowed to SSH to stack servers.
+    iac_ssh_allowed_cidrs: str = ""
+
     # Claude-assisted intake (Phase 7). Empty key: the SDK falls back to its own credential
     # lookup (ANTHROPIC_API_KEY env var, auth token, `ant auth login` profile).
     anthropic_api_key: str = ""

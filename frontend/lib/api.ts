@@ -1,5 +1,11 @@
 import type {
   AlertRule,
+  CloudAccount,
+  IacMeta,
+  InfraRun,
+  InfraStack,
+  InfraStackSummary,
+  StackSpecIn,
   AuditPage,
   IncidentDetail,
   IncidentPage,
@@ -235,4 +241,28 @@ export const alertsApi = {
     api<{ changed: string[]; rules: AlertRule[] }>("/alerts/rules", json("PUT", { client_id: clientId ?? null, rules })),
   test: (clientId?: string) => api<{ results: NotifyResult[] }>("/alerts/test-notification", json("POST", { client_id: clientId ?? null })),
   evaluate: () => api<{ opened: number; updated: number; reopened: number; resolved: number; escalated: number; notifications: number }>("/alerts/evaluate", { method: "POST" }),
+};
+
+export const iacApi = {
+  meta: () => api<IacMeta>("/infra/meta"),
+  accounts: (clientId: string) => api<CloudAccount[]>(`/clients/${clientId}/cloud-accounts`),
+  createAccount: (clientId: string, data: unknown) => api<CloudAccount>(`/clients/${clientId}/cloud-accounts`, json("POST", data)),
+  updateAccount: (id: string, data: unknown) => api<CloudAccount>(`/cloud-accounts/${id}`, json("PUT", data)),
+  deleteAccount: (id: string) => api<void>(`/cloud-accounts/${id}`, { method: "DELETE" }),
+  stacks: (clientId?: string) => api<InfraStackSummary[]>(`/infra/stacks${query({ client_id: clientId })}`),
+  stack: (id: string) => api<InfraStack>(`/infra/stacks/${id}`),
+  validate: (clientId: string, spec: StackSpecIn, stackId?: string) =>
+    api<{ valid: boolean; errors: Issue[] }>("/infra/stacks/validate", json("POST", { ...spec, client_id: clientId, stack_id: stackId ?? null })),
+  fromIntake: (intakeId: string, accountId: string, region?: string, tier?: number) =>
+    api<StackSpecIn & { priced: boolean }>(`/infra/stacks/from-intake${query({ intake: intakeId, account: accountId, region, tier })}`),
+  create: (clientId: string, spec: StackSpecIn) => api<InfraStack>("/infra/stacks", json("POST", { ...spec, client_id: clientId })),
+  update: (id: string, spec: StackSpecIn) => api<InfraStack>(`/infra/stacks/${id}`, json("PUT", spec)),
+  remove: (id: string) => api<void>(`/infra/stacks/${id}`, { method: "DELETE" }),
+  plan: (id: string, mode: "apply" | "destroy" = "apply") => api<InfraRun>(`/infra/stacks/${id}/plan?mode=${mode}`, { method: "POST" }),
+  approve: (runId: string) => api<InfraRun>(`/infra/runs/${runId}/approve`, { method: "POST" }),
+  run: (runId: string) => api<InfraRun & { stack: InfraStackSummary }>(`/infra/runs/${runId}`),
+  streamUrl: (runId: string) => `/api/infra/runs/${runId}/stream`,
+  logUrl: (runId: string) => `/api/infra/runs/${runId}/log`,
+  zipUrl: (id: string) => `/api/infra/stacks/${id}/terraform.zip`,
+  deploymentPrefill: (id: string) => api<{ client_id: string; name: string; infra_stack_id: string; data: Record<string, unknown> }>(`/infra/stacks/${id}/deployment-prefill`),
 };

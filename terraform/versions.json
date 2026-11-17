@@ -1,0 +1,9 @@
+{
+  "_comment": "Single source for Terraform and provider versions. Roots pin these exactly; the backend Dockerfile installs this Terraform. Tests check they agree.",
+  "terraform": "1.17.1",
+  "providers": {
+    "aws": {"source": "hashicorp/aws", "version": "6.71.0"},
+    "azure": {"source": "hashicorp/azurerm", "version": "5.12.0"},
+    "gcp": {"source": "hashicorp/google", "version": "8.10.0"}
+  }
+}
