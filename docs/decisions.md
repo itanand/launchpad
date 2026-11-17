@@ -489,3 +489,56 @@ to those servers. A second setup on an already-used server should get a new benc
   another bench. **Actually installing a second bench next to a running one is not built yet**: the
   install roles assume a fresh server (they set the MariaDB root password, change the firewall, use fixed
   Redis ports and run `bench setup production`), so each needs a careful "shared server" mode first.
+
+### D22. Central monitoring dashboard, alerts and incidents (Phase 10, 2026-11-17)
+
+Asked for by the user ("complete the central monitoring dashboard and alerts and incidents"). The
+thresholds, notification default and reopen window below are *defaults chosen by Claude; confirm.*
+
+- **Dashboard**: `/monitoring` is now the central dashboard (`GET /api/monitoring/overview`, one call,
+  optional client filter): totals, active incidents, server health with 6 h CPU/memory sparklines (10-min
+  buckets from raw samples), site health, backups, workers and scheduler. Agent registration/rotation
+  moved to `/monitoring/agents`. Server pages gained history charts (CPU, memory, disk, network, queue
+  backlog, errors) with the client's thresholds as dashed lines; the sample table stays as the table
+  view. Charts are plain SVG (no chart library added).
+- **Rules** (`app/services/alerts.py` `RULES`, fixed in code; thresholds editable):
+
+  | Rule | Warning | Critical | Window |
+  |---|---|---|---|
+  | Agent not reporting (min since last report) | 5 | 15 | - |
+  | CPU (average) | 85% | 95% | 10 min |
+  | Memory (average) | 90% | 97% | 10 min |
+  | Disk / (latest) | 80% | 90% | - |
+  | Service down (MariaDB/Redis/Nginx/Supervisor down in every sample) | - | always | 3 min |
+  | Frappe probe not reporting (min) | 20 | 60 | - |
+  | Workers | a suspended worker | none running | - |
+  | Queue backlog (jobs waiting) | 100 | 500 | - |
+  | Failed jobs in RQ's registry | 25 | off | - |
+  | Long-running jobs (> 10 min) | 1 | 5 | - |
+  | Scheduler (min since last job; disabled/paused critical, maintenance warning) | 30 | 60 | - |
+  | Application errors in the last hour | 10 | 50 | - |
+  | Failed scheduled jobs in a day | 3 | off | - |
+  | Backups (any failing backup check) | off by default | fail | - |
+
+  Backup warnings are off by default so "offsite not configured" doesn't open an incident on every site.
+- **Scopes**: per rule, for all clients (admins) or one client (any engineer), like integration settings.
+  A client row replaces the all-clients row; missing rows use the defaults. Every change is audited with
+  before/after (`alert.rules_updated`). Notification settings are integration settings (already audited).
+- **Evaluation**: Celery beat `launchpad.evaluate_alerts` every 60 s (also "Evaluate alerts now"). It
+  reads only what agents already stored and never connects to servers. No fresh data = unknown: an open
+  incident stays open rather than resolving on silence (the heartbeat and probe rules cover silence).
+- **Deduplication and lifecycle**: one unresolved incident per fingerprint (`rule:kind:id`, per service
+  for service-down). Repeats count occurrences and refresh value/evidence; severity changes are timeline
+  events. Clears: auto-resolved. Back within **30 minutes**: the same incident reopens (flapping); later:
+  a new incident. Rule turned off, agent revoked or target removed: resolved with that reason. Engineers
+  acknowledge, add notes and resolve by hand; a manual resolve while the condition holds reopens at the
+  next evaluation. An acknowledged incident stays acknowledged if it escalates (it is still notified).
+- **Evidence**: each open/escalate/reopen event stores a snapshot (the samples in the window, service
+  states, agent last error, queues/workers/failed jobs, scheduler state, latest errors, backup checks);
+  the incident keeps the latest one. Server text was already masked at ingestion.
+- **Notifications**: email (SMTP, starttls/ssl/none) and Slack (incoming webhook, https only), set under
+  "Alert notifications" in Settings or per client. The SMTP password and webhook are encrypted secrets;
+  reads are audited and they are masked out of stored errors. Sent by a Celery task after commit: opened,
+  escalated and reopened incidents at or above `ALERT_NOTIFY_MIN_SEVERITY` (**default critical**), and
+  the resolution of any incident that was sent. Each attempt is a `notified` / `notify_failed` timeline
+  event. Not built: maintenance windows/silences, on-call routing, repeat reminders.

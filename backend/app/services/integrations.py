@@ -28,6 +28,7 @@ class Key:
     help: str = ""
     min: int | None = None  # set for whole-number settings
     max: int | None = None
+    choices: tuple[str, ...] | None = None
 
 
 KEYS: list[Key] = [
@@ -54,6 +55,20 @@ KEYS: list[Key] = [
         "1-90; default 7.", 1, 90),
     Key("MONITORING_ROLLUP_RETENTION_DAYS", "Keep hourly rollups (days)", "Monitoring", False, "monitoring_rollup_retention_days",
         "7-730; default 90.", 7, 730),
+    Key("ALERT_NOTIFY_MIN_SEVERITY", "Notify from severity", "Alert notifications", False, "alert_notify_min_severity",
+        "warning or critical (default). Resolutions are sent for every incident that was notified.",
+        choices=("warning", "critical")),
+    Key("ALERT_EMAIL_TO", "Alert email recipients", "Alert notifications", False, "alert_email_to",
+        "Comma-separated addresses. Email is sent only when this and the SMTP host are set."),
+    Key("SMTP_HOST", "SMTP host", "Alert notifications", False, "smtp_host"),
+    Key("SMTP_PORT", "SMTP port", "Alert notifications", False, "smtp_port", "Default 587.", 1, 65535),
+    Key("SMTP_SECURITY", "SMTP security", "Alert notifications", False, "smtp_security",
+        "starttls (default), ssl or none.", choices=("starttls", "ssl", "none")),
+    Key("SMTP_USERNAME", "SMTP username", "Alert notifications", False, "smtp_username"),
+    Key("SMTP_PASSWORD", "SMTP password", "Alert notifications", True, "smtp_password"),
+    Key("SMTP_FROM", "From address", "Alert notifications", False, "smtp_from", "Default: the SMTP username."),
+    Key("SLACK_WEBHOOK_URL", "Slack incoming webhook URL", "Alert notifications", True, "slack_webhook_url",
+        "https://hooks.slack.com/services/... (any Slack-compatible webhook works)."),
 ]
 BY_NAME = {k.name: k for k in KEYS}
 
@@ -129,6 +144,10 @@ def update(db: Session, client_id: uuid.UUID | None, values: dict[str, str | Non
         if val and k.min is not None:
             if not val.isdigit() or not k.min <= int(val) <= (k.max or int(val)):
                 raise SettingError(f"{k.label} must be a whole number from {k.min} to {k.max}")
+        if val and k.choices is not None:
+            val = val.lower()
+            if val not in k.choices:
+                raise SettingError(f"{k.label} must be one of: {', '.join(k.choices)}")
         row = _row(db, name, client_id)
         if not val:
             if row is not None:

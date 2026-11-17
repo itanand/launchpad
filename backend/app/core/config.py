@@ -52,6 +52,17 @@ class Settings(BaseSettings):
     monitoring_rollup_retention_days: int = 90
     monitoring_frappe_interval_seconds: int = 300
 
+    # Alert notifications (all overridable in Settings / per client). Email needs host + recipients.
+    alert_notify_min_severity: str = "critical"
+    alert_email_to: str = ""
+    smtp_host: str = ""
+    smtp_port: str = ""
+    smtp_security: str = "starttls"
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    slack_webhook_url: str = ""
+
     # Claude-assisted intake (Phase 7). Empty key: the SDK falls back to its own credential
     # lookup (ANTHROPIC_API_KEY env var, auth token, `ant auth login` profile).
     anthropic_api_key: str = ""

@@ -23,5 +23,7 @@ celery_app.conf.update(
         "refresh-pricing-daily": {"task": "launchpad.refresh_pricing", "schedule": 24 * 3600, "kwargs": {"only_stale": True}},
         # Phase 10: hourly metric rollups + retention purge.
         "monitoring-maintenance-hourly": {"task": "launchpad.monitoring_maintenance", "schedule": 3600},
+        # Phase 10 alerts: evaluate every rule, open/update/resolve incidents, queue notifications.
+        "evaluate-alerts-minutely": {"task": "launchpad.evaluate_alerts", "schedule": 60, "options": {"expires": 55}},
     },
 )

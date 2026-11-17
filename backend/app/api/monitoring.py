@@ -58,6 +58,14 @@ def _agent_out(db, s: Server, agent: MonitoringAgent | None) -> dict:
     }
 
 
+@router.get("/monitoring/overview")
+def overview(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None = None):
+    """Central dashboard: infrastructure totals, server/site/backup/worker health and active incidents."""
+    from app.services import overview as svc  # noqa: PLC0415
+
+    return svc.build(db, client_id)
+
+
 @router.get("/monitoring/agents")
 def list_agents(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None = None):
     """Every server with its agent state, latest sample and effective monitoring configuration."""

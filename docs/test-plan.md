@@ -320,3 +320,41 @@ Manual (on a test server Launchpad installed, with the agent from **Install / up
 4. Trigger an error (e.g. a bad API call) and check it shows under Recent application errors.
 5. `bench update` (or install an app): the Version history lists the change.
 6. Set a client's probe interval to 60 s: the next report switches.
+
+## Phase 10 — Central monitoring dashboard, alerts and incidents
+
+Automated (`backend/tests/test_phase10_alerts.py`):
+- [x] CPU rule: a warning opens an incident; repeats are deduplicated (occurrences counted); escalation to
+      critical is an event and a notification; clearing resolves automatically; returning within 30 min
+      reopens the same incident; after the window a new one opens
+- [x] No data leaves an incident open; turning a rule off resolves it as "no longer evaluated"
+- [x] Service down only when down in every sample in the window, one incident per service
+- [x] Agent heartbeat critical after 15 min; revoking the agent resolves it
+- [x] Frappe and backup rules: no workers, backlog, scheduler disabled, errors/hour, failing backups;
+      a stale probe makes them unknown and fires the probe rule
+- [x] Thresholds: engineers can't change all-clients rules; validation (warn ≤ crit, 0-100 for %, window
+      1-60, something must be able to fire); a client row overrides the all-clients row until reset; state
+      rules ignore threshold input; changes audited with before/after
+- [x] Incidents API: list/filters/counts, acknowledge (once), notes, manual resolve, reopen when still
+      firing, all audited
+- [x] Notifications: below min severity not sent; resolution only after a sent notification; per-channel
+      result recorded on the timeline; Slack webhook and SMTP password masked out of stored errors; test
+      endpoint audited; nothing sent when no channel is configured
+- [x] Overview: totals, agent states, 6 h sparklines, benches, sites, backups, incidents; client filter
+
+Manual (three test servers with agents installed; `docker compose logs beat` shows
+`launchpad.evaluate_alerts` every minute):
+1. **Monitoring** shows all three servers Online with sparklines, plus sites with versions, backups and
+   workers. Compare CPU/memory/disk with `top`, `free -m`, `df -h /`.
+2. **Settings → Alert notifications**: set recipients + SMTP, and a Slack webhook. **Alert rules → Send
+   a test**: both arrive.
+3. `stress-ng --cpu 0 --timeout 15m` on one server: within ~10 min a CPU incident opens (warning, then
+   critical) and email/Slack arrive for critical. Stop it: the incident resolves and "Resolved" is sent.
+4. `sudo systemctl stop redis-server` for 4 minutes: "redis down" opens; start it again: it resolves.
+5. Fill the disk past 90% (`fallocate -l <size> /tmp/fill`): Disk critical. Remove the file.
+6. `bench --site <site> disable-scheduler`: within 5-10 min the Scheduler incident opens.
+7. `systemctl stop launchpad-agent` for 16 min: "Agent not reporting" opens critical.
+8. Acknowledge one incident with a note; resolve another by hand while it still fires (it reopens at the
+   next minute). **Audit log** shows the rule changes, acknowledgements and resolutions.
+9. On a server page, the History charts match the Collected data table; the dashed lines are the
+   client's thresholds.

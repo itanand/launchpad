@@ -1,3 +1,4 @@
+from app.models.alerting import AlertRuleSetting, Incident, IncidentEvent
 from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.client import Client
@@ -24,6 +25,9 @@ from app.models.server import Server
 from app.models.user import User
 
 __all__ = [
+    "AlertRuleSetting",
+    "Incident",
+    "IncidentEvent",
     "AuditLog",
     "Base",
     "Client",

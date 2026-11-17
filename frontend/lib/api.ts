@@ -1,5 +1,11 @@
 import type {
+  AlertRule,
   AuditPage,
+  IncidentDetail,
+  IncidentPage,
+  MonitoringOverview,
+  NotifyResult,
+  RuleValues,
   CatalogStatus,
   CostEstimate,
   Client,
@@ -205,4 +211,28 @@ export const monitoringApi = {
   metrics: (serverId: string, range: string) => api<MetricHistory>(`/servers/${serverId}/metrics?range=${range}`),
   frappe: (clientId?: string) => api<FrappeOverview>(`/monitoring/frappe${clientId ? `?client_id=${clientId}` : ""}`),
   serverFrappe: (serverId: string) => api<ServerFrappe>(`/servers/${serverId}/frappe`),
+  overview: (clientId?: string) => api<MonitoringOverview>(`/monitoring/overview${clientId ? `?client_id=${clientId}` : ""}`),
+};
+
+function query(params: Record<string, string | number | undefined | null>) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  return q.size ? `?${q}` : "";
+}
+
+export const incidentsApi = {
+  list: (params: { status?: string; severity?: string; client_id?: string; deployment_id?: string; server_id?: string; limit?: number; offset?: number }) =>
+    api<IncidentPage>(`/incidents${query(params)}`),
+  get: (id: string) => api<IncidentDetail>(`/incidents/${id}`),
+  acknowledge: (id: string, note?: string) => api<IncidentDetail>(`/incidents/${id}/acknowledge`, json("POST", { note: note || null })),
+  resolve: (id: string, note?: string) => api<IncidentDetail>(`/incidents/${id}/resolve`, json("POST", { note: note || null })),
+  note: (id: string, note: string) => api<IncidentDetail>(`/incidents/${id}/notes`, json("POST", { note })),
+};
+
+export const alertsApi = {
+  rules: (clientId?: string) => api<{ client_id: string | null; rules: AlertRule[] }>(`/alerts/rules${query({ client_id: clientId })}`),
+  putRules: (rules: Record<string, Partial<RuleValues> | null>, clientId?: string) =>
+    api<{ changed: string[]; rules: AlertRule[] }>("/alerts/rules", json("PUT", { client_id: clientId ?? null, rules })),
+  test: (clientId?: string) => api<{ results: NotifyResult[] }>("/alerts/test-notification", json("POST", { client_id: clientId ?? null })),
+  evaluate: () => api<{ opened: number; updated: number; reopened: number; resolved: number; escalated: number; notifications: number }>("/alerts/evaluate", { method: "POST" }),
 };

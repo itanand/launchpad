@@ -5,11 +5,13 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 
 import { BackupDetail } from "@/components/BackupHealth";
+import { LineChart, type Threshold } from "@/components/charts";
 import { BenchDetail, CheckList, SiteDetail } from "@/components/FrappeHealth";
+import { IncidentTable } from "@/components/incidents";
 import { AgentStateBadge, ServiceChips, ago, pct, rate } from "@/components/monitoring";
 import { Alert, Badge, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
-import { ApiError, monitoringApi } from "@/lib/api";
-import type { MetricHistory, MetricPoint, MonitoredServer, RollupPoint, ServerFrappe } from "@/lib/types";
+import { ApiError, alertsApi, incidentsApi, monitoringApi } from "@/lib/api";
+import type { AlertRule, Incident, MetricHistory, MetricPoint, MonitoredServer, RollupPoint, ServerFrappe } from "@/lib/types";
 
 const RANGES = ["1h", "6h", "24h", "7d", "30d", "90d"];
 
@@ -20,12 +22,19 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
   const [hist, setHist] = useState<MetricHistory | null>(null);
   const [fr, setFr] = useState<ServerFrappe | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [rules, setRules] = useState<AlertRule[]>([]);
 
   const load = useCallback(() => {
     monitoringApi.agent(id).then(setSrv).catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load the server"));
     monitoringApi.metrics(id, range).then(setHist).catch(() => setHist(null));
     monitoringApi.serverFrappe(id).then(setFr).catch(() => setFr(null));
+    incidentsApi.list({ server_id: id, status: "active" }).then((r) => setIncidents(r.incidents)).catch(() => setIncidents([]));
   }, [id, range]);
+  const clientId = srv?.client_id;
+  useEffect(() => {
+    if (clientId) alertsApi.rules(clientId).then((r) => setRules(r.rules)).catch(() => setRules([]));
+  }, [clientId]);
   useEffect(() => {
     load();
     const t = setInterval(load, 30000);
@@ -37,6 +46,17 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
   const l = srv.latest;
   const a = srv.agent;
   const points = [...(hist?.points ?? [])].reverse();
+  const hourly = hist?.resolution === "hourly";
+  const asc = hist?.points ?? [];
+  const times = asc.map((p) => new Date(hourly ? (p as RollupPoint).hour : (p as MetricPoint).collected_at).getTime());
+  const col = (raw: keyof MetricPoint, roll: keyof RollupPoint) =>
+    asc.map((p) => ((hourly ? (p as RollupPoint)[roll] : (p as MetricPoint)[raw]) as number | null) ?? null);
+  const limits = (key: string): Threshold[] => {
+    const r = rules.find((x) => x.key === key)?.effective;
+    if (!r?.enabled) return [];
+    return [...(r.warn_enabled && r.warn !== null ? [{ value: r.warn, level: "warning" as const }] : []), ...(r.crit !== null ? [{ value: r.crit, level: "critical" as const }] : [])];
+  };
+  const pctFmt = (v: number) => `${v.toFixed(0)}%`;
 
   return (
     <>
@@ -101,6 +121,41 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
         </Card>
       </div>
 
+      {incidents.length > 0 && (
+        <Card className="mb-6 overflow-hidden">
+          <CardHeader title="Active incidents" description="On this server and its sites" />
+          <IncidentTable incidents={incidents} showClient={false} />
+        </Card>
+      )}
+
+      <Card className="mb-6 overflow-hidden">
+        <CardHeader
+          title="History"
+          description={hist ? `${hourly ? "Hourly averages (disk: hourly max)" : "Every sample"} · dashed lines are this client's alert thresholds` : undefined}
+          action={
+            <div className="flex gap-1">
+              {RANGES.map((r) => (
+                <button key={r} onClick={() => setRange(r)} className={cx("rounded-md px-2.5 py-1 text-xs font-medium", r === range ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100")}>{r}</button>
+              ))}
+            </div>
+          }
+        />
+        <div className="grid gap-6 p-6 md:grid-cols-2">
+          <LineChart title="CPU" times={times} series={[{ name: "CPU", values: col("cpu_pct", "cpu_avg") }]} format={pctFmt} yMax={100} thresholds={limits("cpu")} />
+          <LineChart title="Memory" times={times} series={[{ name: "Memory", values: col("mem_used_pct", "mem_avg") }]} format={pctFmt} yMax={100} thresholds={limits("memory")} />
+          <LineChart title="Disk /" times={times} series={[{ name: "Disk", values: col("disk_used_pct", "disk_max") }]} format={pctFmt} yMax={100} thresholds={limits("disk")} />
+          <LineChart title="Network" times={times} series={[{ name: "in", values: col("net_rx_bps", "net_rx_avg") }, { name: "out", values: col("net_tx_bps", "net_tx_avg") }]} format={rate} />
+          {fr && fr.history.length > 0 && range !== "7d" && range !== "30d" && range !== "90d" && (
+            <>
+              <LineChart title="Jobs waiting (24 h)" times={fr.history.map((h) => new Date(h.collected_at).getTime())}
+                series={[{ name: "waiting", values: fr.history.map((h) => h.queued) }]} format={(v) => v.toFixed(0)} thresholds={limits("queue_backlog")} />
+              <LineChart title="Application errors in the last hour (24 h)" times={fr.history.map((h) => new Date(h.collected_at).getTime())}
+                series={[{ name: "errors", values: fr.history.map((h) => h.errors_last_hour) }]} format={(v) => v.toFixed(0)} thresholds={limits("app_errors")} />
+            </>
+          )}
+        </div>
+      </Card>
+
       {fr && (fr.bench || fr.sites.length > 0) && (
         <section className="mb-6 space-y-6">
           <h2 className="font-semibold text-slate-900">Frappe</h2>
@@ -134,14 +189,7 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
       <Card className="overflow-hidden">
         <CardHeader
           title="Collected data"
-          description={hist ? `${hist.points.length} ${hist.resolution === "raw" ? "samples" : "hourly rollups"}` : undefined}
-          action={
-            <div className="flex gap-1">
-              {RANGES.map((r) => (
-                <button key={r} onClick={() => setRange(r)} className={cx("rounded-md px-2.5 py-1 text-xs font-medium", r === range ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100")}>{r}</button>
-              ))}
-            </div>
-          }
+          description={hist ? `${hist.points.length} ${hist.resolution === "raw" ? "samples" : "hourly rollups"} · ${range} (the table behind the charts)` : undefined}
         />
         <div className="max-h-[28rem] overflow-auto">
           <table className="min-w-full text-sm">

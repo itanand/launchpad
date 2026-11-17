@@ -723,3 +723,168 @@ export interface ServerFrappe {
   history: { collected_at: string; queued: number; running: number; failed: number; workers: number; busy_workers: number; long_running: number; errors_last_hour: number }[];
   version_events: { site: string; app: string; old_version: string | null; new_version: string | null; note: string; at: string }[];
 }
+
+/* ------------------------------------------------------------------ central dashboard + alerts (Phase 10) */
+
+export type Severity = "warning" | "critical";
+export type IncidentStatus = "open" | "acknowledged" | "resolved";
+
+export interface IncidentCounts { critical: number; warning: number; acknowledged: number }
+export interface IncidentBrief { count: number; worst: Severity | null }
+
+export interface OverviewServer {
+  server_id: string;
+  hostname: string;
+  roles: ServerRole[];
+  environment: Environment;
+  deployment_id: string;
+  site_name: string;
+  client_id: string;
+  client_name: string;
+  state: AgentState;
+  last_heartbeat_at: string | null;
+  latest: MetricPoint | null;
+  services_down: string[];
+  spark: { start: string; bucket_minutes: number; cpu: (number | null)[]; mem: (number | null)[] };
+  incidents: IncidentBrief;
+}
+
+export interface OverviewSite {
+  id: string;
+  site_name: string;
+  deployment_id: string;
+  client_name: string;
+  server_id: string | null;
+  hostname: string | null;
+  collected_at: string | null;
+  status: HealthStatus;
+  frappe_version: string | null;
+  erpnext_version: string | null;
+  apps: number;
+  errors_last_hour: number | null;
+  problems: HealthCheck[];
+  incidents: IncidentBrief;
+}
+
+export interface OverviewBackup {
+  site_id: string;
+  site_name: string;
+  deployment_id: string;
+  client_name: string;
+  server_id: string | null;
+  status: HealthStatus;
+  database: { taken_at: string; bytes: number; integrity: string; offsite: string } | null;
+  checks: Record<string, { status: HealthStatus; detail: string; label: string }>;
+  local_bytes: number;
+  offsite_configured: boolean;
+  last_restore_test: BackupInfo["last_restore_test"];
+}
+
+export interface OverviewBench {
+  deployment_id: string;
+  site_name: string;
+  client_name: string;
+  server_id: string;
+  hostname: string | null;
+  collected_at: string | null;
+  status: HealthStatus;
+  checks: HealthCheck[];
+  workers: number;
+  busy: number;
+  suspended: number;
+  queued: number;
+  running: number;
+  failed: number;
+  long_running: number;
+  queues: { name: string; queued: number; running: number; failed: number }[];
+  schedulers: { site_name: string; status: HealthStatus; detail: string; last_run_at: string | null }[];
+}
+
+export interface MonitoringOverview {
+  generated_at: string;
+  totals: {
+    clients: number;
+    deployments: number;
+    servers: number;
+    benches: number;
+    agents: Partial<Record<AgentState, number>>;
+    sites: Partial<Record<HealthStatus, number>>;
+    backups: Partial<Record<HealthStatus, number>>;
+    incidents: IncidentCounts;
+  };
+  servers: OverviewServer[];
+  sites: OverviewSite[];
+  backups: OverviewBackup[];
+  benches: OverviewBench[];
+  incidents: { id: string; severity: Severity; status: IncidentStatus; title: string; target: string; rule: string; opened_at: string; last_seen_at: string; client_name: string | null }[];
+}
+
+export interface Incident {
+  id: string;
+  rule: string;
+  rule_label: string;
+  group: string | null;
+  unit: string;
+  severity: Severity;
+  peak_severity: Severity;
+  status: IncidentStatus;
+  title: string;
+  detail: string | null;
+  target: string;
+  value: number | null;
+  threshold: number | null;
+  client_id: string | null;
+  client_name: string | null;
+  deployment_id: string | null;
+  site_name: string | null;
+  server_id: string | null;
+  hostname: string | null;
+  site_id: string | null;
+  frappe_site: string | null;
+  opened_at: string;
+  last_seen_at: string;
+  occurrences: number;
+  reopen_count: number;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution: "auto" | "manual" | null;
+}
+
+export interface IncidentEvent {
+  id: string;
+  at: string;
+  kind: "opened" | "escalated" | "deescalated" | "reopened" | "acknowledged" | "note" | "resolved" | "notified" | "notify_failed";
+  severity: Severity | null;
+  actor_email: string | null;
+  message: string | null;
+  evidence: Record<string, unknown>;
+}
+
+export interface IncidentDetail extends Incident {
+  evidence: Record<string, unknown>;
+  events: IncidentEvent[];
+}
+
+export interface IncidentPage { total: number; counts: IncidentCounts; incidents: Incident[] }
+
+export interface RuleValues { enabled: boolean; warn_enabled: boolean; warn: number | null; crit: number | null; window_minutes: number | null }
+
+export interface AlertRule {
+  key: string;
+  label: string;
+  group: string;
+  unit: string;
+  help: string;
+  thresholds: boolean;
+  has_window: boolean;
+  max_value: number | null;
+  defaults: RuleValues;
+  effective: RuleValues;
+  source: "client" | "all clients" | "default";
+  set_here: boolean;
+  updated_at: string | null;
+}
+
+export interface NotifyResult { channel: string; ok: boolean; detail: string }

@@ -265,20 +265,23 @@ bench and S3 bucket is still to do.)
 agent-only install against a real existing server is still to do.)
 
 ### Central monitoring dashboard
-- [ ] Infrastructure overview.
-- [ ] Server health.
-- [ ] Site health.
-- [ ] Backup dashboard.
-- [ ] Worker and scheduler dashboard.
-- [ ] Historical metric charts.
+- [x] Infrastructure overview.
+- [x] Server health.
+- [x] Site health.
+- [x] Backup dashboard.
+- [x] Worker and scheduler dashboard.
+- [x] Historical metric charts.
 
 ### Alerts and incidents
-- [ ] Configurable thresholds.
-- [ ] Alert deduplication.
-- [ ] Incident lifecycle.
-- [ ] Incident timeline and evidence.
-- [ ] Email and Slack notifications.
-- [ ] Audit all monitoring configuration changes.
+- [x] Configurable thresholds.
+- [x] Alert deduplication.
+- [x] Incident lifecycle.
+- [x] Incident timeline and evidence.
+- [x] Email and Slack notifications.
+- [x] Audit all monitoring configuration changes.
+
+(Built and unit-tested, see docs/decisions.md D22. The "Done when" check on three real servers, with real
+email and Slack delivery, is still to do. See docs/test-plan.md.)
 
 ### Done when
 At least three test servers can be monitored from

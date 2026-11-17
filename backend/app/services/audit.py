@@ -36,6 +36,12 @@ class AuditAction:
     AGENT_REGISTERED = "agent.registered"
     AGENT_ROTATED = "agent.rotated"
     AGENT_REVOKED = "agent.revoked"
+    ALERT_RULES_UPDATED = "alert.rules_updated"
+    ALERT_TEST_SENT = "alert.test_sent"
+    ALERTS_EVALUATED = "alert.evaluated"
+    INCIDENT_ACKNOWLEDGED = "incident.acknowledged"
+    INCIDENT_RESOLVED = "incident.resolved"
+    INCIDENT_NOTE_ADDED = "incident.note_added"
 
 
 def record(

@@ -2,6 +2,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
+    alerts,
     audit,
     auth,
     clients,
@@ -56,4 +57,5 @@ api.include_router(integrations.router)
 api.include_router(dashboard.router)
 api.include_router(monitoring.router)
 api.include_router(projects.router)
+api.include_router(alerts.router)
 app.include_router(api)

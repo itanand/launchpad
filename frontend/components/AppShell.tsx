@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, X } from "lucide-react";
+import { Building2, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -20,6 +20,7 @@ const NAV = [
   { href: "/existing", label: "Existing setups", icon: Eye },
   { href: "/runs", label: "Runs", icon: PlayCircle },
   { href: "/monitoring", label: "Monitoring", icon: HeartPulse },
+  { href: "/incidents", label: "Incidents", icon: Siren },
   { href: "/reports", label: "Reports", icon: FileText },
 ];
 const ADMIN_NAV = [

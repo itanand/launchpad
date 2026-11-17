@@ -135,3 +135,26 @@ def monitoring_maintenance() -> dict:
 
     with SessionLocal() as db:
         return monitoring.maintenance(db)
+
+
+@celery_app.task(name="launchpad.evaluate_alerts")
+def evaluate_alerts() -> dict:
+    """Every minute: evaluate alert rules against stored monitoring data (read-only on servers)."""
+    from app.services import alerts  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        return alerts.evaluate(db)
+
+
+@celery_app.task(name="launchpad.notify_incident", acks_late=True)
+def notify_incident(incident_id: str, kind: str) -> int:
+    """Send one incident notification by email/Slack. Each attempt is recorded on the incident timeline."""
+    from app.services import notify  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        return len(notify.notify_incident(db, uuid.UUID(incident_id), kind))
+
+
+def enqueue_notification(incident_id: uuid.UUID, kind: str) -> str:
+    """Queue an incident notification. Patched in tests."""
+    return notify_incident.apply_async(args=[str(incident_id), kind], retry=False).id
