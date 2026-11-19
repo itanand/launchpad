@@ -9,9 +9,9 @@ Testers follow [user-guide.md](user-guide.md). Results go into [test-plan.md](te
 
 | # | Task | Status |
 |---|---|---|
-| 0.1 | Deploy the latest commit (Users page; no database migration). Back up the database first, keep the old code in `~/frappe-launchpad.prev`. | to do |
-| 0.2 | Smoke test: login, Users page, Dashboard, Monitoring, a public Azure price refresh. | to do |
-| 0.3 | Confirm the SSL certificate renews (`certbot renew --dry-run`; it failed on 2026-11-04 because of a Let's Encrypt-side issue). | to do |
+| 0.1 | Deploy the latest commit (Users page; no database migration). Back up the database first, keep the old code in `~/frappe-launchpad.prev`. | done 2026-11-19 (fb56fd2; backup `launchpad-20261119-050145-before-fb56fd2.sql.gz`) |
+| 0.2 | Smoke test: login, Users page, Dashboard, Monitoring, a public Azure price refresh. | partly done 2026-11-19: pages load, API healthy, no migration needed. Signed-in check of Users page by an admin still to do. |
+| 0.3 | Confirm the SSL certificate renews (`certbot renew --dry-run`; it failed on 2026-11-04 because of a Let's Encrypt-side issue). | done 2026-11-19: dry run succeeded; cert valid until 2027-02-02 |
 | 0.4 | Set alert notifications in **Settings**: SMTP for email and a Slack webhook for a test channel. | to do (needs SMTP details + webhook from you) |
 | 0.5 | Old test data (client "Launchpad Test (throwaway)"; the stale agent on ec2-15-206-174-172, silent since 2026-11-07) stays as is; testers ignore it. | decided 2026-11-19 |
 
