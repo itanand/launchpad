@@ -1,0 +1,38 @@
+# Reload nginx through systemd. If systemd can't reload it (for example nginx was started outside
+# systemd, so its PID file is missing), restart it. If that fails too, stop with nginx's own log
+# and whatever holds ports 80/443, instead of only "Job for nginx.service failed".
+# No rescue: Launchpad counts any failed task as a failed step, so results are checked instead.
+
+- name: Reload nginx
+  ansible.builtin.command:
+    cmd: systemctl reload nginx
+  register: lp_nginx_reload
+  changed_when: false
+  failed_when: false
+
+- name: Reload failed, restart nginx instead
+  ansible.builtin.command:
+    cmd: systemctl restart nginx
+  register: lp_nginx_restart
+  failed_when: false
+  when: lp_nginx_reload.rc | default(0) != 0
+
+- name: Read why nginx won't start
+  ansible.builtin.shell:
+    cmd: |
+      journalctl -u nginx -n 20 --no-pager
+      echo "--- listening on 80/443:"
+      ss -ltnp '( sport = :80 or sport = :443 )'
+  register: lp_nginx_why
+  changed_when: false
+  failed_when: false
+  when: lp_nginx_restart.rc | default(0) != 0
+
+- name: Stop if nginx won't reload or restart
+  ansible.builtin.fail:
+    msg: >-
+      nginx's configuration is valid, but systemd can't reload or restart it.
+      Common causes: another program on port 80/443, or an nginx started outside systemd
+      (stop it with "sudo nginx -s quit", then resume).
+      Details: {{ lp_nginx_why.stdout | default('') }}
+  when: lp_nginx_restart.rc | default(0) != 0
