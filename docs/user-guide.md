@@ -1,0 +1,279 @@
+# Frappe Launchpad: user guide and test walkthrough
+
+This guide walks through Launchpad in the browser, in the order a real client setup uses it. Follow it
+from top to bottom to test the whole flow. Each step says **what to do** and **what you should see**.
+If you see something else, note the step number and the page, and report it.
+
+> **Use throwaway servers only.** Never point Launchpad at a client's real server while testing.
+> Use cheap cloud VMs or local Multipass/Vagrant VMs that you can delete afterwards.
+
+---
+
+## 0. Before you start
+
+You need:
+
+| What | Details |
+|---|---|
+| Launchpad URL | <https://launchpad.8848digital.com>, or <http://localhost:3000> on your own machine (see README) |
+| An account | An admin creates it for you (section 1). Testing approvals on production needs a second, admin account. |
+| Test VMs | Ubuntu 22.04 or 24.04, **at least 2 GB RAM, 24 GB disk, 1 vCPU** (4 GB RAM recommended). Tier 1 needs 1 VM, Tier 2 needs 2, Tier 3 needs 3 or more on one private network. |
+| SSH access to the VMs | A user with passwordless `sudo` (for example `ubuntu`). You will add Launchpad's key to it. |
+| A domain (optional) | A DNS name pointing to the VM's public IP if you want to test SSL. Without one, turn SSL off. |
+| S3 bucket + keys (optional) | Only to test offsite backups. |
+
+Roles:
+
+- **Engineer**: creates clients and deployments, runs preflight, plans and installs on non-production servers.
+- **Admin**: everything an engineer can do, plus Users, Settings, Audit log, and approving anything on production.
+
+---
+
+## 1. Sign in and create users (admin)
+
+1. Open Launchpad. You land on the login page. Sign in with the admin email and password.
+   - **Expect:** the Dashboard, with your name and the role `ADMIN` in the sidebar.
+   - Try a wrong password first: **expect** "Invalid email or password".
+2. In the sidebar, click **Users** (admins only).
+3. Under **Add a user**, enter a full name, email, a password of **12+ characters**, and a role. Click **Add user**.
+   - **Expect:** the user appears in the list below with "Last login: never".
+   - Try an email that already exists: **expect** "A user with this email already exists".
+   - Try an 11-character password: the button stays disabled.
+4. Create at least one **Engineer** for testing. Give them their password in person or over chat, not email.
+5. In the list you can also:
+   - **Change role** with the drop-down (Engineer / Admin).
+   - **Reset password**: enter a new one and click **Save password**.
+   - **Disable**: the user is signed out immediately and can't log in. **Enable** brings them back.
+   - **Expect:** you can't disable yourself, and the last active admin can't be demoted or disabled
+     ("Cannot remove the last active admin").
+6. Sign out, then sign in as the engineer.
+   - **Expect:** no Users, Settings or Audit log in the sidebar. Opening `/users` directly says "Admins only".
+
+---
+
+## 2. Create a client
+
+1. **Clients → New client**. Enter the name (for example "Acme Test"). The code fills itself in.
+2. Open the client.
+   - **Expect:** an **SSH access** panel with a public key (`ssh-ed25519 …`) and a **Copy** button.
+     Launchpad made this key for the client. Nobody uploads a private key.
+3. On **each** test VM, add the key for your SSH user (the panel shows the exact commands):
+
+   ```bash
+   mkdir -p ~/.ssh && chmod 700 ~/.ssh
+   echo '<paste the public key>' >> ~/.ssh/authorized_keys
+   chmod 600 ~/.ssh/authorized_keys
+   ```
+4. Optional: on the client page, create a **Project**. It gets the stages Production, UAT, Staging and
+   Development. Runs on a **Production** stage need an admin to approve.
+
+---
+
+## 3. (Optional) Size the client and compare cloud costs
+
+Skip this section if you already know the tier and server sizes.
+
+1. **Sizing → New intake**. Pick the client, then fill in users, concurrent users, modules,
+   integrations, background jobs, data volume and growth.
+   - With an Anthropic key set in **Settings**, paste client notes or an email and click
+     **Draft with Claude**. The fields fill in, and anything it couldn't find is listed. Check every field.
+2. **Save intake**.
+   - **Expect:** a recommended tier with reasons, and server sizes (vCPU / RAM / disk) for Tiers 1–3.
+3. **Cloud costs**: pick the intake.
+   - **Expect:** a monthly cost per provider (AWS, Azure, GCP, DigitalOcean, Hetzner) per tier, with the
+     cheapest marked. Click **Refresh prices** if a catalog is empty. Download CSV or Markdown to share.
+4. From the intake, click **Create Tier N deployment**: the wizard (section 4) opens already filled in.
+
+---
+
+## 4. Create a deployment (the wizard)
+
+**Deployments → New deployment** (or the **New deployment** button at the top of the sidebar).
+
+**Step 1: Site**
+- Client, deployment name, site name (for example `erp.acme.example`), Frappe version, apps
+  (ERPNext, HRMS, or a custom app with repo URL and branch), SSL on/off, backup settings.
+- Turn **SSL off** unless the site name already points to the VM in DNS.
+- **Test:** leave the site name empty and click Continue. **Expect** "Required" and you stay on the step.
+
+**Step 2: Tier**
+- Pick Tier 1, 2 or 3. The diagram changes for each.
+  - Tier 1: everything on one server.
+  - Tier 2: app server + separate database server.
+  - Tier 3: web/proxy server + one or more app servers + database server.
+
+**Step 3: Servers**
+- Fill in one card per server (hostname, public IP, private IP, SSH user, vCPU, RAM, disk, environment),
+  **or** download the template for your tier, fill it in, and upload it (YAML or CSV).
+- **Tests (these should be rejected or warned):**
+  - 1 GB RAM: **expect** an error that every server needs at least 2 GB. 2–3 GB: a warning only.
+  - Tier 2/3 server without a private IP: **expect** "needs a private IP".
+  - Wrong number of servers for the tier: **expect** a message naming the expected layout.
+- Click **Review → Save**. **Expect** the deployment page with status **Validated**.
+
+---
+
+## 5. Preflight (read-only checks)
+
+1. On the deployment page, click **Run preflight**. You go to the run page, which updates by itself.
+2. **Expect** one line per check per server, each pass / warn / fail with a reason:
+   SSH reachable, OS version, sudo, CPU, RAM, disk, required ports free, private network (Tier 2/3),
+   DNS for the site name (if SSL is on).
+3. If something fails, fix it on the VM and click **Run again**.
+4. **Test:** remove the key from a VM's `authorized_keys` and run preflight again. **Expect** SSH to fail
+   with a hint to add the client's public key. Put the key back.
+5. When everything passes, the deployment status becomes **Preflight passed**.
+
+---
+
+## 6. Plan, approve, install
+
+1. On the deployment page, click **Create plan**. This is a dry run (`--check --diff`): nothing changes
+   on the server.
+   - **Expect:** the steps (common, MariaDB, Redis, bench, site, nginx/SSL, supervisor, backups,
+     monitoring) and the changes each one would make. Status becomes **Planned**.
+2. Read the plan, then click **Approve & install**.
+   - **Expect:** your name and the time recorded as the approver. The install starts.
+   - On a **Production** server or stage, an engineer can't approve: an admin must.
+3. Watch the run page:
+   - Steps turn green one by one, and the log streams live.
+   - **Expect:** no password or key ever appears in the log (they show as `********`).
+4. When it finishes, status is **Live**, and verification starts by itself (section 7).
+5. Open the site at `http://<site name>` (or `https://` with SSL). The Frappe login page loads.
+6. **Idempotency test:** create a plan and install again on the same server.
+   **Expect** "Already up to date" (nothing changed).
+
+**Administrator password:** it's never shown in the UI. An admin gets it on the Launchpad host
+(the request is recorded in the audit log):
+
+```bash
+docker compose -f docker-compose.prod.yml exec backend python -m app.cli reveal-secret <site> site_admin_password <your-name>
+```
+
+---
+
+## 7. Verification
+
+Runs automatically after a successful install. You can also click **Verify site** on the deployment page.
+
+**Expect** each of these to pass: site loads, certificate (if SSL), login works, gunicorn / workers /
+scheduler / socket.io running, Redis reachable, database reachable, backup status, monitoring.
+
+If a bench process is down, the run page offers **Repair**, which restarts it with your approval.
+
+---
+
+## 8. Test a failure and resume
+
+1. On a **fresh** VM, break something on purpose before installing, for example:
+
+   ```bash
+   sudo apt-get install -y mariadb-server
+   sudo systemctl stop mariadb
+   sudo chattr +i /etc/mysql/mariadb.conf.d/50-server.cnf
+   ```
+2. Preflight, plan, approve and install.
+   - **Expect:** the run stops at the MariaDB step, shows "Failed at step N", a log excerpt and a
+     suggested fix. Later steps stay pending.
+3. Undo the cause: `sudo chattr -i /etc/mysql/mariadb.conf.d/50-server.cnf`.
+4. Click **Resume** and approve.
+   - **Expect:** earlier steps are skipped, the install continues from MariaDB and finishes.
+
+---
+
+## 9. Handover report
+
+1. **Reports → the site**.
+2. **Expect:** servers, versions, verification results, backups, monitoring, and **references** to
+   credentials (where they are kept), never the passwords themselves.
+3. Download **Markdown** and **PDF**. Open both and check there is no password or key in them.
+
+---
+
+## 10. Monitoring, alerts and incidents
+
+1. On an installed deployment, open **Monitoring** and click **Install / update agent**. It shows a plan
+   with only the monitoring step. Approve it.
+2. Within about a minute, **Monitoring** shows the server **Online** with CPU, memory, disk and services.
+   Compare with `top`, `free -m` and `df -h /` on the VM.
+3. Within about 5 minutes, the site shows its Frappe/ERPNext versions, workers, scheduler and backups.
+4. **Alert tests** (one at a time):
+   - `sudo systemctl stop redis-server` for 4 minutes: a "redis down" incident opens under **Incidents**.
+     Start it again: the incident resolves.
+   - `bench --site <site> disable-scheduler`: a Scheduler incident opens within 5–10 minutes. Re-enable it.
+   - `sudo systemctl stop launchpad-agent` for 16 minutes: "Agent not reporting" opens.
+5. Open an incident: **Acknowledge** it, add a note, then check the timeline.
+6. Admin: **Settings → Alert notifications**, enter email (SMTP) and/or a Slack webhook, then
+   **Monitoring → Alert rules → Send a test**. **Expect** the test message to arrive.
+
+---
+
+## 11. Backups and restore test (optional, needs S3)
+
+1. Create a deployment with backups on and an S3 bucket, region and keys.
+2. After install, check `s3://<bucket>/<client>/<site>/<today>/` has the files.
+3. On the server page under **Monitoring**, backups show age, size, **Verified** (integrity) and **In S3**.
+4. Start a **Restore test** for the site. **Expect** it to restore the latest backup into a temporary
+   site, check it, and remove it.
+
+---
+
+## 12. Existing client setups (monitor only)
+
+For a site that's already running somewhere. Launchpad changes nothing except adding its agent.
+
+1. Add the client's public key to the server (section 2).
+2. **Existing setups → Add existing setup**: client, project, stage, servers and their roles.
+3. **Run scan**. **Expect** each bench, its sites, apps, versions and ports, read-only.
+4. **Plan the agent install** → **Review plan & approve**. The server appears on **Monitoring**.
+
+Details: [existing-setups.md](existing-setups.md).
+
+---
+
+## 13. Build servers in the client's cloud (Terraform, optional)
+
+Needs a throwaway AWS, Azure or GCP account. Set it up first with [cloud-accounts.md](cloud-accounts.md).
+
+1. **Infrastructure → Cloud accounts**: add the account (credential and state bucket).
+2. **Infrastructure → New stack**: tier, servers, instance types (or start from a sizing intake).
+3. **Plan**: **expect** the list of resources to create. **Approve & apply**: the servers come up and
+   their IPs appear.
+4. **Create the deployment** from the stack: the wizard is filled in with the servers and IPs.
+   Continue with sections 5–7.
+5. Clean up: as admin, **Plan destroy** → **Approve destroy**. Everything is removed from the cloud account.
+
+---
+
+## 14. Audit log (admin)
+
+**Audit log** in the sidebar. **Expect** entries for: logins (including failed ones), users created and
+changed, runs started, approvals, resumes, secret access, and report downloads. No entry contains a
+password or key. As an engineer, the page is refused.
+
+---
+
+## Quick checklist
+
+| # | Test | Pass? |
+|---|---|---|
+| 1 | Admin login; wrong password rejected | |
+| 1 | Create engineer; change role; reset password; disable/enable; last admin protected | |
+| 1 | Engineer can't see Users / Settings / Audit log | |
+| 2 | Client created; public key shown and added to the VM | |
+| 4 | Invalid inventories rejected with clear messages; valid one saved as Validated | |
+| 5 | Preflight passes; missing key shows the SSH hint | |
+| 6 | Plan → approve → install succeeds; site loads; second install is "Already up to date" | |
+| 6 | Engineer can't approve on production | |
+| 6 | No secrets in the live log | |
+| 7 | Verification all green | |
+| 8 | Broken run shows the failing step; Resume completes it | |
+| 9 | Report correct; Markdown/PDF contain no passwords | |
+| 10 | Agent online; Redis-down and scheduler incidents open and resolve; test notification arrives | |
+| 11 | Backup in S3; restore test passes | |
+| 14 | Audit log shows all the above | |
+
+## Reporting a problem
+
+Include: the page and step number from this guide, what you expected, what you saw, the run ID (from
+the run page URL), and the downloaded run log (**Download** on the run page). Don't paste passwords.

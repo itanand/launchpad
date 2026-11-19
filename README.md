@@ -92,14 +92,16 @@ cd frontend && npm run dev
   runs on servers marked `production`.
 - `engineer`: creates clients and deployments, runs preflight, plan and execute.
 
-Admins create users through the API. A user-management page arrives with the audit
-log page in Phase 5.
+Admins manage users on the **Users** page (sidebar, admins only): add a user with a name, email,
+password (12+ characters) and role; change a role; reset a password; disable or re-enable an account.
+Disabling signs the user out at once. The last active admin can't be demoted or disabled. Every
+change is in the audit log.
+
+The same works through the API:
 
 ```bash
-TOKEN=$(curl -s -X POST localhost:8000/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"<admin email>","password":"<admin password>"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-curl -X POST localhost:8000/api/users -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"email":"jane@8848digital.com","full_name":"Jane","password":"at-least-12-chars","role":"engineer"}'
+TOKEN=$(curl -s -X POST localhost:8000/api/auth/login -H 'Content-Type: application/json'   -d '{"email":"<admin email>","password":"<admin password>"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+curl -X POST localhost:8000/api/users -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json'   -d '{"email":"jane@8848digital.com","full_name":"Jane","password":"at-least-12-chars","role":"engineer"}'
 ```
 
 ## Deploying to a server (single host, production-style)

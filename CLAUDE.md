@@ -203,8 +203,8 @@ work for each.
       cached, never hardcoded
 - [x] Map recommended sizes to the nearest instance types per provider
 - [x] Comparison page: monthly cost per provider, per tier, exportable estimate
-- [ ] Optional: provision servers via Terraform or provider APIs from the chosen option
-      (not built, see docs/decisions.md D15)
+- [x] Optional: provision servers via Terraform or provider APIs from the chosen option
+      (built in Phase 13 for AWS, Azure and GCP)
 
 **Done when:** an estimate shows current monthly costs across providers and can be
 exported for the client.
@@ -307,6 +307,10 @@ probable cause and actionable recommendations.
 
 ## Phase 12 — Multi-Cloud Operations and Optimisation
 
+(Note 2026-11-19: Phases 8, 9 and 13 already cover AWS/Azure/GCP pricing, idle and oversized detection,
+optimisation reports and cost comparison. What's new here: Contabo and bare-metal servers, utilisation
+trends over months, and the monthly customer-facing report.)
+
 - [ ] Support AWS, GCP, Azure, Contabo and bare metal.
 - [ ] Detect idle and oversized resources.
 - [ ] Generate resource optimisation reports.
@@ -344,6 +348,68 @@ run with the real binary: `terraform validate` and the "Done when" applies in th
 **Done when:** a Tier 1 and a Tier 2 stack are applied in a throwaway AWS (and Azure/GCP) account, the
 servers come up reachable, the Frappe install completes on them, and destroying the stack removes
 everything.
+
+## Phase 14 — Field sign-off (added 2026-11-19)
+
+Goal: run the "Done when" checks that were built and unit-tested but never run on real servers, before
+adding more features. Fix what breaks, one role or file at a time. Follow docs/user-guide.md and
+docs/test-plan.md.
+
+- [ ] `terraform validate` for all three clouds; Tier 1 and Tier 2 stacks applied and destroyed in throwaway accounts.
+- [ ] Tier 1 installed from the UI three times in a row on fresh VMs; a second run is a no-op.
+- [ ] Successful test backup to S3, and one restore test.
+- [ ] A deliberately broken run fixed and resumed.
+- [ ] Tier 2 and Tier 3 (including two app servers) deployed, verified and reported.
+- [ ] Three servers monitored from one dashboard, with real email and Slack alerts.
+- [ ] Agent and scan installed on one existing (not Launchpad-built) setup.
+
+**Done when:** every item above is checked, with dates and notes in docs/test-plan.md.
+
+## Phase 15 — Site migration onto Launchpad (added 2026-11-19, from notes.md)
+
+Goal: move a client's existing site, with all its data, from wherever it runs now onto a setup
+Launchpad built (or an existing setup Launchpad scanned).
+
+- [ ] Migration record per site: source (an existing setup or uploaded backup files), target deployment.
+- [ ] Compatibility check: Frappe/ERPNext/app versions and custom apps on source vs target, with clear blockers.
+- [ ] Take a fresh backup on the source (database + public/private files) through a tested role; checksums.
+- [ ] Transfer to the target (direct between servers, or through the client's S3), never through Launchpad's own disk.
+- [ ] Restore on the target, run `bench migrate`, rebuild assets; plan -> recorded approval -> execute.
+- [ ] Post-migration checks: record counts on key doctypes, files present, login, scheduler, workers.
+- [ ] Cutover checklist: maintenance mode on the source, final delta backup, DNS switch, SSL; rollback steps.
+- [ ] Migration report in the handover report.
+
+**Done when:** a test site with real-sized data on one VM is migrated to a Launchpad Tier 1 setup on
+another VM, the checks match, and a rollback to the source works.
+
+## Phase 16 — Day-2 operations (added 2026-11-19)
+
+Goal: routine changes after go-live, through the same plan -> approval -> execute flow.
+
+- [ ] Install, update or remove an app on a running site (custom repo + branch).
+- [ ] Add another site to an existing bench.
+- [ ] Minor updates (`bench update`) with a backup first and automatic rollback on failure.
+- [ ] Major version upgrade (for example v15 -> v16), with a trial run on a restored copy first.
+- [ ] Install a second bench next to a running one (shared-server mode in the install roles; carried over
+      from Phase 10).
+- [ ] SSL certificate expiry check and renewal status on the dashboard.
+- [ ] Maintenance windows per client: runs on production only inside an agreed window, unless an admin overrides.
+
+**Done when:** on a test VM, an app is added, a minor update and a major upgrade complete (each with a
+backup and a working rollback), and a second bench runs next to the first.
+
+## Phase 17 — Access and accounts (added 2026-11-19)
+
+Goal: make Launchpad ready for the whole team. Users page exists (admin creates, edits, disables).
+
+- [ ] Users change their own password; forced change on first login.
+- [ ] Two-factor authentication (TOTP) for everyone, required for admins.
+- [ ] Single sign-on (provider to be decided and recorded in docs/decisions.md).
+- [ ] Per-client access: engineers see only the clients they're assigned to.
+- [ ] Session list and "sign out everywhere".
+
+**Done when:** a new engineer signs in with SSO and 2FA, sees only their assigned clients, and every
+access change shows in the audit log.
 
 ---
 

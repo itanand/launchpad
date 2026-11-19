@@ -38,6 +38,7 @@ import type {
   ServerFrappe,
   SshKey,
   User,
+  UserRole,
   ValidationResult,
 } from "./types";
 
@@ -119,6 +120,14 @@ export const reportsApi = {
   get: (deploymentId: string) => api<HandoverReport>(`/deployments/${deploymentId}/report`),
   markdownUrl: (deploymentId: string) => `/api/deployments/${deploymentId}/report.md`,
   pdfUrl: (deploymentId: string) => `/api/deployments/${deploymentId}/report.pdf`,
+};
+
+export const usersApi = {
+  list: () => api<User[]>("/users"),
+  create: (data: { email: string; full_name: string; password: string; role: UserRole }) =>
+    api<User>("/users", json("POST", data)),
+  update: (id: string, data: Partial<{ full_name: string; role: UserRole; is_active: boolean; password: string }>) =>
+    api<User>(`/users/${id}`, json("PATCH", data)),
 };
 
 export const auditApi = {
