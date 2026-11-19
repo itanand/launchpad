@@ -53,7 +53,7 @@ def _link(incident_id: uuid.UUID | None) -> str:
 
 def _message(inc: Incident | None, kind: str, client_name: str | None) -> tuple[str, str]:
     if inc is None:
-        return "[Launchpad] Test notification", "Alert notifications from Frappe Launchpad reach this channel."
+        return "[Launchpad] Test notification", "Alert notifications from Launchpad reach this channel."
     sev = inc.severity.upper()
     subject = f"[Launchpad] {KIND_TEXT.get(kind, kind)} {'' if kind == 'resolved' else sev + ': '}{inc.title}"
     lines = [inc.title, "", f"Client: {client_name or '-'}", f"Target: {inc.target}", f"Severity: {inc.severity}",

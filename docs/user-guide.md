@@ -1,4 +1,4 @@
-# Frappe Launchpad: user guide and test walkthrough
+# Launchpad: user guide and test walkthrough
 
 This guide walks through Launchpad in the browser, in the order a real client setup uses it. Follow it
 from top to bottom to test the whole flow. Each step says **what to do** and **what you should see**.

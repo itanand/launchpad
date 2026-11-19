@@ -1,4 +1,4 @@
-# Frappe Launchpad inventory: Tier 2 (app server + database server)
+# Launchpad inventory: Tier 2 (app server + database server)
 # App server: Nginx, bench and Redis. DB server: MariaDB bound to its private IP,
 # with the firewall allowing only the app server. Both servers need a private IP.
 # Secrets (S3 keys, passwords) are never put in this file. Enter them in the wizard.

@@ -59,9 +59,9 @@ export default function LoginPage() {
           <Logo dark />
         </Link>
         <div className="relative mt-auto max-w-md">
-          <h2 className="text-3xl font-semibold tracking-tight text-white">From bare servers to a verified Frappe site.</h2>
+          <h2 className="text-3xl font-semibold tracking-tight text-white">From the first client call to a monitored production site.</h2>
           <ul className="mt-8 space-y-3 text-slate-300">
-            {["Validated inventories for every tier", "Preflight checks before anything changes", "Approval gate with a full audit trail"].map((t) => (
+            {["Size, price and build the servers in the client’s cloud", "Install Frappe/ERPNext behind an approval gate", "Monitoring, backups, alerts and incidents", "A full audit trail for every action"].map((t) => (
               <li key={t} className="flex items-center gap-3">
                 <CheckCircle2 className="size-5 text-brand-300" /> {t}
               </li>

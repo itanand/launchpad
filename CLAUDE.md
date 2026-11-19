@@ -1,4 +1,4 @@
-# CLAUDE.md — Frappe Launchpad
+# CLAUDE.md — Launchpad
 
 Internal web platform for 8848 Digital LLP that automates Frappe/ERPNext server setup
 for client implementations. An engineer enters client and server details, picks a
@@ -217,7 +217,7 @@ exported for the client.
 
 ## Phase 10 — Operations Intelligence Foundation
 
-Goal: Extend Frappe Launchpad into a continuous monitoring
+Goal: Extend Launchpad into a continuous monitoring
 and operations intelligence platform.
 
 ### Monitoring architecture

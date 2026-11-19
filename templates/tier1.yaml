@@ -1,4 +1,4 @@
-# Frappe Launchpad inventory: Tier 1 (single server)
+# Launchpad inventory: Tier 1 (single server)
 # One server runs Nginx, bench (gunicorn, workers, scheduler, socketio), Redis and MariaDB.
 # Upload this in the deployment wizard (step "Servers"), or start from the form.
 # Secrets (S3 keys, passwords) are never put in this file. Enter them in the wizard.

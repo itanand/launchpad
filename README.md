@@ -1,4 +1,4 @@
-# Frappe Launchpad
+# Launchpad
 
 Internal platform for 8848 Digital LLP that automates Frappe/ERPNext server setup for
 client implementations. See [CLAUDE.md](CLAUDE.md) for the full spec and phase plan,

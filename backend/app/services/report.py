@@ -224,7 +224,7 @@ def sections(r: dict) -> list[dict]:
 
 def to_markdown(r: dict) -> str:
     lines = [f"# Handover report: {r['deployment']['site_name']}", "",
-             f"{r['client']['name']} · generated {r['generated_at']} by Frappe Launchpad (8848 Digital LLP)", ""]
+             f"{r['client']['name']} · generated {r['generated_at']} by Launchpad (8848 Digital LLP)", ""]
     for sec in sections(r):
         lines += [f"## {sec['title']}", ""]
         if sec.get("text"):
@@ -250,13 +250,13 @@ def to_pdf(r: dict) -> bytes:
     pdf = FPDF(orientation="L", format="A4")
     pdf.set_auto_page_break(True, margin=12)
     pdf.set_title(_pdf_text(f"Handover report: {r['deployment']['site_name']}"))
-    pdf.set_author("Frappe Launchpad - 8848 Digital LLP")
+    pdf.set_author("Launchpad - 8848 Digital LLP")
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 18)
     pdf.cell(0, 10, _pdf_text(f"Handover report: {r['deployment']['site_name']}"), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 6, _pdf_text(f"{r['client']['name']} - generated {r['generated_at']} by Frappe Launchpad (8848 Digital LLP)"),
+    pdf.cell(0, 6, _pdf_text(f"{r['client']['name']} - generated {r['generated_at']} by Launchpad (8848 Digital LLP)"),
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
     head = FontFace(emphasis="BOLD", fill_color=(235, 238, 245))

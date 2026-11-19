@@ -26,6 +26,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Skip API proxying, Next internals and static files.
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  // Skip API proxying, Next internals and static files (incl. the favicon and app icons).
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png).*)"],
 };

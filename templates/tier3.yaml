@@ -1,4 +1,4 @@
-# Frappe Launchpad inventory: Tier 3 (web / app / database)
+# Launchpad inventory: Tier 3 (web / app / database)
 # Web server: Nginx reverse proxy + SSL. App server(s): bench and Redis.
 # DB server: MariaDB. Every server has exactly one role and needs a private IP.
 # More than one app server needs shared files and socketio sticky sessions (Phase 6).

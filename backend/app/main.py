@@ -26,7 +26,7 @@ from app.core.config import get_settings
 settings = get_settings()
 
 app = FastAPI(
-    title="Frappe Launchpad API",
+    title="Launchpad API",
     version="0.1.0",
     docs_url="/api/docs" if settings.app_env != "production" else None,
     openapi_url="/api/openapi.json" if settings.app_env != "production" else None,

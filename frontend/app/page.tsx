@@ -1,6 +1,13 @@
 import {
   Activity,
   ArrowRight,
+  Cloud,
+  Download,
+  FolderKanban,
+  HeartPulse,
+  Server,
+  Siren,
+  Users,
   BadgeCheck,
   Building2,
   Calculator,
@@ -40,7 +47,7 @@ import { Prerequisites, getPrereqs } from "@/components/Prerequisites";
 import { TIER_INFO, TierDiagram } from "@/components/TierDiagram";
 import { SESSION_COOKIE } from "@/lib/api";
 
-export const metadata: Metadata = { title: "Frappe Launchpad · 8848 Digital" };
+export const metadata: Metadata = { title: "Launchpad · 8848 Digital" };
 
 const FLOW = [
   { icon: ListChecks, title: "Validate", text: "Inventory and secrets are checked against the tier's rules and minimum resources." },
@@ -59,8 +66,18 @@ const STAGES = [
     title: "Size it and price it",
     features: [
       { icon: Calculator, title: "Sizing intake", text: "Users, concurrency, modules, integrations, job load and data growth become a recommended tier and vCPU/RAM/disk for every server, with the reasons." },
-      { icon: Sparkles, title: "Claude-assisted intake", text: "Paste the client's notes or emails. Claude drafts the intake, lists what's missing and what it assumed. An engineer reviews before anything is saved." },
+      { icon: Sparkles, title: "Claude-assisted intake", text: "Paste the client's notes or emails. Claude drafts the intake and lists what's missing and what it assumed. An engineer reviews before anything is saved." },
       { icon: DollarSign, title: "Multi-cloud cost comparison", text: "Monthly cost of each tier on AWS, Azure, Google Cloud, DigitalOcean and Hetzner, live from their pricing APIs. Export CSV or a client-ready estimate." },
+    ],
+  },
+  {
+    icon: Cloud,
+    stage: "Build",
+    title: "Create the servers in the client's cloud",
+    features: [
+      { icon: Cloud, title: "Infrastructure as code", text: "Terraform builds the network, firewall, VMs, disks, static IPs and DNS on AWS, Azure or Google Cloud, sized from the intake and the price catalog." },
+      { icon: UserCheck, title: "Plan, approve, apply", text: "A saved terraform plan, a recorded approval, then exactly that plan is applied, with live masked logs. Destroy and replace need an admin." },
+      { icon: Download, title: "The client owns it", text: "State and credentials stay in the client's own account. Download the Terraform project and run it without Launchpad. The new IPs flow straight into a deployment." },
     ],
   },
   {
@@ -68,19 +85,25 @@ const STAGES = [
     stage: "Deploy",
     title: "Install it, with approval",
     features: [
-      { icon: Building2, title: "Deployment wizard", text: "Site, Frappe version, apps (ERPNext, HR, Payments, custom repos), SSL and backups. Pre-filled from the sizing recommendation, or upload YAML/CSV." },
+      { icon: Building2, title: "Deployment wizard", text: "Site, Frappe version, apps (ERPNext, HR, custom repos), SSL and backups. Pre-filled from the sizing recommendation or a Terraform stack, or upload YAML/CSV." },
       { icon: Radar, title: "Per-client SSH keys + preflight", text: "Launchpad generates the key; preflight checks SSH, OS, sudo, resources, ports, private network and DNS on every server." },
       { icon: Network, title: "Tiers 1, 2 and 3", text: "Single server, app + database, or web / app / database. Multiple app servers share files over NFS, with sticky socket.io sessions." },
+      { icon: BadgeCheck, title: "Post-install verification", text: "HTTPS, Administrator login, workers, scheduler, socket.io, database, Redis, backups and monitoring checked after every install, with one-click repair for bench processes." },
+      { icon: RefreshCcw, title: "Resume from the failed step", text: "A failed run stops at the step that broke, shows the log excerpt and a suggested fix, and resumes from there after approval." },
+      { icon: FileText, title: "Handover reports", text: "Servers, versions, verification, backups, monitoring and operations commands, as Markdown or PDF. Credentials are referenced, never printed." },
     ],
   },
   {
-    icon: BadgeCheck,
-    stage: "Operate",
-    title: "Prove it works, keep it safe",
+    icon: HeartPulse,
+    stage: "Monitor",
+    title: "Know before the client does",
     features: [
-      { icon: BadgeCheck, title: "Post-install verification", text: "HTTPS loads, Administrator login, workers, scheduler, socket.io, database, Redis, backups and monitoring checked after every install." },
-      { icon: DatabaseBackup, title: "Backups to S3", text: "Daily bench backups with files, uploaded to S3 with retention on the server and in the bucket. A test backup runs during the install." },
-      { icon: FileText, title: "Handover reports", text: "Servers, versions, verification, backups, monitoring and operations commands, as Markdown or PDF. Credentials are referenced, never printed." },
+      { icon: HeartPulse, title: "Server monitoring agent", text: "A lightweight agent reports CPU, memory, disk, network, MariaDB, Redis, Nginx and Supervisor over outbound HTTPS, with revocable per-server tokens." },
+      { icon: Activity, title: "Frappe-aware health", text: "Sites, apps and versions, workers and queue backlogs, scheduler health, failed and long-running jobs, and application errors, per bench." },
+      { icon: DatabaseBackup, title: "Backup intelligence", text: "Database and file backups: age, size, integrity, the offsite copy in S3, and controlled restore tests." },
+      { icon: Siren, title: "Alerts and incidents", text: "Thresholds per client, deduplicated alerts, an incident timeline with evidence, acknowledgement and notes, and email and Slack notifications." },
+      { icon: Eye, title: "Existing client setups", text: "Watch sites Launchpad didn't build: a read-only scan finds benches, sites, versions and ports, then only the monitoring agent is installed." },
+      { icon: LayoutDashboard, title: "One dashboard", text: "Infrastructure overview, server and site health, backups, workers and the scheduler, with historical charts against each client's thresholds." },
     ],
   },
   {
@@ -88,7 +111,7 @@ const STAGES = [
     stage: "Optimize",
     title: "Pay for what's used",
     features: [
-      { icon: Activity, title: "Usage from the servers", text: "node_exporter and 28 days of sysstat history on every server, read over SSH: CPU, memory, disk and network averages and p95." },
+      { icon: Activity, title: "Usage from the servers", text: "CPU, memory, disk and network averages and p95 from each server's own history, read over SSH." },
       { icon: Gauge, title: "Right-sizing", text: "Oversized, idle and undersized servers flagged, with a smaller spec that keeps headroom, and never below production minimums." },
       { icon: TrendingDown, title: "Savings report", text: "Saving on the same provider and on the cheapest one, per server and per client, with the measurements behind every number." },
     ],
@@ -96,16 +119,21 @@ const STAGES = [
 ];
 
 const DASHBOARDS = [
-  { icon: LayoutDashboard, title: "Dashboard", text: "What needs you (approvals, installs to resume, failing sites), recent runs, site health and price freshness." },
-  { icon: Building2, title: "Clients", text: "Each client's SSH key, deployments and its own integration keys." },
-  { icon: Calculator, title: "Sizing", text: "Intakes with the recommended tier and the sizes for all three tiers, ready to turn into a deployment." },
+  { icon: LayoutDashboard, title: "Dashboard", text: "What needs you: approvals, installs to resume, failing sites, open incidents, recent runs." },
+  { icon: Building2, title: "Clients", text: "Each client's SSH key, projects and stages, deployments and its own integration keys." },
+  { icon: Calculator, title: "Sizing", text: "Intakes with the recommended tier and sizes for all three tiers, ready to become a deployment." },
   { icon: DollarSign, title: "Cloud costs", text: "Provider × tier cost matrix, cheapest option marked, line items per server, exports." },
+  { icon: Cloud, title: "Infrastructure", text: "Cloud accounts and Terraform stacks: plan, approve, apply, destroy, download." },
   { icon: Rocket, title: "Deployments", text: "Servers, tier diagram, preflight, plan and install, verification and report for each site." },
-  { icon: PlayCircle, title: "Runs", text: "Live logs with progress, plans with diffs, the approval gate, resume from a failed step, full log downloads." },
+  { icon: Eye, title: "Existing setups", text: "Client sites Launchpad didn't build: scan, then a monitor-only agent install." },
+  { icon: PlayCircle, title: "Runs", text: "Live logs with progress, plans with diffs, the approval gate, resume and full log downloads." },
+  { icon: HeartPulse, title: "Monitoring", text: "Servers, sites, backups, workers and scheduler, with history charts and agent management." },
+  { icon: Siren, title: "Incidents", text: "Open, acknowledged and resolved incidents, with timeline, evidence and notifications sent." },
   { icon: FileText, title: "Reports", text: "Handover report per installed site, with verification status, as Markdown or PDF." },
-  { icon: TrendingDown, title: "Optimization", text: "Measured usage vs. what each server costs, flags, right-sized specs and savings per client." },
-  { icon: Settings, title: "Settings", text: "Admins: Claude, cloud pricing and monitoring keys for all clients. Clients can override their own." },
-  { icon: Eye, title: "Audit log", text: "Admins: every login, approval, resume, secret access and download, filterable." },
+  { icon: TrendingDown, title: "Optimization", text: "Measured usage vs. what each server costs, flags, right-sized specs and savings." },
+  { icon: Users, title: "Users", text: "Admins: add engineers and admins, change roles, reset passwords, disable accounts." },
+  { icon: Settings, title: "Settings", text: "Admins: Claude, pricing, monitoring and alert channels for all clients; clients can override." },
+  { icon: ScrollText, title: "Audit log", text: "Admins: every login, approval, resume, secret access, rule change and download." },
 ];
 
 const SECURITY = [
@@ -116,7 +144,11 @@ const SECURITY = [
   { icon: RefreshCcw, title: "Idempotent by design", text: "Running twice is safe. A failed run resumes from the step that broke." },
   { icon: FileCheck2, title: "No ad-hoc commands", text: "Only tested Ansible roles, with dependency versions pinned per Frappe version." },
   { icon: KeyRound, title: "Per-client integration keys", text: "Claude, cloud pricing and monitoring keys per client or for all clients. Encrypted, write-only, every use audited." },
-  { icon: Eye, title: "Read-only where it can be", text: "Preflight, verification and usage collection only read. Anything that changes a server needs approval." },
+  { icon: Eye, title: "Read-only where it can be", text: "Preflight, scans, verification and usage collection only read. Anything that changes a server needs approval." },
+  { icon: Server, title: "Agents report out, never in", text: "Monitoring agents send over outbound HTTPS with a per-server token you can rotate or revoke. No port is opened on the server." },
+  { icon: Cloud, title: "Your cloud, your state", text: "Terraform state and credentials live in the client's own account. The credential is scoped, encrypted and only passed to Terraform." },
+  { icon: FolderKanban, title: "Production is protected", text: "Projects have Production, UAT, Staging and Development stages. Anything on production needs an admin's approval." },
+  { icon: Users, title: "Roles for the team", text: "Admins and engineers, every action tied to a named person. Disabling a user signs them out at once." },
 ];
 
 function RunPreview() {
@@ -170,6 +202,66 @@ function RunPreview() {
   );
 }
 
+function MonitorPreview() {
+  const servers: [string, string, number, number][] = [
+    ["acme-web-01", "Tier 3 · web", 22, 41],
+    ["acme-app-01", "Tier 3 · app", 68, 74],
+    ["acme-db-01", "Tier 3 · db", 35, 62],
+  ];
+  const bar = (v: number) => (v >= 65 ? "bg-amber-400" : "bg-emerald-400");
+  return (
+    <div className="relative">
+      <div className="absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-200/60 via-violet-200/40 to-sky-200/40 blur-2xl" />
+      <div className="relative space-y-4">
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+            <span className="text-sm font-semibold text-slate-900">Acme Pvt Ltd · Production</span>
+            <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700"><span className="size-1.5 rounded-full bg-emerald-500" /> 3 online</span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {servers.map(([name, role, cpu, mem]) => (
+              <div key={name} className="grid grid-cols-[1fr_6rem_6rem] items-center gap-4 px-5 py-3 text-sm">
+                <div>
+                  <div className="flex items-center gap-2 font-mono text-slate-900">
+                    <Server className="size-3.5 text-slate-400" /> {name}
+                  </div>
+                  <div className="text-xs text-slate-500">{role}</div>
+                </div>
+                {[["CPU", cpu], ["Mem", mem]].map(([l, v]) => (
+                  <div key={String(l)}>
+                    <div className="flex justify-between text-[11px] text-slate-500"><span>{l}</span><span className="tabular-nums">{v}%</span></div>
+                    <div className="mt-1 h-1.5 rounded-full bg-slate-100"><div className={`h-1.5 rounded-full ${bar(Number(v))}`} style={{ width: `${v}%` }} /></div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-3 border-t border-slate-100 bg-slate-50/60 text-center text-xs">
+            {[["Site", "Healthy", "text-emerald-700"], ["Last backup", "3 h · in S3", "text-emerald-700"], ["Queue", "142 waiting", "text-amber-700"]].map(([l, v, c]) => (
+              <div key={l} className="px-3 py-2.5">
+                <div className="text-slate-500">{l}</div>
+                <div className={`font-medium ${c}`}>{v}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-lg">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <Siren className="size-4 text-amber-600" /> Queue backlog on acme-app-01
+            <span className="ml-auto rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">Warning</span>
+          </div>
+          <ol className="mt-3 space-y-1.5 border-l border-slate-200 pl-4 text-xs text-slate-600">
+            <li><span className="font-mono text-slate-400">10:41</span> Opened: long queue 142 jobs (threshold 100)</li>
+            <li><span className="font-mono text-slate-400">10:41</span> Sent to Slack #ops-alerts and by email</li>
+            <li><span className="font-mono text-slate-400">10:46</span> Acknowledged by Priya: &ldquo;Month-end import running&rdquo;</li>
+          </ol>
+          <p className="mt-3 text-[11px] text-slate-400">Illustration with sample data.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default async function LandingPage() {
   const signedIn = (await cookies()).has(SESSION_COOKIE);
   const prereqs = await getPrereqs();
@@ -189,6 +281,7 @@ export default async function LandingPage() {
             <a href="#features" className="hover:text-white">Features</a>
             <a href="#how" className="hover:text-white">How it works</a>
             <a href="#tiers" className="hover:text-white">Tiers</a>
+            <a href="#monitoring" className="hover:text-white">Monitoring</a>
             <a href="#dashboards" className="hover:text-white">Dashboards</a>
             <a href="#prerequisites" className="hover:text-white">Prerequisites</a>
             <a href="#security" className="hover:text-white">Security</a>
@@ -204,14 +297,14 @@ export default async function LandingPage() {
               <span className="size-1.5 rounded-full bg-emerald-400" /> Internal platform · 8848 Digital LLP
             </div>
             <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-6xl">
-              Frappe servers,{" "}
+              Frappe infrastructure,{" "}
               <span className="bg-gradient-to-r from-brand-300 via-violet-300 to-sky-300 bg-clip-text text-transparent">set up right</span>{" "}
               every time.
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-slate-300">
-              From the first client conversation to ongoing savings. Launchpad sizes the servers, compares cloud costs,
-              installs a verified, production-ready Frappe/ERPNext site with an approval gate, hands over a report, and
-              keeps checking that every server is the right size.
+              From the first client conversation to a monitored, right-sized production site. Launchpad sizes the
+              servers, prices them across five clouds, builds them in the client&apos;s own cloud, installs a verified
+              Frappe/ERPNext site behind an approval gate, and then keeps watching: health, backups, alerts and costs.
             </p>
             <div className="mt-10 flex flex-wrap items-center gap-4">
               <Link
@@ -225,10 +318,11 @@ export default async function LandingPage() {
                 See how it works →
               </a>
             </div>
-            <dl className="mt-14 grid max-w-lg grid-cols-3 gap-6 border-t border-white/10 pt-8">
+            <dl className="mt-14 grid max-w-xl grid-cols-2 gap-6 border-t border-white/10 pt-8 sm:grid-cols-4">
               {[
                 ["3", "deployment tiers"],
-                ["5", "clouds compared"],
+                ["5", "clouds priced"],
+                ["3", "clouds built"],
                 ["0", "ad-hoc commands"],
               ].map(([n, l]) => (
                 <div key={l}>
@@ -248,7 +342,7 @@ export default async function LandingPage() {
           <p className="text-sm font-semibold text-brand-600">Features</p>
           <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">The whole life of a client&apos;s servers</h2>
           <p className="mt-4 text-lg text-slate-600">
-            Plan, deploy, operate and optimize in one place, with the same controls at every stage.
+            Plan, build, deploy, monitor and optimize in one place, with the same controls at every stage.
           </p>
         </div>
         <div className="mt-10 flex flex-wrap items-center gap-2 text-sm">
@@ -268,7 +362,7 @@ export default async function LandingPage() {
                 <div className="text-xs font-semibold tracking-wide text-brand-600 uppercase">{st.stage}</div>
                 <h3 className="mt-1 text-xl font-semibold text-slate-900">{st.title}</h3>
               </div>
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {st.features.map((f) => (
                   <div key={f.title} className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-100">
                     <div className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white">
@@ -342,6 +436,34 @@ export default async function LandingPage() {
               );
             })}
           </div>
+        </div>
+      </section>
+
+      {/* Monitoring */}
+      <section id="monitoring" className="mx-auto max-w-7xl scroll-mt-10 px-6 py-24">
+        <div className="grid items-center gap-14 lg:grid-cols-2">
+          <div>
+            <p className="text-sm font-semibold text-brand-600">Monitoring and incidents</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">Every client site, on one screen</h2>
+            <p className="mt-4 text-lg text-slate-600">
+              After go-live, Launchpad keeps watching: the servers, the Frappe benches on them, and the backups that
+              protect them. When something drifts, an incident opens with its evidence, and the right people hear about it.
+            </p>
+            <ul className="mt-8 space-y-3 text-slate-700">
+              {[
+                "Server metrics and services, every minute",
+                "Workers, queues, scheduler and errors, per site",
+                "Backup age, integrity and offsite copy",
+                "Deduplicated alerts by email and Slack",
+                "Also for sites Launchpad didn't build",
+              ].map((t) => (
+                <li key={t} className="flex items-center gap-3">
+                  <CheckCircle2 className="size-5 text-brand-600" /> {t}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <MonitorPreview />
         </div>
       </section>
 
@@ -432,7 +554,7 @@ export default async function LandingPage() {
           <div className="bg-grid absolute inset-0 opacity-30" />
           <h2 className="relative text-3xl font-semibold tracking-tight text-white">Ready for the next implementation?</h2>
           <p className="relative mx-auto mt-3 max-w-xl text-brand-100">
-            Size it, price it, deploy it, verify it, and keep it right-sized, safely.
+            Size it, build it, deploy it, monitor it, and keep it right-sized, safely.
           </p>
           <Link href={cta.href} className="relative mt-8 inline-flex items-center gap-2 rounded-lg bg-white px-6 py-3 font-medium text-brand-700 shadow-lg transition hover:bg-brand-50">
             {signedIn ? "Open dashboard" : "Sign in to Launchpad"} <ArrowRight className="size-4" />

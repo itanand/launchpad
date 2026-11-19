@@ -284,7 +284,7 @@ def _money(v) -> str:
 def to_markdown(rep: dict, client_name: str) -> str:
     t = rep["totals"]
     lines = [f"# Cost optimization report: {client_name}", "",
-             f"Generated {rep['generated_at']:%Y-%m-%d %H:%M} UTC by Frappe Launchpad (8848 Digital LLP).", "",
+             f"Generated {rep['generated_at']:%Y-%m-%d %H:%M} UTC by Launchpad (8848 Digital LLP).", "",
              f"- Current monthly cost (servers with a known cost: {t['known']}): **{_money(t['current'])}**",
              f"- Potential saving, resizing on the same provider: **{_money(t['same_provider'])}/month**",
              f"- Potential saving, best price on any compared provider: **{_money(t['cheapest'])}/month**", "",

@@ -7,8 +7,8 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono-face" });
 
 export const metadata: Metadata = {
-  title: { default: "Frappe Launchpad", template: "%s · Frappe Launchpad" },
-  description: "From bare servers to a verified Frappe/ERPNext site. Automated, approved, audited. By 8848 Digital.",
+  title: { default: "Launchpad", template: "%s · Launchpad" },
+  description: "Size, build, deploy, monitor and optimize Frappe/ERPNext infrastructure. Automated, approved, audited. By 8848 Digital.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
