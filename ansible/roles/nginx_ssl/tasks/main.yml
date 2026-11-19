@@ -65,8 +65,9 @@
       register: lp_nginx_after
 
     # Test before reloading: a failed reload only says "Job for nginx.service failed", while
-    # nginx -t names the file, line and reason. Every result below has its own variable, and
-    # every check has a default: a skipped task still overwrites what it registers.
+    # nginx -t names the file, line and reason. nginx -t stops at the first error, so known
+    # problems are fixed one after the other; lp_nginx_check always holds the latest result.
+    # (set_fact, unlike register, keeps its value when its task is skipped.)
     - name: Check the new nginx configuration (nginx -t)
       ansible.builtin.command:
         cmd: nginx -t
@@ -74,12 +75,58 @@
       changed_when: false
       failed_when: false
 
+    - name: Note the nginx -t result
+      ansible.builtin.set_fact:
+        lp_nginx_check: "{{ lp_nginx_test }}"
+
+    # bench's site config logs with format "main", which only bench's own nginx.conf defines.
+    # A server with the distribution's nginx.conf (nginx installed by apt) doesn't have it.
+    # Define it in conf.d, loaded before frappe-bench.conf; bench regenerates its config on
+    # every run (and in lets-encrypt), so editing that file wouldn't last.
+    - name: Define the "main" log format bench's config uses
+      when:
+        - lp_nginx_check.rc | default(0) != 0
+        - "'unknown log format \"main\"' in lp_nginx_check.stderr | default('')"
+      block:
+        - name: Add log_format main (/etc/nginx/conf.d/00-launchpad-log-format.conf)
+          ansible.builtin.copy:
+            dest: /etc/nginx/conf.d/00-launchpad-log-format.conf
+            mode: "0644"
+            content: |
+              # Managed by Launchpad (role: nginx_ssl): the log format bench's site config uses
+              log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+                              '$status $body_bytes_sent "$http_referer" '
+                              '"$http_user_agent" "$http_x_forwarded_for"';
+          register: lp_log_format
+
+        - name: Check the nginx configuration again (nginx -t)
+          ansible.builtin.command:
+            cmd: nginx -t
+          register: lp_nginx_retest_log
+          changed_when: false
+          failed_when: false
+
+        # Undo only if the same problem remains or our file is the new problem (e.g. "duplicate").
+        - name: Undo the log format if it didn't help
+          ansible.builtin.file:
+            path: /etc/nginx/conf.d/00-launchpad-log-format.conf
+            state: absent
+          when:
+            - lp_log_format is changed
+            - >-
+              'unknown log format "main"' in lp_nginx_retest_log.stderr | default('')
+              or '00-launchpad-log-format.conf' in lp_nginx_retest_log.stderr | default('')
+
+        - name: Note the nginx -t result
+          ansible.builtin.set_fact:
+            lp_nginx_check: "{{ lp_nginx_retest_log }}"
+
     # Long site names overflow nginx's default server name table (32 or 64 bytes per bucket,
     # depending on the CPU). Raise it only when nginx says so, then test again.
     - name: Make room for long site names
       when:
-        - lp_nginx_test.rc | default(0) != 0
-        - "'server_names_hash_bucket_size' in lp_nginx_test.stderr | default('')"
+        - lp_nginx_check.rc | default(0) != 0
+        - "'server_names_hash_bucket_size' in lp_nginx_check.stderr | default('')"
       block:
         - name: Raise server_names_hash_bucket_size to 128
           ansible.builtin.copy:
@@ -93,7 +140,7 @@
         - name: Check the nginx configuration again (nginx -t)
           ansible.builtin.command:
             cmd: nginx -t
-          register: lp_nginx_retest
+          register: lp_nginx_retest_names
           changed_when: false
           failed_when: false
 
@@ -102,11 +149,15 @@
           ansible.builtin.file:
             path: /etc/nginx/conf.d/launchpad-server-names.conf
             state: absent
-          when: lp_nginx_retest.rc | default(0) != 0 and lp_server_names is changed
+          when:
+            - lp_server_names is changed
+            - >-
+              'server_names_hash_bucket_size' in lp_nginx_retest_names.stderr | default('')
+              or 'launchpad-server-names.conf' in lp_nginx_retest_names.stderr | default('')
 
-    - name: Note the final nginx -t result
-      ansible.builtin.set_fact:
-        lp_nginx_check: "{{ lp_nginx_retest if (lp_nginx_retest.rc | default(none)) is not none else lp_nginx_test }}"
+        - name: Note the nginx -t result
+          ansible.builtin.set_fact:
+            lp_nginx_check: "{{ lp_nginx_retest_names }}"
 
     - name: Stop if the nginx configuration is invalid
       ansible.builtin.fail:
@@ -122,6 +173,7 @@
         lp_nginx_before.stat.checksum | default('') != lp_nginx_after.stat.checksum | default('')
         or (lp_realip | default({})) is changed
         or (lp_server_names | default({})) is changed
+        or (lp_log_format | default({})) is changed
 
 - name: Check the nginx configuration
   ansible.builtin.command:
