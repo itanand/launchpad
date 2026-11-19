@@ -64,6 +64,53 @@
         checksum_algorithm: sha256
       register: lp_nginx_after
 
+    # Test before reloading: a failed reload only says "Job for nginx.service failed", while
+    # nginx -t names the file, line and reason.
+    - name: Check the new nginx configuration (nginx -t)
+      ansible.builtin.command:
+        cmd: nginx -t
+      register: lp_nginx_test
+      changed_when: false
+      failed_when: false
+
+    # Long site names overflow nginx's default server name table (32 or 64 bytes per bucket,
+    # depending on the CPU). Raise it only when nginx says so, then test again.
+    - name: Make room for long site names
+      when:
+        - lp_nginx_test.rc != 0
+        - "'server_names_hash_bucket_size' in lp_nginx_test.stderr"
+      block:
+        - name: Raise server_names_hash_bucket_size to 128
+          ansible.builtin.copy:
+            dest: /etc/nginx/conf.d/launchpad-server-names.conf
+            mode: "0644"
+            content: |
+              # Managed by Launchpad (role: nginx_ssl): room for long site names
+              server_names_hash_bucket_size 128;
+          register: lp_server_names
+
+        - name: Check the nginx configuration again (nginx -t)
+          ansible.builtin.command:
+            cmd: nginx -t
+          register: lp_nginx_test
+          changed_when: false
+          failed_when: false
+
+        # e.g. nginx.conf already sets the directive ("is duplicate"): undo, report below.
+        - name: Undo the change if it didn't help
+          ansible.builtin.file:
+            path: /etc/nginx/conf.d/launchpad-server-names.conf
+            state: absent
+          when: lp_nginx_test.rc != 0 and lp_server_names is changed
+
+    - name: Stop if the nginx configuration is invalid
+      ansible.builtin.fail:
+        msg: >-
+          nginx rejected its configuration, so it wasn't reloaded (the site config comes from
+          bench setup nginx: {{ lp_bench_path }}/config/nginx.conf).
+          nginx -t says: {{ lp_nginx_test.stderr | default('') | trim }}
+      when: lp_nginx_test.rc != 0
+
     - name: Reload nginx because its config changed
       ansible.builtin.service:
         name: nginx
@@ -71,6 +118,7 @@
       when: >-
         lp_nginx_before.stat.checksum | default('') != lp_nginx_after.stat.checksum | default('')
         or (lp_realip | default({})) is changed
+        or (lp_server_names | default({})) is changed
 
 - name: Check the nginx configuration
   ansible.builtin.command:
