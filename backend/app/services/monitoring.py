@@ -368,7 +368,11 @@ def purge(db: Session, now: datetime | None = None) -> dict:
 
 
 def maintenance(db: Session, now: datetime | None = None) -> dict:
+    from app.services import trends  # noqa: PLC0415
+
     hours = rollup(db, now)
+    db.flush()
+    months = trends.refresh(db, now)  # monthly aggregates outlive the rollups purged next
     removed = purge(db, now)
     db.commit()
-    return {"rolled_up_hours": hours, **removed}
+    return {"rolled_up_hours": hours, "monthly_rows": months, **removed}

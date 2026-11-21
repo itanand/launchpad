@@ -1,3 +1,4 @@
+from app.models.ai import AIFeedback, AIInvestigation
 from app.models.alerting import AlertRuleSetting, Incident, IncidentEvent
 from app.models.audit_log import AuditLog
 from app.models.base import Base
@@ -7,7 +8,7 @@ from app.models.intake import Intake
 from app.models.iac import CloudAccount, InfraRun, InfraStack
 from app.models.integration import IntegrationSetting
 from app.models.frappe_monitoring import FrappeBackup, FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
-from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent
+from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent, ServerMonthlyUsage
 from app.models.pricing import PriceCatalog
 from app.models.project import DEFAULT_STAGES, Project, ProjectStage
 from app.models.enums import (
@@ -26,6 +27,8 @@ from app.models.server import Server
 from app.models.user import User
 
 __all__ = [
+    "AIFeedback",
+    "AIInvestigation",
     "AlertRuleSetting",
     "Incident",
     "IncidentEvent",
@@ -60,6 +63,7 @@ __all__ = [
     "Secret",
     "SecretKind",
     "Server",
+    "ServerMonthlyUsage",
     "ServerRole",
     "User",
     "UserRole",

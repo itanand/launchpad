@@ -4,6 +4,7 @@ import { CheckCircle2, CircleAlert, Download, RefreshCw, Star } from "lucide-rea
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
+import { PriceLists } from "@/components/PriceLists";
 import { Alert, Badge, Button, Card, CardHeader, Input, PageHeader, Select, Spinner, cx, formatDate } from "@/components/ui";
 import { ApiError, intakesApi, pricingApi } from "@/lib/api";
 import type { CatalogStatus, CostEstimate, Intake } from "@/lib/types";
@@ -189,6 +190,7 @@ function Costs() {
           )}
         </>
       )}
+      <PriceLists />
     </>
   );
 }

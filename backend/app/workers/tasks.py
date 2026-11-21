@@ -177,3 +177,22 @@ def infra_run(run_id: str) -> str:
 def enqueue_infra(run_id: uuid.UUID) -> str:
     """Queue a Terraform run. Patched in tests."""
     return infra_run.apply_async(args=[str(run_id)], retry=False).id
+
+
+@celery_app.task(name="launchpad.investigate", acks_late=True)
+def investigate_incident(investigation_id: str) -> str:
+    """AI investigation of one incident (Phase 11). Reads stored data only; changes nothing on servers."""
+    from app.models.ai import AIInvestigation  # noqa: PLC0415
+    from app.services import investigate as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        inv = db.get(AIInvestigation, uuid.UUID(investigation_id))
+        if inv is None or inv.status not in ("queued", "running"):
+            return "skipped"
+        svc.run(db, inv)
+        return inv.status
+
+
+def enqueue_investigation(investigation_id: uuid.UUID) -> str:
+    """Queue an AI investigation. Patched in tests."""
+    return investigate_incident.apply_async(args=[str(investigation_id)], retry=False).id

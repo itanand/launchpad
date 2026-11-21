@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowLeft, BellRing, BellOff, CheckCircle2, Eye, MessageSquare, RotateCcw, Siren, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, BellRing, BellOff, CheckCircle2, Eye, MessageSquare, RotateCcw, Siren, Sparkles, TrendingDown, TrendingUp, Wrench } from "lucide-react";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 
+import { AIInvestigationPanel } from "@/components/AIInvestigation";
 import { LineChart } from "@/components/charts";
 import { CheckList } from "@/components/FrappeHealth";
 import { IncidentStatusBadge, SeverityBadge, duration } from "@/components/incidents";
@@ -22,6 +23,8 @@ const KIND: Record<IncidentEvent["kind"], { label: string; icon: React.Component
   resolved: { label: "Resolved", icon: CheckCircle2, cls: "bg-emerald-50 text-emerald-600" },
   notified: { label: "Notified", icon: BellRing, cls: "bg-slate-100 text-slate-600" },
   notify_failed: { label: "Notification failed", icon: BellOff, cls: "bg-amber-50 text-amber-700" },
+  ai_investigated: { label: "AI investigation", icon: Sparkles, cls: "bg-brand-50 text-brand-600" },
+  fix_prepared: { label: "Fix prepared", icon: Wrench, cls: "bg-violet-50 text-violet-600" },
 };
 
 type Sample = { at: string; value: number | null };
@@ -159,13 +162,15 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
             </div>
           </Card>
 
+          <AIInvestigationPanel incidentId={inc.id} resolved={resolved} onTimelineChange={load} />
+
           <Card className="overflow-hidden">
             <CardHeader title="Timeline" description="Every change, note and notification, oldest first" />
             <ol className="relative space-y-0 px-6 py-4">
               {inc.events.map((e, idx) => {
                 const k = KIND[e.kind] ?? KIND.note;
                 const Icon = k.icon;
-                const hasEvidence = Object.keys(e.evidence ?? {}).length > 0 && !["notified", "notify_failed"].includes(e.kind);
+                const hasEvidence = Object.keys(e.evidence ?? {}).length > 0 && !["notified", "notify_failed", "ai_investigated", "fix_prepared"].includes(e.kind);
                 return (
                   <li key={e.id} className="relative flex gap-3 pb-5">
                     {idx < inc.events.length - 1 && <span className="absolute top-8 left-4 h-[calc(100%-1.5rem)] w-px bg-slate-200" />}
@@ -177,6 +182,9 @@ export default function IncidentPage({ params }: { params: Promise<{ id: string 
                         <span className="text-xs text-slate-500">{formatDate(e.at)}{e.actor_email && ` · ${e.actor_email}`}</span>
                       </div>
                       {e.message && <p className="mt-0.5 text-sm whitespace-pre-line text-slate-600">{e.message}</p>}
+                      {e.kind === "fix_prepared" && typeof e.evidence?.run_id === "string" && (
+                        <Link href={`/runs/${e.evidence.run_id}`} className="mt-1 inline-block text-xs font-medium text-brand-700 hover:underline">Open the run</Link>
+                      )}
                       {hasEvidence && (
                         <button className="mt-1 text-xs font-medium text-brand-700 hover:underline" onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>
                           {open.has(e.id) ? "Hide evidence" : "Show evidence at this point"}

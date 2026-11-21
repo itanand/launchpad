@@ -569,6 +569,14 @@ def evaluate(db: Session, now: datetime | None = None, enqueue: bool = True) -> 
                 tasks.enqueue_notification(incident_id, kind)
             except Exception:  # noqa: BLE001 - incidents are stored; a broker outage only loses the message
                 log.exception("Couldn't queue the %s notification for incident %s", kind, incident_id)
+        from app.services import investigate  # noqa: PLC0415 — Phase 11, AI_AUTO_INVESTIGATE (off by default)
+
+        for incident_id, kind in result["notify"]:
+            try:
+                investigate.auto_start(db, incident_id, kind)
+            except Exception:  # noqa: BLE001 - an investigation is optional; never break alert evaluation
+                db.rollback()
+                log.exception("Couldn't start the automatic investigation for incident %s", incident_id)
     return {**{k: v for k, v in result.items() if k != "notify"}, "notifications": len(result["notify"])}
 
 

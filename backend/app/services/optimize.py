@@ -9,7 +9,11 @@ and sample count) and the rule that fired. Rules (tune here):
 - Undersized (a risk, never a saving): CPU p95 > 85% or RAM p95 > 90%.
 - Disk is only flagged (shrinking a disk means migrating it), never counted in savings.
 - Never below the company minimums; production servers never below the runbook recommendation.
-- Less than 24 hours of samples: no recommendation (low confidence).
+- Less than 24 hours of samples: no recommendation (low confidence); a week or more: high confidence.
+
+Usage comes from the monitoring agent's hourly rollups (last 30 days) when there are at least 24 hours of
+them, else from the latest SSH usage run (sysstat). Phase 12 adds entered price lists (Contabo, bare metal)
+and a whole-environment comparison per provider.
 """
 
 import math
@@ -29,7 +33,7 @@ from app.models.pricing import PriceCatalog
 from app.services import ansible_run, deploy, preflight, secrets, ssh_keys
 from app.services.masking import Masker
 from app.services.pricing.estimate import nearest
-from app.services.pricing.providers import LABELS
+from app.services.pricing import ALL_LABELS as LABELS
 from app.services.sizing import RAM_SHAPES, VCPU_SHAPES
 
 REPORT_TASK = "Launchpad usage report"
@@ -164,9 +168,11 @@ def analyze(server: Server, usage: dict) -> dict:
     floor_r = standards.RECOMMENDED_PRODUCTION["ram_gb"] if prod else standards.MIN_RAM_GB
     cpu, mem = usage.get("cpu", {}), usage.get("mem", {})
     flags, notes = [], []
-    if (cpu.get("samples") or 0) < MIN_SAMPLES:
+    # Hours of data: the agent reports it; sysstat has one sample per 10 minutes.
+    hours = usage["window_hours"] if usage.get("window_hours") is not None else (cpu.get("samples") or 0) * 24 / MIN_SAMPLES
+    if hours < 24:
         return {"flags": ["insufficient_data"], "confidence": "low", "current": {"vcpu": vcpu, "ram_gb": ram, "disk_gb": disk},
-                "recommended": None, "notes": ["Less than 24 hours of sysstat samples. Pull usage again after a few days."]}
+                "recommended": None, "notes": ["Less than 24 hours of usage data. Check again after a few days."]}
 
     new_v, new_r = vcpu, ram
     if cpu["p95"] > 85:
@@ -196,7 +202,7 @@ def analyze(server: Server, usage: dict) -> dict:
         notes.append(f"Disk {used:.0f} of {disk} GB used. Smaller disks need a migration, so this isn't counted in savings.")
     if prod and (new_v, new_r) != (vcpu, ram) and (new_v == floor_v or new_r == floor_r):
         notes.append("Production floor: not below the runbook recommendation (4 vCPU / 8 GB).")
-    return {"flags": flags or ["right_sized"], "confidence": "high" if cpu["samples"] >= 7 * 144 else "medium",
+    return {"flags": flags or ["right_sized"], "confidence": "high" if hours >= 7 * 24 else "medium",
             "current": {"vcpu": vcpu, "ram_gb": ram, "disk_gb": disk},
             "recommended": {"vcpu": new_v, "ram_gb": new_r, "disk_gb": disk} if (new_v, new_r) != (vcpu, ram) else None,
             "notes": notes}
@@ -209,6 +215,8 @@ def _catalogs(db: Session) -> list[PriceCatalog]:
 def current_cost(server: Server, cats: list[PriceCatalog]) -> tuple[float | None, str]:
     if server.monthly_cost_usd:
         return server.monthly_cost_usd, "entered"
+    if server.provider == "bare_metal":
+        return None, "unknown: enter this server's monthly cost (hardware, colocation, power, bandwidth)"
     for c in cats:
         if c.provider == server.provider and (not server.region or c.region == server.region):
             item = next((i for i in c.items if i["sku"] == server.instance_type), None)
@@ -248,7 +256,41 @@ def latest_usage(db: Session, dep: Deployment) -> Run | None:
                      .order_by(Run.created_at.desc()))
 
 
-def client_report(db: Session, client_id: uuid.UUID) -> dict:
+def provider_comparison(servers: list[dict], cats: list[PriceCatalog]) -> list[dict]:
+    """What the whole environment would cost on each priced provider/region, right-sized where we recommend it."""
+    current = sum(s["savings"]["current_monthly"] or 0 for s in servers)
+    known = all(s["savings"]["current_monthly"] for s in servers)
+    out = []
+    for c in cats:
+        total, lines = 0.0, []
+        for s in servers:
+            a = s["analysis"]
+            spec = a.get("recommended") or a.get("current") or {}
+            inst = nearest(c.items, spec["vcpu"], spec["ram_gb"]) if spec.get("vcpu") and spec.get("ram_gb") else None
+            if not inst:
+                total = None
+                break
+            total += inst["monthly"]
+            lines.append({"hostname": s["hostname"], "sku": inst["sku"], "monthly": round(inst["monthly"], 2)})
+        if total is None:
+            continue
+        out.append({"provider": c.provider, "label": LABELS.get(c.provider, c.provider), "region": c.region,
+                    "entered": bool((c.meta or {}).get("manual")), "monthly": round(total, 2), "servers": lines,
+                    "saving": round(current - total, 2) if known and current else None})
+    return sorted(out, key=lambda o: o["monthly"])
+
+
+def server_usage(db: Session, s: Server, usage_by_host: dict, now: datetime | None = None) -> dict | None:
+    """Agent data (last 30 days) when there's at least a day of it; else the latest SSH usage run."""
+    from app.services import trends  # noqa: PLC0415
+
+    mon = trends.monitoring_usage(db, s, days=30, now=now)
+    if mon and mon["window_hours"] >= 24:
+        return mon
+    return usage_by_host.get(s.hostname) or mon
+
+
+def client_report(db: Session, client_id: uuid.UUID, now: datetime | None = None) -> dict:
     cats = _catalogs(db)
     deps = db.scalars(select(Deployment).where(Deployment.client_id == client_id).order_by(Deployment.created_at)).all()
     out_deps, totals = [], {"current": 0.0, "same_provider": 0.0, "cheapest": 0.0, "known": 0}
@@ -257,10 +299,10 @@ def client_report(db: Session, client_id: uuid.UUID) -> dict:
         usage_by_host = {s["hostname"]: s["usage"] for s in (run.result or {}).get("servers", [])} if run else {}
         servers = []
         for s in sorted(dep.servers, key=lambda x: x.hostname):
-            usage = usage_by_host.get(s.hostname)
+            usage = server_usage(db, s, usage_by_host, now)
             rec = analyze(s, usage) if usage else {"flags": ["no_data"], "confidence": "none", "recommended": None,
                                                    "current": {"vcpu": s.vcpu, "ram_gb": s.ram_gb, "disk_gb": s.disk_gb},
-                                                   "notes": ["No usage collected yet."]}
+                                                   "notes": ["No usage yet: install the monitoring agent or collect usage."]}
             sav = savings(s, rec, cats)
             if sav["current_monthly"]:
                 totals["known"] += 1
@@ -272,9 +314,12 @@ def client_report(db: Session, client_id: uuid.UUID) -> dict:
                             "monthly_cost_usd": s.monthly_cost_usd, "usage": usage, "analysis": rec, "savings": sav})
         out_deps.append({"id": str(dep.id), "site_name": dep.site_name, "tier": dep.tier, "status": dep.status.value,
                          "usage_run": {"id": str(run.id), "finished_at": run.finished_at} if run else None, "servers": servers})
+    all_servers = [s for d in out_deps for s in d["servers"]]
     return {"generated_at": utcnow(), "deployments": out_deps,
+            "providers": provider_comparison(all_servers, cats) if all_servers else [],
             "totals": {k: round(v, 2) if isinstance(v, float) else v for k, v in totals.items()},
-            "prices_from": sorted({f"{LABELS.get(c.provider, c.provider)} {c.region} ({c.fetched_at:%Y-%m-%d})" for c in cats if c.fetched_at})}
+            "prices_from": sorted({f"{LABELS.get(c.provider, c.provider)} {c.region} ({c.fetched_at:%Y-%m-%d}"
+                                   + (", entered" if (c.meta or {}).get("manual") else "") + ")" for c in cats if c.fetched_at})}
 
 
 def _money(v) -> str:
@@ -312,7 +357,16 @@ def to_markdown(rep: dict, client_name: str) -> str:
             if s["analysis"]["notes"]:
                 u = s["usage"] or {}
                 lines += [f"**{s['hostname']}**: " + " ".join(s["analysis"]["notes"])
-                          + (f" (window {u.get('window_days')} days, {u.get('cpu', {}).get('samples', 0)} samples)" if u else ""), ""]
+                          + (f" (window {u.get('window_days')} days, {u.get('cpu', {}).get('samples', 0)} samples, "
+                             f"from {u.get('source')})" if u else ""), ""]
+    if rep.get("providers"):
+        lines += ["## The whole environment on each provider", "",
+                  "Right-sized where recommended, otherwise the current size; nearest instance per server.", "",
+                  "| Provider | Region | Monthly | Saving vs now |", "|---|---|---:|---:|"]
+        for p in rep["providers"]:
+            lines.append(f"| {p['label']}{' (entered prices)' if p['entered'] else ''} | {p['region']} | {_money(p['monthly'])} | "
+                         f"{_money(p['saving'])} |")
+        lines.append("")
     return "\n".join(lines)
 
 

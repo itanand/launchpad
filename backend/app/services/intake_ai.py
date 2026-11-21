@@ -3,6 +3,7 @@
 The result is a *draft* that an engineer reviews and corrects in the intake form before saving.
 Nothing is saved or sized from it automatically.
 
+- Called through the provider abstraction (app/services/ai.py).
 - Model: Claude Opus 5.5 (`INTAKE_MODEL`), structured output with a strict JSON schema, so the
   reply is always valid JSON for that schema.
 - Server-side refusal fallback (`fallbacks: "default"`) is on: if the model declines, the API
@@ -12,16 +13,14 @@ Nothing is saved or sized from it automatically.
   isn't needed for sizing.
 """
 
-import json
 from collections.abc import Callable
 
 import anthropic
 
 from app.core.config import get_settings
 from app.schemas.intake import MODULES
+from app.services.ai import FALLBACK_BETA, AIError, ClaudeProvider  # noqa: F401 — FALLBACK_BETA re-exported
 from app.services.masking import Masker
-
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class IntakeAIError(Exception):
@@ -89,46 +88,22 @@ def extract(text: str, client_factory: Callable[[], anthropic.Anthropic] | None 
     """`api_key` / `model` come from the client's or all-clients integration settings (then .env)."""
     """Return {"data": {...intake fields, None when unknown}, "assumptions": [...], "missing": [...], "model": str}."""
     masked = Masker()(text)
+    provider = ClaudeProvider(api_key=api_key, model=model or get_settings().intake_model,
+                              client_factory=client_factory or (lambda: _client(api_key)))
     try:
-        client = client_factory() if client_factory else _client(api_key)
-        response = client.beta.messages.create(
-            model=model or get_settings().intake_model,
-            max_tokens=16000,
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-            system=SYSTEM,
-            messages=[{"role": "user", "content": f"<client_notes>\n{masked}\n</client_notes>"}],
-        )
-    except anthropic.AuthenticationError:
-        raise IntakeAIError("Claude isn't configured: set the Anthropic API key in Settings (all clients) "
-                            "or on the client's page.", 503) from None
-    except anthropic.PermissionDeniedError:
-        raise IntakeAIError("The Anthropic API key isn't allowed to use this model.", 503) from None
-    except anthropic.RateLimitError:
-        raise IntakeAIError("Claude is rate-limited right now. Try again in a minute.", 503) from None
-    except anthropic.BadRequestError as exc:
-        raise IntakeAIError(f"Claude rejected the request: {exc.message}", 502) from None
-    except anthropic.APIStatusError as exc:
-        raise IntakeAIError(f"The Anthropic API returned an error ({exc.status_code}). Try again later.", 502) from None
-    except anthropic.APIConnectionError:
-        raise IntakeAIError("Couldn't reach the Anthropic API from the Launchpad host.", 503) from None
-
-    if response.stop_reason == "refusal":
-        raise IntakeAIError("Claude declined to process these notes. Fill in the intake form by hand.", 422)
-    if response.stop_reason == "max_tokens":
-        raise IntakeAIError("The notes are too long to process in one go. Paste the relevant part only.", 422)
-    text_out = next((b.text for b in response.content if getattr(b, "type", None) == "text"), None)
-    if not text_out:
-        raise IntakeAIError("Claude returned no result. Try again.", 502)
-    try:
-        raw = json.loads(text_out)
-    except ValueError:
-        raise IntakeAIError("Claude's reply wasn't valid JSON. Try again.", 502) from None
+        result = provider.structured(system=SYSTEM, prompt=f"<client_notes>\n{masked}\n</client_notes>", schema=SCHEMA,
+                                     effort="medium", max_tokens=16000)
+    except AIError as exc:
+        if exc.code == "refusal":
+            raise IntakeAIError("Claude declined to process these notes. Fill in the intake form by hand.", 422) from None
+        if exc.code == "max_tokens":
+            raise IntakeAIError("The notes are too long to process in one go. Paste the relevant part only.", 422) from None
+        raise IntakeAIError(str(exc), exc.status) from None
+    raw = result.data
 
     assumptions = [str(a) for a in raw.pop("assumptions", []) or []]
     missing = [str(m) for m in raw.pop("missing", []) or []]
     data = {k: raw.get(k) for k in FIELDS if k not in ("assumptions", "missing")}
     data["modules"] = [m for m in data.get("modules") or [] if m in MODULES]
     data["integrations"] = [str(i)[:100] for i in data.get("integrations") or []]
-    return {"data": data, "assumptions": assumptions, "missing": missing, "model": getattr(response, "model", "")}
+    return {"data": data, "assumptions": assumptions, "missing": missing, "model": result.model}

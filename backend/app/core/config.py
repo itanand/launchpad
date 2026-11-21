@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # lookup (ANTHROPIC_API_KEY env var, auth token, `ant auth login` profile).
     anthropic_api_key: str = ""
     intake_model: str = "claude-opus-5-5"
+    # AI incident investigation (Phase 11). Provider: only "claude" today (app/services/ai.py).
+    ai_provider: str = "claude"
+    investigation_model: str = "claude-opus-5-5"
+    # off (default) | critical | all: open an investigation automatically when an incident opens or escalates.
+    ai_auto_investigate: str = "off"
 
     # Cloud pricing (Phase 8). Read-only credentials for each provider's pricing API.
     # Region per provider for estimates: "aws=ap-south-1,azure=centralindia,..."

@@ -475,8 +475,9 @@ export interface CostEstimate {
 export interface Stat { avg: number | null; p95: number | null; max: number | null; samples: number }
 
 export interface ServerUsage {
-  source: "sysstat" | "node_exporter" | "none";
+  source: "sysstat" | "node_exporter" | "monitoring agent" | "none";
   window_days: number | null;
+  window_hours?: number;
   cpu: Stat;
   mem: Stat;
   net_kbps: Stat;
@@ -511,6 +512,7 @@ export interface OptimizationReport {
   generated_at: string;
   totals: { current: number; same_provider: number; cheapest: number; known: number };
   prices_from: string[];
+  providers: ProviderTotal[];
   deployments: {
     id: string;
     site_name: string;
@@ -855,7 +857,7 @@ export interface Incident {
 export interface IncidentEvent {
   id: string;
   at: string;
-  kind: "opened" | "escalated" | "deescalated" | "reopened" | "acknowledged" | "note" | "resolved" | "notified" | "notify_failed";
+  kind: "opened" | "escalated" | "deescalated" | "reopened" | "acknowledged" | "note" | "resolved" | "notified" | "notify_failed" | "ai_investigated" | "fix_prepared";
   severity: Severity | null;
   actor_email: string | null;
   message: string | null;
@@ -987,4 +989,161 @@ export interface InfraStack extends InfraStackSummary {
   always_ssh_cidrs: string[];
   runs: InfraRun[];
   terraform_version: string;
+}
+
+// ---------------------------------------------------------------- Phase 11: AI investigations
+
+export type Confidence = "low" | "medium" | "high";
+export type Rating = "helpful" | "partly" | "wrong";
+
+export interface AICause {
+  title: string;
+  explanation: string;
+  confidence: Confidence;
+  evidence_ids: string[];
+  counter_evidence_ids: string[];
+  supported: boolean;
+}
+
+export interface AIRecommendation {
+  title: string;
+  detail: string;
+  kind: "check" | "fix";
+  urgency: "now" | "soon" | "later";
+  evidence_ids: string[];
+  supported: boolean;
+  remediation: string;
+  remediation_label: string | null;
+  prepared_run_id?: string;
+}
+
+export interface AIResultData {
+  summary: string;
+  impact: string;
+  overall_confidence: Confidence;
+  probable_causes: AICause[];
+  recommendations: AIRecommendation[];
+  uncertainties: string[];
+  missing_evidence: string[];
+  grounding: { claims: number; supported: number; unknown_citations: string[] };
+}
+
+export interface EvidenceItem { id: string; kind: string; title: string; source: string; at: string | null; data: unknown }
+
+export interface AIInvestigation {
+  id: string;
+  incident_id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  trigger: "manual" | "auto";
+  provider: string | null;
+  model: string | null;
+  requested_by: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  result: AIResultData | Record<string, never>;
+  usage: { input_tokens?: number | null; output_tokens?: number | null };
+  evidence_count: number;
+  feedback: {
+    summary: Record<string, Record<Rating, number>>;
+    mine: Record<string, { rating: Rating; comment: string | null }>;
+    comments: { target: string; rating: Rating; comment: string; by: string | null; at: string }[];
+  };
+  evidence?: { generated_at: string; incident_id: string; items: EvidenceItem[] };
+}
+
+export interface InvestigationHistory { remediations: Record<string, string>; investigations: AIInvestigation[] }
+
+// ---------------------------------------------------------------- Phase 12: operations and optimisation
+
+export interface ProviderTotal {
+  provider: string;
+  label: string;
+  region: string;
+  entered: boolean;
+  monthly: number;
+  saving: number | null;
+  servers: { hostname: string; sku: string; monthly: number }[];
+}
+
+export interface PlanItem { sku: string; vcpu: number; ram_gb: number; monthly: number; disk_included_gb: number }
+
+export interface ManualPriceList {
+  provider: string;
+  label: string;
+  region: string;
+  fetched_at: string | null;
+  stale: boolean;
+  meta: { manual: boolean; source: string; entered_by: string; original_currency: string; usd_per_unit: number; count: number };
+  items: PlanItem[];
+}
+
+export interface MonthUsage {
+  month: string;
+  hours: number;
+  hours_in_period: number;
+  coverage_pct: number | null;
+  cpu_avg: number | null;
+  cpu_p95: number | null;
+  cpu_max: number | null;
+  mem_avg: number | null;
+  mem_p95: number | null;
+  disk_max: number | null;
+  disk_last: number | null;
+  net_avg_kbps: number | null;
+  service_down: Record<string, number>;
+}
+
+export interface DiskForecast {
+  days_of_data: number;
+  current_pct: number;
+  growth_pct_per_day: number;
+  growth_gb_per_month: number | null;
+  days_to_90: number | null;
+  days_to_full: number | null;
+}
+
+export interface MonthlyReport {
+  client: { id: string; name: string; code: string };
+  period: { month: string; label: string; start: string; end: string; partial: boolean };
+  generated_at: string;
+  months: string[];
+  summary: {
+    sites: number;
+    servers: number;
+    availability_pct: number | null;
+    incidents: number;
+    critical: number;
+    median_minutes_to_acknowledge: number | null;
+    median_minutes_to_resolve: number | null;
+    backups_ok_sites: number;
+    backup_sites: number;
+    monthly_cost: number | null;
+    saving_same_provider: number;
+    saving_best_provider: number;
+  };
+  servers: {
+    hostname: string;
+    site: string;
+    roles: string[];
+    environment: string;
+    size: string;
+    provider: string | null;
+    month: MonthUsage | null;
+    previous: MonthUsage | null;
+    change: Record<"cpu_avg" | "cpu_p95" | "mem_avg" | "disk_max", number | null>;
+    service_down_samples: Record<string, number>;
+    history: MonthUsage[];
+    disk_forecast: DiskForecast | null;
+  }[];
+  incidents: { opened_at: string; what: string; title: string; target: string; severity: string; status: string; duration_minutes: number | null; resolution: string | null }[];
+  backups: { site: string; database_backups: number; verified_ok: number; failed_checks: number; offsite_confirmed: number; latest: string | null; restore_test: { at: string; ok: boolean } | null }[];
+  changes: { at: string; site: string; what: string; result: string }[];
+  optimization: {
+    servers: { hostname: string; flags: string[]; confidence: string; current: { vcpu: number; ram_gb: number }; recommended: { vcpu: number; ram_gb: number } | null; current_monthly: number | null; same_provider: PriceOption | null; cheapest: PriceOption | null; usage_source: string | null; notes: string[] }[];
+    providers: ProviderTotal[];
+    prices_from: string[];
+  };
+  recommendations: string[];
 }

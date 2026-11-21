@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Download, Save, TrendingDown } from "lucide-react";
+import { Activity, CalendarRange, Download, Save, TrendingDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -9,7 +9,7 @@ import { Alert, Badge, Button, Card, CardHeader, Input, PageHeader, Select, Spin
 import { ApiError, clientsApi, optimizationApi } from "@/lib/api";
 import type { Client, OptimizationReport, OptimizedServer } from "@/lib/types";
 
-const PROVIDERS = ["aws", "azure", "gcp", "digitalocean", "hetzner", "other"];
+const PROVIDERS = ["aws", "azure", "gcp", "digitalocean", "hetzner", "contabo", "bare_metal", "other"];
 const usd = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
@@ -46,7 +46,7 @@ function HostingEditor({ s, onSaved }: { s: OptimizedServer; onSaved: () => void
     <div className="flex flex-wrap items-center gap-2">
       <Select value={provider} onChange={(e) => setProvider(e.target.value)} className="w-32 text-xs">
         <option value="">Provider</option>
-        {PROVIDERS.map((p) => <option key={p} value={p}>{p}</option>)}
+        {PROVIDERS.map((p) => <option key={p} value={p}>{p === "bare_metal" ? "bare metal" : p}</option>)}
       </Select>
       <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="region" className="w-28 font-mono text-xs" />
       <Input value={instance} onChange={(e) => setInstance(e.target.value)} placeholder="instance type" className="w-36 font-mono text-xs" />
@@ -103,7 +103,7 @@ function ServerRow({ s, onSaved }: { s: OptimizedServer; onSaved: () => void }) 
       {a.notes.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-slate-600">
           {a.notes.map((n) => <li key={n}>{n}</li>)}
-          {u && <li>Window {u.window_days} days, {u.cpu.samples} samples ({u.source}).</li>}
+          {u && <li>Window {u.window_days} days, {u.cpu.samples} {u.source === "monitoring agent" ? "hourly averages" : "samples"} ({u.source}).</li>}
         </ul>
       )}
       <HostingEditor s={s} onSaved={onSaved} />
@@ -143,7 +143,7 @@ function Optimization() {
 
   return (
     <>
-      <PageHeader title="Cost optimization" description="Actual usage of a client's servers (sysstat history, node_exporter) against what they pay, with right-sized specs and cheaper options." />
+      <PageHeader title="Cost optimization" description="Actual usage of a client's servers against what they pay, with right-sized specs and cheaper options on every priced provider, including Contabo and bare metal." />
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Select value={clientId} onChange={(e) => router.replace(`/optimization?client=${e.target.value}`)} className="w-auto min-w-64">
           <option value="">Pick a client</option>
@@ -154,10 +154,15 @@ function Optimization() {
             <Download className="size-4" /> Report (Markdown)
           </a>
         )}
+        {clientId && (
+          <Link href={`/monthly-reports?client=${clientId}`} className="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50">
+            <CalendarRange className="size-4" /> Monthly report
+          </Link>
+        )}
       </div>
       {error && <Alert tone="error" className="mb-6">{error}</Alert>}
       {!clientId ? (
-        <Alert tone="info">Pick a client. Usage comes from servers Launchpad installed (the monitoring role keeps 28 days of history).</Alert>
+        <Alert tone="info">Pick a client. Usage comes from the monitoring agent (last 30 days, also for existing setups); servers without a day of agent data use the last SSH usage collection.</Alert>
       ) : !rep ? (
         <Spinner />
       ) : (
@@ -178,6 +183,28 @@ function Optimization() {
               </Card>
             ))}
           </div>
+          {rep.providers.length > 0 && (
+            <Card className="mb-6 overflow-hidden">
+              <CardHeader title="The whole environment on each provider" description="Right-sized where recommended, otherwise the current size; the nearest instance for every server." />
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                  <tr><th className="px-6 py-2 font-medium">Provider</th><th className="px-3 py-2 font-medium">Region</th><th className="px-3 py-2 text-right font-medium">Per month</th><th className="px-6 py-2 text-right font-medium">Vs now</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rep.providers.map((p, i) => (
+                    <tr key={`${p.provider}-${p.region}`} title={p.servers.map((x) => `${x.hostname}: ${x.sku} ${usd(x.monthly)}`).join(" · ")}>
+                      <td className="px-6 py-2 font-medium">{p.label} {i === 0 && <Badge tone="green">cheapest</Badge>} {p.entered && <Badge>entered prices</Badge>}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{p.region}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{usd(p.monthly)}</td>
+                      <td className={cx("px-6 py-2 text-right tabular-nums", (p.saving ?? 0) > 0 ? "text-emerald-700" : "text-slate-500")}>
+                        {p.saving === null ? "—" : p.saving > 0 ? `save ${usd(p.saving)}` : `+${usd(-p.saving)}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
           <p className="mb-6 text-xs text-slate-500">
             Prices: {rep.prices_from.join(", ") || <Link href="/costs" className="underline">none cached; refresh on Cloud costs</Link>}. On-demand list prices.
           </p>
@@ -186,7 +213,9 @@ function Optimization() {
               <Card key={d.id} className="overflow-hidden">
                 <CardHeader
                   title={<Link href={`/deployments/${d.id}`} className="font-mono hover:underline">{d.site_name}</Link>}
-                  description={d.usage_run ? `Usage collected ${formatDate(d.usage_run.finished_at)}` : "Usage never collected"}
+                  description={d.servers.some((s) => s.usage?.source === "monitoring agent")
+                    ? "Usage from the monitoring agent, last 30 days"
+                    : d.usage_run ? `Usage collected ${formatDate(d.usage_run.finished_at)}` : "No usage yet: install the monitoring agent or collect usage"}
                   action={
                     <Button size="sm" variant="secondary" onClick={() => collect(d.id)} loading={collecting === d.id}>
                       <Activity className="size-4" /> Collect usage

@@ -50,7 +50,8 @@ def price_tier(cat: PriceCatalog, layout: dict) -> dict:
 def estimate(recommendation: dict, catalogs: list[PriceCatalog]) -> dict:
     providers = []
     for cat in catalogs:
-        entry = {"provider": cat.provider, "label": LABELS.get(cat.provider, cat.provider), "region": cat.region,
+        label = LABELS.get(cat.provider) or {"contabo": "Contabo", "bare_metal": "Bare metal / colocation"}.get(cat.provider, cat.provider)
+        entry = {"provider": cat.provider, "label": label + (" (entered prices)" if (cat.meta or {}).get("manual") else ""), "region": cat.region,
                  "fetched_at": cat.fetched_at, "status": cat.status, "error": cat.error, "meta": cat.meta, "tiers": {}}
         if cat.items:
             entry["tiers"] = {t: price_tier(cat, lay) for t, lay in recommendation["tiers"].items()}

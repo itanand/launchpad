@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
@@ -9,9 +9,12 @@ from app.api.clients import get_client_or_404
 from app.api.deployments import get_deployment_or_404
 from app.core.deps import CurrentUser, DbSession
 from app.models import Run, RunKind, RunStatus, Server
-from app.services import audit, optimize, ssh_keys
+from app.services import audit, monthly_report, optimize, ssh_keys, trends
 from app.services.audit import AuditAction
+from app.services.pricing import MANUAL
 from app.services.pricing.providers import FETCHERS
+
+PROVIDERS = [*FETCHERS, *MANUAL, "other"]
 from app.workers import tasks
 
 router = APIRouter(tags=["optimization"])
@@ -26,8 +29,8 @@ class Hosting(BaseModel):
     @field_validator("provider")
     @classmethod
     def _provider(cls, v):
-        if v and v not in FETCHERS and v != "other":
-            raise ValueError(f"provider must be one of: {', '.join(FETCHERS)}, other")
+        if v and v not in PROVIDERS:
+            raise ValueError(f"provider must be one of: {', '.join(PROVIDERS)}")
         return v or None
 
 
@@ -82,3 +85,57 @@ def optimization_md(client_id: uuid.UUID, user: CurrentUser, request: Request, d
     return PlainTextResponse(optimize.to_markdown(optimize.client_report(db, client.id), client.name),
                              media_type="text/markdown; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="optimization-{client.code}.md"'})
+
+
+# --------------------------------------------------------------------------- Phase 12: trends and monthly reports
+
+
+@router.get("/servers/{server_id}/trends")
+def server_trends(server_id: uuid.UUID, _: CurrentUser, db: DbSession, months: int = 12):
+    """Monthly utilisation (kept beyond rollup retention), the last 30 days as used for right-sizing, and a disk forecast."""
+    s = db.get(Server, server_id)
+    if not s:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Server not found")
+    return {"server": {"id": str(s.id), "hostname": s.hostname}, "months": trends.months(db, s.id, min(max(months, 1), 60)),
+            "last_30_days": trends.monitoring_usage(db, s, 30), "disk_forecast": trends.disk_forecast(db, s)}
+
+
+def _monthly(db, client_id: uuid.UUID, month: str | None):
+    client = get_client_or_404(db, client_id)
+    try:
+        m = trends.parse_month(month)
+        rep = monthly_report.build(db, client, m)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from None
+    db.commit()  # monthly aggregates computed on the way are worth keeping
+    return client, rep
+
+
+@router.get("/clients/{client_id}/monthly-report")
+def monthly(client_id: uuid.UUID, _: CurrentUser, db: DbSession, month: str | None = None):
+    """month=YYYY-MM; default: the previous full month."""
+    _, rep = _monthly(db, client_id, month)
+    return {**rep, "months": monthly_report.recent_months()}
+
+
+def _download(client_id, month, fmt: str, user, request, db):
+    client, rep = _monthly(db, client_id, month)
+    audit.record(db, AuditAction.REPORT_DOWNLOADED, actor=user, target_type="client", target_id=str(client.id),
+                 details={"report": "monthly", "month": rep["period"]["month"], "format": fmt}, request=request)
+    db.commit()
+    name = f"monthly-{client.code}-{rep['period']['month']}.{fmt}"
+    if fmt == "pdf":
+        return Response(monthly_report.to_pdf(rep), media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return PlainTextResponse(monthly_report.to_markdown(rep), media_type="text/markdown; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/clients/{client_id}/monthly-report.md", response_class=PlainTextResponse)
+def monthly_md(client_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession, month: str | None = None):
+    return _download(client_id, month, "md", user, request, db)
+
+
+@router.get("/clients/{client_id}/monthly-report.pdf")
+def monthly_pdf(client_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession, month: str | None = None):
+    return _download(client_id, month, "pdf", user, request, db)

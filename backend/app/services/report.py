@@ -222,10 +222,9 @@ def sections(r: dict) -> list[dict]:
     return out
 
 
-def to_markdown(r: dict) -> str:
-    lines = [f"# Handover report: {r['deployment']['site_name']}", "",
-             f"{r['client']['name']} · generated {r['generated_at']} by Launchpad (8848 Digital LLP)", ""]
-    for sec in sections(r):
+def render_markdown(title: str, subtitle: str, secs: list[dict]) -> str:
+    lines = [f"# {title}", "", subtitle, ""]
+    for sec in secs:
         lines += [f"## {sec['title']}", ""]
         if sec.get("text"):
             lines += [sec["text"], ""]
@@ -233,7 +232,14 @@ def to_markdown(r: dict) -> str:
             lines += _kv(sec["kv"]) + [""]
         if sec.get("table"):
             lines += _table(*sec["table"]) + [""]
+        if sec.get("bullets"):
+            lines += [f"- {b}" for b in sec["bullets"]] + [""]
     return "\n".join(lines)
+
+
+def to_markdown(r: dict) -> str:
+    return render_markdown(f"Handover report: {r['deployment']['site_name']}",
+                           f"{r['client']['name']} · generated {r['generated_at']} by Launchpad (8848 Digital LLP)", sections(r))
 
 
 _LATIN1 = str.maketrans({"–": "-", "—": "-", "→": "->", "·": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "…": "...", "≥": ">="})
@@ -243,25 +249,24 @@ def _pdf_text(s) -> str:
     return str(s).translate(_LATIN1).encode("latin-1", "replace").decode("latin-1")
 
 
-def to_pdf(r: dict) -> bytes:
+def render_pdf(title: str, subtitle: str, secs: list[dict]) -> bytes:
     from fpdf import FPDF  # noqa: PLC0415
     from fpdf.fonts import FontFace  # noqa: PLC0415
 
     pdf = FPDF(orientation="L", format="A4")
     pdf.set_auto_page_break(True, margin=12)
-    pdf.set_title(_pdf_text(f"Handover report: {r['deployment']['site_name']}"))
+    pdf.set_title(_pdf_text(title))
     pdf.set_author("Launchpad - 8848 Digital LLP")
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 18)
-    pdf.cell(0, 10, _pdf_text(f"Handover report: {r['deployment']['site_name']}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 10, _pdf_text(title), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 6, _pdf_text(f"{r['client']['name']} - generated {r['generated_at']} by Launchpad (8848 Digital LLP)"),
-             new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, _pdf_text(subtitle), new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
     head = FontFace(emphasis="BOLD", fill_color=(235, 238, 245))
 
-    for sec in sections(r):
+    for sec in secs:
         pdf.ln(4)
         pdf.set_font("Helvetica", "B", 13)
         pdf.cell(0, 8, _pdf_text(sec["title"]), new_x="LMARGIN", new_y="NEXT")
@@ -281,4 +286,11 @@ def to_pdf(r: dict) -> bytes:
                 t.row([_pdf_text(h) for h in headers])
                 for rw in rows:
                     t.row([_pdf_text(c) for c in rw])
+        for b in sec.get("bullets") or []:
+            pdf.multi_cell(0, 5, _pdf_text(f"- {b}"), new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())
+
+
+def to_pdf(r: dict) -> bytes:
+    return render_pdf(f"Handover report: {r['deployment']['site_name']}",
+                      f"{r['client']['name']} - generated {r['generated_at']} by Launchpad (8848 Digital LLP)", sections(r))

@@ -359,6 +359,52 @@ Manual (three test servers with agents installed; `docker compose logs beat` sho
 9. On a server page, the History charts match the Collected data table; the dashed lines are the
    client's thresholds.
 
+## Phase 11 — AI incident investigation
+
+Automated (`backend/tests/test_phase11_ai.py`, fake Claude client, no network):
+- [x] Done when: a CPU spike on a production server opens a critical incident; an investigation is queued
+      (one at a time), run, and shows a summary, causes, recommendations, confidence and the evidence behind them
+- [x] Request: model, structured output schema (strict), refusal fallback, effort high, remediation catalog
+      as an enum; secrets in error logs and run logs never reach the prompt
+- [x] Evidence package: alert, timeline, config, metrics, services, Frappe, site, backups and failed-run log items
+- [x] Unknown evidence ids dropped and listed; unsupported claims marked and set to low confidence; overall
+      confidence capped; off-catalog remediations become "none"
+- [x] Feedback per item (right/partly/wrong + comment), one per engineer per item, summary endpoint
+- [x] Prepared remediation is a pending dry-run plan from the right step, never an execute run; production
+      still needs an admin; second prepare refused while one is pending; timeline + audit
+- [x] AI_AUTO_INVESTIGATE: off by default; "critical" starts one on escalation, once per 30 min
+- [x] API errors and refusals recorded on the investigation, not raised
+
+Manual (needs an Anthropic API key in Settings and a monitored test server):
+1. `stress-ng --cpu 0 --timeout 15m` on the server. When the CPU incident opens, click **Investigate**.
+   Within a minute: a summary, causes with E-numbers, confidence badges. Click an E-number: the data matches
+   the server page.
+2. Rate a cause **Wrong** with a comment; reload: the rating stays. Check **Audit log**.
+3. If a recommendation offers **Prepare plan**, click it: a plan run opens; nothing changes until approved.
+4. Set **Settings → AI → Investigate automatically** to `critical`, repeat step 1: an investigation starts by itself.
+
+## Phase 12 — Multi-cloud operations and optimisation
+
+Automated (`backend/tests/test_phase12_ops.py`):
+- [x] Done when: an existing (monitor-only) production server with 21 days of agent data on Contabo gets a
+      high-confidence oversized finding, a right-sized spec above the production floor, savings on Contabo
+      (entered prices) and the whole-environment comparison against AWS, in the Markdown report
+- [x] Entered price lists: admin only, validated (provider, source, unique plans, ranges), audited, never
+      auto-refreshed, stale after 90 days, deletable
+- [x] Hosting accepts contabo and bare_metal; bare metal needs an entered cost
+- [x] Monthly aggregates survive the rollup purge; hourly maintenance computes them
+- [x] Disk forecast: growth per day/month and days to 90%
+- [x] Monthly report: incidents and median ack/resolve times, cost, coverage, recommendations, no IPs;
+      JSON / Markdown / PDF, bad or future months refused, downloads audited
+
+Manual:
+1. **Cloud costs → Price lists you maintain → Add price list**: Contabo, EU, the plans from contabo.com with the
+   page and date as source.
+2. On **Optimization**, set a monitored server's provider to `contabo` and its monthly cost. **Expect** "Usage from
+   the monitoring agent", findings, and a row per provider in "The whole environment on each provider".
+3. **Monthly reports**: pick the client and last month. Check the incidents, backups and utilisation against
+   **Incidents** and **Monitoring**. Download the PDF and read it as the client would.
+
 ## Phase 13 — Cloud infrastructure as code
 
 Automated (`backend/tests/test_phase13_iac.py`, Terraform replaced by a fake that records calls):

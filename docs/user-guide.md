@@ -245,7 +245,35 @@ Needs a throwaway AWS, Azure or GCP account. Set it up first with [cloud-account
 
 ---
 
-## 14. Audit log (admin)
+## 14. AI incident investigation (needs an Anthropic API key)
+
+Admin: **Settings → AI (Claude)**, set the Anthropic API key.
+
+1. Open an incident (section 10 shows how to cause one). In **AI investigation**, click **Investigate**.
+2. **Expect** within about a minute: a short summary, the impact, probable causes with a confidence each,
+   and recommendations. Each one cites evidence numbers (E1, E2…); click one to see the data it rests on.
+   "N of M claims backed by evidence" should be close to M of M.
+3. Rate the answer and individual causes **Right / Partly / Wrong**, and leave a comment.
+4. If a recommendation shows **Prepare plan**, click it. **Expect** a dry-run plan on a run page and a
+   "Fix prepared" entry on the timeline. Nothing changes on the server until someone approves that plan
+   (an admin on production).
+
+---
+
+## 15. Cost optimisation and the monthly report
+
+1. Admin: **Cloud costs → Price lists you maintain**, add Contabo (or your bare-metal costs) if the client
+   uses them. Other clouds come from their pricing APIs (**Refresh prices**).
+2. **Optimization**: pick the client, and for each server set where it's hosted and what it costs.
+   **Expect** findings (oversized, idle, undersized) from the monitoring agent's last 30 days, a right-sized
+   spec, savings, and the whole environment priced on each provider.
+3. **Monthly reports**: pick the client and a month. **Expect** coverage, incidents and response times,
+   backups, utilisation against the month before, a disk forecast, changes, costs and recommendations.
+   **Download the PDF**: this is what goes to the client.
+
+---
+
+## 16. Audit log (admin)
 
 **Audit log** in the sidebar. **Expect** entries for: logins (including failed ones), users created and
 changed, runs started, approvals, resumes, secret access, and report downloads. No entry contains a
@@ -271,7 +299,9 @@ password or key. As an engineer, the page is refused.
 | 9 | Report correct; Markdown/PDF contain no passwords | |
 | 10 | Agent online; Redis-down and scheduler incidents open and resolve; test notification arrives | |
 | 11 | Backup in S3; restore test passes | |
-| 14 | Audit log shows all the above | |
+| 14 | AI investigation cites evidence; rating saved; prepared fix is a plan awaiting approval | |
+| 15 | Optimisation uses agent data; Contabo/bare-metal prices used; monthly report PDF downloads | |
+| 16 | Audit log shows all the above | |
 
 ## Reporting a problem
 

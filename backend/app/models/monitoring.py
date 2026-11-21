@@ -76,3 +76,27 @@ class MetricRollup(Base):
     net_tx_avg: Mapped[float | None] = mapped_column(Float)
     # samples per service in which it was down, e.g. {"redis": 2}
     service_down: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class ServerMonthlyUsage(Base):
+    """Utilisation per server per calendar month (Phase 12), computed from hourly rollups before they are
+    purged, so trends cover months or years whatever the rollup retention. Small: one row per server-month."""
+
+    __tablename__ = "server_monthly_usage"
+    __table_args__ = (UniqueConstraint("server_id", "month", name="uq_server_monthly_usage_server_month"),)
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    server_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("servers.id", ondelete="CASCADE"), index=True)
+    month: Mapped[datetime] = mapped_column(DateTime(timezone=True))   # first instant of the month, UTC
+    hours: Mapped[int] = mapped_column(Integer)                         # hours with at least one sample
+    hours_in_period: Mapped[int] = mapped_column(Integer)               # hours in the month so far (to "now" for the current month)
+    cpu_avg: Mapped[float | None] = mapped_column(Float)
+    cpu_p95: Mapped[float | None] = mapped_column(Float)                # p95 of hourly averages
+    cpu_max: Mapped[float | None] = mapped_column(Float)
+    mem_avg: Mapped[float | None] = mapped_column(Float)
+    mem_p95: Mapped[float | None] = mapped_column(Float)
+    disk_max: Mapped[float | None] = mapped_column(Float)
+    disk_last: Mapped[float | None] = mapped_column(Float)
+    net_avg_kbps: Mapped[float | None] = mapped_column(Float)
+    service_down: Mapped[dict] = mapped_column(JSON, default=dict)      # samples per service in which it was down
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

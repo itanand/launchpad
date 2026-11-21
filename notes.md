@@ -1,0 +1,1 @@
+Migration plan -> If a client have already a site with all the data, how do we migrate the data to launchpad. 

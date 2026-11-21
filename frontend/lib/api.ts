@@ -1,4 +1,9 @@
 import type {
+  ManualPriceList,
+  MonthlyReport,
+  AIInvestigation,
+  InvestigationHistory,
+  Rating,
   AlertRule,
   CloudAccount,
   IacMeta,
@@ -199,6 +204,16 @@ export const pricingApi = {
   mdUrl: (intakeId: string, regions?: string) => `/api/pricing/estimate.md?intake=${intakeId}${regions ? `&regions=${encodeURIComponent(regions)}` : ""}`,
 };
 
+export const opsApi = {
+  manualLists: () => api<{ providers: Record<string, string>; max_age_days: number; lists: ManualPriceList[] }>("/pricing/manual"),
+  saveManual: (data: { provider: string; region: string; source: string; currency: string; csv: string }) =>
+    api<ManualPriceList>("/pricing/manual", json("PUT", data)),
+  deleteManual: (provider: string, region: string) =>
+    api<void>(`/pricing/manual/${encodeURIComponent(provider)}/${encodeURIComponent(region)}`, { method: "DELETE" }),
+  monthly: (clientId: string, month?: string) => api<MonthlyReport>(`/clients/${clientId}/monthly-report${month ? `?month=${month}` : ""}`),
+  monthlyUrl: (clientId: string, month: string, fmt: "md" | "pdf") => `/api/clients/${clientId}/monthly-report.${fmt}?month=${month}`,
+};
+
 export const optimizationApi = {
   report: (clientId: string) => api<OptimizationReport>(`/clients/${clientId}/optimization`),
   markdownUrl: (clientId: string) => `/api/clients/${clientId}/optimization.md`,
@@ -242,6 +257,16 @@ export const incidentsApi = {
   acknowledge: (id: string, note?: string) => api<IncidentDetail>(`/incidents/${id}/acknowledge`, json("POST", { note: note || null })),
   resolve: (id: string, note?: string) => api<IncidentDetail>(`/incidents/${id}/resolve`, json("POST", { note: note || null })),
   note: (id: string, note: string) => api<IncidentDetail>(`/incidents/${id}/notes`, json("POST", { note })),
+};
+
+export const aiApi = {
+  history: (incidentId: string) => api<InvestigationHistory>(`/incidents/${incidentId}/investigations`),
+  start: (incidentId: string) => api<AIInvestigation>(`/incidents/${incidentId}/investigations`, { method: "POST" }),
+  get: (id: string) => api<AIInvestigation>(`/investigations/${id}`),
+  feedback: (id: string, target: string, rating: Rating, comment?: string) =>
+    api<AIInvestigation>(`/investigations/${id}/feedback`, json("POST", { target, rating, comment: comment || null })),
+  prepare: (id: string, index: number) =>
+    api<{ run_id: string; kind: string; status: string; investigation: AIInvestigation }>(`/investigations/${id}/recommendations/${index}/prepare`, { method: "POST" }),
 };
 
 export const alertsApi = {

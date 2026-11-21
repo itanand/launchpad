@@ -26,7 +26,7 @@ const sizes: Record<Size, string> = {
 
 function buttonClass(variant: Variant, size: Size, className?: string) {
   return cx(
-    "inline-flex items-center justify-center rounded-lg font-medium transition-all",
+    "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-all",
     "focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50",
     variants[variant],
     sizes[size],
@@ -82,7 +82,7 @@ export function CardHeader({ title, description, action }: { title: React.ReactN
         <h2 className="font-semibold text-slate-900">{title}</h2>
         {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
       </div>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }
@@ -187,26 +187,29 @@ export function Badge({ tone = "slate", children, className, dot }: { tone?: Bad
 /* ------------------------------------------------------------------ forms */
 
 const inputBase =
-  "block w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-200 " +
+  "block rounded-lg border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-200 " +
   "placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
+
+/** Full width unless the caller sets a width (w-32, w-auto...): two width utilities would fight, and w-full won. */
+const width = (className?: string) => (/(^|\s)w-/.test(className ?? "") ? "" : "w-full");
 const inputError = "ring-red-300 focus:ring-red-500 bg-red-50/30";
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...props }, ref) {
-    return <input ref={ref} className={cx(inputBase, invalid && inputError, className)} aria-invalid={invalid || undefined} {...props} />;
+    return <input ref={ref} className={cx(inputBase, width(className), invalid && inputError, className)} aria-invalid={invalid || undefined} {...props} />;
   },
 );
 
 export function Select({ className, invalid, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }) {
   return (
-    <select className={cx(inputBase, "pr-8", invalid && inputError, className)} {...props}>
+    <select className={cx(inputBase, width(className), "pr-8", invalid && inputError, className)} {...props}>
       {children}
     </select>
   );
 }
 
 export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cx(inputBase, "min-h-20", className)} {...props} />;
+  return <textarea className={cx(inputBase, width(className), "min-h-20", className)} {...props} />;
 }
 
 export function Field({

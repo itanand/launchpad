@@ -52,6 +52,11 @@ class AuditAction:
     INFRA_APPROVED = "infra.approved"
     INFRA_CODE_DOWNLOADED = "infra.code_downloaded"
     INFRA_LOG_DOWNLOADED = "infra.log_downloaded"
+    AI_INVESTIGATION_STARTED = "ai.investigation_started"
+    AI_FEEDBACK_GIVEN = "ai.feedback_given"
+    AI_REMEDIATION_PREPARED = "ai.remediation_prepared"
+    PRICE_LIST_UPDATED = "price_list.updated"
+    PRICE_LIST_DELETED = "price_list.deleted"
 
 
 def record(

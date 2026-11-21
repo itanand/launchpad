@@ -290,15 +290,18 @@ working alerts and verified backup status.
 
 ## Phase 11 — AI Operations Intelligence
 
-- [ ] Integrate Claude API through a provider abstraction.
-- [ ] Supply structured incident evidence to AI.
-- [ ] Generate probable root causes.
-- [ ] Link recommendations to actual logs and metrics.
-- [ ] Provide confidence and uncertainty indicators.
-- [ ] Generate incident summaries.
-- [ ] Support engineer feedback on AI findings.
-- [ ] Store AI investigation history.
-- [ ] Require human approval for remediation.
+- [x] Integrate Claude API through a provider abstraction.
+- [x] Supply structured incident evidence to AI.
+- [x] Generate probable root causes.
+- [x] Link recommendations to actual logs and metrics.
+- [x] Provide confidence and uncertainty indicators.
+- [x] Generate incident summaries.
+- [x] Support engineer feedback on AI findings.
+- [x] Store AI investigation history.
+- [x] Require human approval for remediation.
+
+(Built 2026-11-19 and tested with a fake Claude client, see docs/decisions.md D24. The simulated incident in
+tests/test_phase11_ai.py covers "Done when" end to end; a run against the real API with a real incident is still to do.)
 
 ### Done when
 A simulated production incident is detected,
@@ -311,12 +314,15 @@ probable cause and actionable recommendations.
 optimisation reports and cost comparison. What's new here: Contabo and bare-metal servers, utilisation
 trends over months, and the monthly customer-facing report.)
 
-- [ ] Support AWS, GCP, Azure, Contabo and bare metal.
-- [ ] Detect idle and oversized resources.
-- [ ] Generate resource optimisation reports.
-- [ ] Compare estimated infrastructure costs.
-- [ ] Track resource utilisation trends.
-- [ ] Generate customer-facing monthly reports.
+- [x] Support AWS, GCP, Azure, Contabo and bare metal.
+- [x] Detect idle and oversized resources.
+- [x] Generate resource optimisation reports.
+- [x] Compare estimated infrastructure costs.
+- [x] Track resource utilisation trends.
+- [x] Generate customer-facing monthly reports.
+
+(Built 2026-11-19 and unit-tested, see docs/decisions.md D25. Contabo and bare metal use price lists entered by
+an admin (no pricing API exists). The report for a real existing environment is still to do.)
 
 ### Done when
 The platform produces a defensible optimisation

@@ -59,6 +59,7 @@ def _no_real_queue(monkeypatch):
     monkeypatch.setattr(tasks, "enqueue_verify", lambda run_id: queued.append(run_id) or "verify-task")
     monkeypatch.setattr(tasks, "enqueue_notification", lambda incident_id, kind: "notify-task")
     monkeypatch.setattr(tasks, "enqueue_infra", lambda run_id: queued.append(run_id) or "infra-task")
+    monkeypatch.setattr(tasks, "enqueue_investigation", lambda inv_id: queued.append(inv_id) or "investigate-task")
     return queued
 
 

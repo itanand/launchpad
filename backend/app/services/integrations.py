@@ -32,9 +32,16 @@ class Key:
 
 
 KEYS: list[Key] = [
-    Key("ANTHROPIC_API_KEY", "Anthropic API key", "Claude (intake drafts)", True, "anthropic_api_key",
-        "Used to draft sizing intakes from pasted client notes."),
-    Key("INTAKE_MODEL", "Claude model", "Claude (intake drafts)", False, "intake_model", "Default: claude-opus-5-5"),
+    Key("AI_PROVIDER", "AI provider", "AI (Claude)", False, "ai_provider", "claude (the only provider today).",
+        choices=("claude",)),
+    Key("ANTHROPIC_API_KEY", "Anthropic API key", "AI (Claude)", True, "anthropic_api_key",
+        "Used for intake drafts and incident investigations."),
+    Key("INTAKE_MODEL", "Intake model", "AI (Claude)", False, "intake_model", "Default: claude-opus-5-5"),
+    Key("INVESTIGATION_MODEL", "Investigation model", "AI (Claude)", False, "investigation_model",
+        "Model for incident investigations. Default: claude-opus-5-5"),
+    Key("AI_AUTO_INVESTIGATE", "Investigate automatically", "AI (Claude)", False, "ai_auto_investigate",
+        "off (default), critical or all: start an investigation when an incident opens or escalates. "
+        "Each one is an API call; masked evidence is sent to the provider.", choices=("off", "critical", "all")),
     Key("AWS_PRICING_ACCESS_KEY_ID", "AWS access key ID", "Cloud pricing", True, "aws_pricing_access_key_id",
         "IAM user with only pricing:GetProducts."),
     Key("AWS_PRICING_SECRET_ACCESS_KEY", "AWS secret access key", "Cloud pricing", True, "aws_pricing_secret_access_key"),

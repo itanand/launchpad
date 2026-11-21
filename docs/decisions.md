@@ -588,3 +588,61 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
 - **Not built yet**: general (non-Frappe) modules, DigitalOcean/Hetzner/Contabo, S3/Blob/GCS backup
   buckets, multi-AZ and load balancers, pushing the project to the client's Git, drift detection on a
   schedule, and checking the account's access from the UI before the first plan.
+
+### D24. AI incident investigation (Phase 11, 2026-11-19)
+
+- **Provider abstraction** (`app/services/ai.py`): features ask `provider.structured(system, prompt, schema)` and
+  get a dict back; only `ClaudeProvider` imports the Anthropic SDK. Settings `AI_PROVIDER` (only `claude`
+  today), `ANTHROPIC_API_KEY`, `INTAKE_MODEL`, `INVESTIGATION_MODEL` (default `claude-opus-5-5`), per client
+  or for all clients. The Phase 7 intake now goes through the same class. Structured outputs with a strict
+  JSON schema; server-side refusal fallback (`fallbacks: "default"`) on; investigations run at effort `high`.
+- **Evidence package**: built only from data Launchpad already stores, numbered `E1..En`: the trigger
+  snapshot, the timeline (actors reduced to "engineer"/"system"), the deployment's servers (no IPs), the last
+  60 min of metrics and services per server (downsampled), 7 days of hourly trend for the incident's server,
+  bench workers/queues/failed and long jobs, site versions/scheduler/errors, backup checks, app version
+  changes (14 days), recent runs with a 30-line log excerpt of a failed step, related incidents (7 days).
+  Every string goes through the log Masker; the package is capped at 120 KB (oldest runs/trend dropped
+  first). The package that was sent is stored with the investigation.
+- **Validation before display**: cited ids that aren't in the package are dropped and listed; a cause or
+  recommendation left without evidence is marked "not backed by evidence" and its confidence set to low;
+  overall confidence is low if no cause is supported and at most medium unless a supported cause is high.
+  The UI shows "N of M claims backed by evidence" and every cited item on click.
+- **Remediation needs a human**: the model may only pick a key from a fixed catalog (`verify`, or
+  `reapply_<step>` for supervisor, nginx_ssl, redis, mariadb, backups, monitoring; existing setups only the
+  agent-only playbook). "Prepare" creates a read-only verification or a **dry-run plan** from that step
+  (later steps re-run too, all idempotent); nothing changes until the plan is approved on its run page, and
+  production plans need an admin as before. No commands are generated or executed.
+- **Running**: on the Celery worker (`launchpad.investigate`), one at a time per incident (15 min stale
+  window). `AI_AUTO_INVESTIGATE` = off (default) | critical | all starts one when an incident opens,
+  escalates or reopens, at most once per incident per 30 min. Each investigation is an API call that sends
+  masked operational data to Anthropic; that's why automatic mode is off by default.
+- **History and feedback**: `ai_investigations` keeps every run (evidence, result, model, tokens, who/when);
+  `ai_feedback` keeps one rating per engineer per item (overall / cause:n / rec:n: right, partly, wrong) with
+  an optional comment. `/api/ai/feedback-summary` totals them for tuning later. Timeline events
+  `ai_investigated` and `fix_prepared`; audit `ai.investigation_started`, `ai.feedback_given`,
+  `ai.remediation_prepared`.
+
+### D25. Multi-cloud operations and optimisation (Phase 12, 2026-11-19)
+
+- **Contabo and bare metal**: neither has a public pricing API, so an admin enters the price list (CSV:
+  sku, vcpu, ram_gb, monthly, disk_gb) with its source (price page and date, or the quote) and currency
+  (converted to USD with the ECB daily rate). Stored as a `PriceCatalog` with `meta.manual = true`, never
+  touched by the automatic refresh, flagged "review prices" after 90 days. A bare-metal server's own cost is
+  entered on the server (hardware, colocation, power, bandwidth); there's no list price for "the same
+  provider". Entered lists also appear in intake cost estimates.
+- **Usage from the agent**: right-sizing uses the monitoring agent's hourly rollups for the last 30 days
+  when there are at least 24 hours of them (so existing setups get recommendations without an SSH usage
+  run), else the latest SSH usage run. Percentiles are of hourly averages (sysstat used 10-minute
+  averages). Confidence: under 24 h none, a week or more high. Rules unchanged from D16.
+- **Trends past retention**: `server_monthly_usage` holds one row per server-month (coverage hours, CPU and
+  memory average and p95, CPU max, disk peak and last, network, service-down samples). Hourly maintenance
+  recomputes this and last month before purging rollups, so trends cover years with 90-day rollups.
+  Disk forecast: least-squares line through the daily disk peak of the last 30 days (7 days minimum).
+- **Whole-environment comparison**: for every priced provider/region, the sum of the nearest instance per
+  server (recommended size, else current), against today's known cost.
+- **Monthly report** (`/monthly-reports`, `.md`, `.pdf`): any month, built on demand from stored data:
+  monitoring coverage, incidents opened (median time to acknowledge / resolve), backups and restore tests,
+  utilisation vs the previous month with the history bars and disk forecast (current month), runs and app
+  version changes, costs and right-sizing, plain-language recommendations. No IPs or credentials. Coverage
+  is "how much of the month the agent reported", not site uptime: a real uptime figure needs an external
+  HTTP check, which isn't built.
