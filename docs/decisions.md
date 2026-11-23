@@ -646,3 +646,21 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   version changes, costs and right-sizing, plain-language recommendations. No IPs or credentials. Coverage
   is "how much of the month the agent reported", not site uptime: a real uptime figure needs an external
   HTTP check, which isn't built.
+
+### D26. App hosting, Vercel-style (Phase 18, 2026-11-21, proposed)
+
+- **Separate hosting servers** (decided with the user): web apps run on servers with role `hosting`, never
+  on Frappe tier servers, so Frappe's nginx keeps 80/443 there and app builds can't starve a bench. One
+  hosting server can run many apps.
+- **Environment variables per app** (decided with the user): asked for every app, per stage, stored with the
+  existing secret encryption (D4), write-only from the UI, masked in logs. Marked build-time or runtime.
+- **Docker on hosting servers** (proposed, to confirm): each app is a container built from a tested Dockerfile
+  template per platform. This is how the "no ad-hoc shell commands" rule holds: the host is set up only by
+  the `hosting_server` role and a fixed deploy role; the user's build/start commands run only inside the
+  app's container, never on the host.
+- **Caddy as the proxy** (proposed, to confirm): automatic Let's Encrypt certificates per domain and route
+  changes without restarts, which makes zero-downtime switching simple.
+- **Build on the hosting server** (proposed, to confirm): no central build server in the first version.
+  Builds get CPU/RAM limits so a running app stays responsive.
+- **Build our own, not wrap Coolify/Dokploy** (proposed, to confirm): so apps share Launchpad's clients,
+  projects, approvals, audit log, monitoring and cost reports.

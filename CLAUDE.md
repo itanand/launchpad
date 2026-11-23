@@ -417,6 +417,52 @@ Goal: make Launchpad ready for the whole team. Users page exists (admin creates,
 **Done when:** a new engineer signs in with SSO and 2FA, sees only their assigned clients, and every
 access change shows in the audit log.
 
+## Phase 18 — App hosting, Vercel-style (added 2026-11-21, on request; branch `vercel-clone`)
+
+Goal: deploy any web app or site (static HTML, React, Next.js, Node.js, Python) from a git repo onto a
+client's **hosting servers**, by choosing a platform, through the same plan -> approval -> execute flow.
+See docs/decisions.md D26. Starts after Phase 14 sign-off unless decided otherwise.
+
+### 18A — Hosting servers
+- [ ] New server role `hosting` (separate from Frappe tier servers; never shared with a Frappe bench).
+- [ ] `hosting_server` Ansible role: Docker engine, Caddy reverse proxy with automatic SSL, firewall
+      (22/80/443 only), log rotation, image cleanup. Versions in `ansible/versions.yml`.
+- [ ] Prepare a hosting server from the UI: preflight -> plan -> approval -> execute.
+- [ ] Hosting servers can come from a Terraform stack (Phase 13) or be added by hand.
+
+### 18B — Apps (many per server)
+- [ ] App record under a client/project: name, repo URL + branch (private repos via a per-client deploy key),
+      platform, root directory, build command, start command, output directory, internal port, domain(s).
+- [ ] Platform presets with tested Dockerfile templates: Static HTML, React/Vite (static), Next.js
+      (standalone), Node.js, Python (FastAPI/Flask/Django via uvicorn/gunicorn), custom `Dockerfile`.
+- [ ] Many apps on one hosting server: unique container names, internal ports allocated automatically,
+      routing by domain in Caddy, CPU/RAM limits per app.
+- [ ] Environment variables per app and per stage: entered in a form or pasted as `.env`, encrypted at rest,
+      never returned to the frontend after saving, masked in all logs. Build-time vs runtime flag
+      (e.g. `NEXT_PUBLIC_*` is build-time).
+- [ ] Validation with clear errors: missing commands for the platform, domain clash, port clash, server
+      not prepared.
+
+### 18C — Deploys
+- [ ] Deploy pipeline: clone repo at branch -> build image on the server -> start new container ->
+      health check -> switch Caddy route -> stop old container (zero downtime).
+- [ ] Live, masked build and deploy logs; deploy history per app with commit hash and who deployed.
+- [ ] Keep the last 5 images; one-click rollback to any of them.
+- [ ] Approval: required on Production stages (admin only); other stages deploy straight away.
+- [ ] Runtime logs (tail) and restart / stop / start per app.
+- [ ] Remove an app (container, image, route, certificate) with confirmation.
+
+### 18D — Later
+- [ ] GitHub/GitLab webhook: auto-deploy on push to the chosen branch.
+- [ ] Preview deployments per branch / pull request on a wildcard subdomain.
+- [ ] Add-on services per app: PostgreSQL, Redis (containers with volumes and backups).
+- [ ] App health and resource usage in the monitoring dashboard; alerts when an app is down.
+- [ ] Hosting costs in the optimisation and monthly reports.
+
+**Done when:** on a test hosting server, a static site, a React app, a Next.js app, a Node.js API and a
+Python API are deployed from git with their own domains, SSL and environment variables, all running side by
+side; a redeploy has no downtime; a rollback works; and a Production deploy is blocked until an admin approves.
+
 ---
 
 ## Commands
