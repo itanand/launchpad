@@ -1,0 +1,23 @@
+# Deploy, roll back or manage one hosted app (Phase 18). Run by Launchpad only:
+# deploy/rollback need a recorded approval on production stages; actions are recorded with who ran them.
+# Vars: see roles/hosting_app/tasks/main.yml.
+
+- name: Launchpad hosted app
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check this is a prepared hosting server
+      ansible.builtin.stat:
+        path: /etc/caddy/sites
+      register: lp_sites_dir
+
+    - name: Stop if the server isn't prepared
+      ansible.builtin.assert:
+        that: lp_sites_dir.stat.exists
+        fail_msg: "{{ inventory_hostname }} isn't prepared for hosting yet. Prepare it first (plan -> approve). Nothing was changed."
+        quiet: true
+
+    - name: App
+      ansible.builtin.import_role:
+        name: hosting_app

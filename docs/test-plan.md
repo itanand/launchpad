@@ -510,3 +510,49 @@ Manual (throwaway VM first; the phase "Done when"):
 7. **Security** in the dashboard and the monthly report: the card lists the weakest sites; the report has a
    Security section.
 
+## Phase 18 — App hosting (Vercel-style)
+
+Automated (`backend/tests/test_phase18_hosting.py`, fake Ansible runs):
+- [x] Hosting setups: hosting-only servers, kind `hosting`, hosting.yml + steps, no Frappe credentials; kept out of
+      the deployments list, verify, restore tests and security scans; Frappe inventories reject the hosting role
+- [x] Preflight needs 80/443 free and the hosting Ubuntu list; playbook/role wiring; Dockerfile per platform; secrets no_log
+- [x] Apps: prepared server required; name/repo/branch/commands/root dir/domains validated; domain and name clashes;
+      port pairs allocated; presets fill defaults; private repo creates the client's deploy key
+- [x] Variables: write-only, encrypted, build-time flags, keep-by-blank, removal, .env paste, reserved names
+- [x] Deploy: blue/green slots, build vs runtime variables, values masked in logs, release live with its commit,
+      second deploy to the other slot, kept images for rollback
+- [x] Failed health check: run fails at "Health check", previous release still live
+- [x] Rollback reuses a kept image (clone/build skipped); can't roll back to the live release
+- [x] Production: deploy waits for an admin, engineers can't approve/change settings/variables/restart; cancel
+- [x] Actions: logs (masked), stop/start status, remove with name confirmation and data flag; name/domain/port freed
+- [x] Private repo: deploy key passed to the run and masked
+- [x] Webhooks: bad signature refused; push deploys only the app's branch with auto-deploy on; production waits;
+      ping; PR opened -> preview with parent's variables; synchronize reuses it; closed -> removed; branch preview
+- [x] Previews refused on production; add-ons: password, DATABASE_URL injected and never returned
+- [x] App facts -> app_down (critical) / app_memory alerts, stale = unknown, stopped = ok; monthly report section
+- [x] Agent 1.4.0 sends app facts and watches docker/caddy; facts script parses docker stats
+
+Manual (throwaway Ubuntu 24.04 VM with a public IP and a few DNS names pointing at it; the phase "Done when"):
+1. **App hosting → New hosting setup** (client, project, stage Staging, server with role hosting). Run preflight
+   (expect ports 80/443 free), **Plan prepare**, approve. **Expect** Docker, Caddy, ufw (22/80/443), timers
+   (`systemctl list-timers 'launchpad-*'`), and the agent reporting. A second prepare run changes nothing.
+2. Create five apps on the server, each with its own domain: a static site (plain HTML repo), a React/Vite app, a
+   Next.js app (with a NEXT_PUBLIC_ variable marked build-time and a secret runtime variable), a Node.js API and a
+   Python FastAPI app (`uvicorn main:app --host 0.0.0.0 --port "$PORT"`). Deploy each. **Expect** HTTPS on every
+   domain (Caddy certificates), all running side by side (`docker ps`), variable values absent from the run logs,
+   and `/srv/launchpad/apps/<app>/secret` files gone except runtime.env (0600).
+3. Zero downtime: run `while true; do curl -s -o /dev/null -w "%{http_code}\n" https://<next-domain>; sleep 0.2; done`
+   while redeploying the Next.js app. **Expect** only 200s. Then push a commit that breaks start-up and deploy:
+   **expect** the run to fail at Health check and the site to keep answering 200 from the old release.
+4. Roll back to an earlier release from the history. **Expect** no build, the old commit live.
+5. Move the setup to a Production stage. As an engineer, deploy: **expect** "Awaiting approval" and nothing on the
+   server; approve as an admin: **expect** the deploy.
+6. Logs, stop (visitors get 502, `app_down` stays ok), start, restart. Add PostgreSQL, redeploy, check the app sees
+   DATABASE_URL; next morning check `/srv/launchpad/backups/lp-<app>-postgres/`.
+7. Webhook on a GitHub repo: push to the branch with Deploy on push on → a deploy run "from webhook". Turn on
+   previews (wildcard DNS for the preview domain), open a PR → `pr-<n>-<app>.<preview domain>` serves the branch;
+   close the PR → the preview is removed.
+8. `docker stop lp-<app>-<slot>` by hand: within ~10 minutes a critical "App … is down" incident; start it again:
+   the incident resolves. The Monitoring page shows the Hosted apps card; the monthly report has "Hosted apps".
+9. Remove an app with "also delete add-on data": containers, images, volumes, Caddy file and certificates gone.
+

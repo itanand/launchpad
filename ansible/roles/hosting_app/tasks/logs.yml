@@ -1,0 +1,10 @@
+# Read-only: the last lines of the live container's output. Launchpad masks secrets before storing them.
+- name: Read the app's log
+  ansible.builtin.command: docker logs --timestamps --tail {{ lp_logs_lines | default(200) | int }} {{ lp_ctr }}-{{ lp_app.live_slot }}
+  register: lp_logs
+  changed_when: false
+
+- name: Launchpad app logs
+  ansible.builtin.debug:
+    msg:
+      lines: "{{ ((lp_logs.stdout_lines | default([])) + (lp_logs.stderr_lines | default([]))) | sort }}"

@@ -1,0 +1,3 @@
+# Stops the container; Caddy keeps the route, so visitors get a 502 until the app is started again.
+- name: Stop the app container
+  ansible.builtin.command: docker stop --time 20 {{ lp_ctr }}-{{ lp_app.live_slot }}

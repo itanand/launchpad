@@ -47,6 +47,11 @@ import type {
   User,
   UserRole,
   ValidationResult,
+  AppInput,
+  HostedApp,
+  HostedAppSummary,
+  HostingMeta,
+  HostingSetup,
 } from "./types";
 
 export const SESSION_COOKIE = "launchpad_session";
@@ -120,6 +125,30 @@ export const runsApi = {
   startRestoreTest: (deploymentId: string, site: string) => api<Run>(`/deployments/${deploymentId}/restore-tests`, { method: "POST", body: JSON.stringify({ site }) }),
   streamUrl: (runId: string) => `/api/runs/${runId}/stream`,
   logUrl: (runId: string) => `/api/runs/${runId}/log`,
+};
+
+export const hostingApi = {
+  meta: () => api<HostingMeta>("/hosting/meta"),
+  setups: () => api<HostingSetup[]>("/hosting/setups"),
+  setup: (id: string) => api<HostingSetup>(`/hosting/setups/${id}`),
+  createSetup: (data: unknown) => api<HostingSetup>("/hosting/setups", json("POST", data)),
+  deleteSetup: (id: string) => api<void>(`/hosting/setups/${id}`, { method: "DELETE" }),
+  overview: () => api<HostedAppSummary[]>("/hosting/overview"),
+  createApp: (setupId: string, data: AppInput) => api<HostedApp>(`/hosting/setups/${setupId}/apps`, json("POST", data)),
+  app: (id: string) => api<HostedApp>(`/hosting/apps/${id}`),
+  updateApp: (id: string, data: AppInput) => api<HostedApp>(`/hosting/apps/${id}`, json("PUT", data)),
+  setEnv: (id: string, entries: { key: string; value?: string | null; build_time: boolean }[], dotenv?: string) =>
+    api<{ env: { key: string; build_time: boolean }[] }>(`/hosting/apps/${id}/env`, json("PUT", { entries, dotenv: dotenv || null })),
+  deploy: (id: string, branch?: string) => api<Run>(`/hosting/apps/${id}/deploy`, json("POST", { branch: branch || null })),
+  rollback: (id: string, releaseId: string) => api<Run>(`/hosting/apps/${id}/rollback/${releaseId}`, { method: "POST" }),
+  approve: (runId: string) => api<Run>(`/hosting/runs/${runId}/approve`, { method: "POST" }),
+  cancel: (runId: string) => api<Run>(`/hosting/runs/${runId}/cancel`, { method: "POST" }),
+  action: (id: string, action: "restart" | "stop" | "start" | "logs" | "remove", extra: { lines?: number; remove_data?: boolean; confirm?: string } = {}) =>
+    api<Run>(`/hosting/apps/${id}/actions`, json("POST", { action, ...extra })),
+  addAddon: (id: string, kind: "postgres" | "redis") => api<Run>(`/hosting/apps/${id}/addons`, json("POST", { kind })),
+  preview: (id: string, branch: string) => api<Run>(`/hosting/apps/${id}/previews`, json("POST", { branch })),
+  webhook: (id: string, rotate = false) => api<{ url: string; secret: string }>(`/hosting/apps/${id}/webhook${rotate ? "?rotate=true" : ""}`, { method: "POST" }),
+  deployKey: (clientId: string) => api<{ public_key: string }>(`/hosting/clients/${clientId}/deploy-key`, { method: "POST" }),
 };
 
 export const securityApi = {

@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 CONFIG = os.environ.get("LP_AGENT_CONFIG", "/etc/launchpad/agent.json")
 MAX_QUEUE = 60
 TIMEOUT = 15
@@ -38,6 +38,8 @@ PROBE_TIMEOUT = 120
 # Written hourly by the root timer launchpad-security-facts (Phase 19D); sent once each time it changes.
 SECURITY_FACTS = "/var/lib/launchpad/security.json"
 MAX_SECURITY_BYTES = 512 * 1024
+# Hosting servers (Phase 18D): app health and resource use, written every 5 minutes by launchpad-app-facts.
+APP_FACTS = "/var/lib/launchpad/apps.json"
 
 
 def read_security_facts(path: str, last_mtime: float) -> tuple[dict | None, float]:
@@ -235,7 +237,16 @@ def run_frappe_probe() -> dict:
         return {"errors": [f"probe could not start: {exc}"], "sites": []}
 
 
-SERVICE_CHECKS = {"mariadb": check_mariadb, "redis": check_redis, "nginx": check_nginx, "supervisor": check_supervisor}
+def check_docker() -> dict:
+    return {"up": systemd_active("docker")}
+
+
+def check_caddy() -> dict:
+    return {"up": systemd_active("caddy")}
+
+
+SERVICE_CHECKS = {"mariadb": check_mariadb, "redis": check_redis, "nginx": check_nginx, "supervisor": check_supervisor,
+                  "docker": check_docker, "caddy": check_caddy}
 
 
 def services_for(roles: list[str]) -> list[str]:
@@ -246,6 +257,8 @@ def services_for(roles: list[str]) -> list[str]:
         out += ["redis", "supervisor"]
     if "web" in roles or "app" in roles:
         out.append("nginx")
+    if "hosting" in roles:  # Phase 18: hosting servers
+        out += ["docker", "caddy"]
     return out
 
 
@@ -312,6 +325,7 @@ def main() -> int:
     frappe_interval = int(cfg.get("frappe_interval", 300))
     next_probe = 0.0
     security_mtime = 0.0
+    apps_mtime = 0.0
     collector = Collector(cfg.get("roles", []))
     queue: list[dict] = []
     time.sleep(1)  # first CPU/network delta
@@ -323,6 +337,9 @@ def main() -> int:
         security, new_mtime = read_security_facts(SECURITY_FACTS, security_mtime)
         if security is not None:
             body["security"] = security
+        apps, new_apps_mtime = read_security_facts(APP_FACTS, apps_mtime)
+        if apps is not None:
+            body["apps"] = apps
         if frappe_probe and time.monotonic() >= next_probe:
             body["frappe"] = run_frappe_probe()
             next_probe = time.monotonic() + frappe_interval
@@ -330,6 +347,7 @@ def main() -> int:
             reply = post(url, cfg["token"], body)
             queue = []
             security_mtime = new_mtime
+            apps_mtime = new_apps_mtime
             interval = max(15, min(3600, int(reply.get("interval_seconds", interval))))
             frappe_interval = max(60, min(3600, int(reply.get("frappe_interval_seconds", frappe_interval))))
         except urllib.error.HTTPError as exc:

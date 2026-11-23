@@ -647,23 +647,81 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   is "how much of the month the agent reported", not site uptime: a real uptime figure needs an external
   HTTP check, which isn't built.
 
-### D26. App hosting, Vercel-style (Phase 18, 2026-11-21, proposed)
+### D26. App hosting, Vercel-style (Phase 18, 2026-11-21; built 2026-11-24)
 
 - **Separate hosting servers** (decided with the user): web apps run on servers with role `hosting`, never
   on Frappe tier servers, so Frappe's nginx keeps 80/443 there and app builds can't starve a bench. One
   hosting server can run many apps.
 - **Environment variables per app** (decided with the user): asked for every app, per stage, stored with the
   existing secret encryption (D4), write-only from the UI, masked in logs. Marked build-time or runtime.
-- **Docker on hosting servers** (proposed, to confirm): each app is a container built from a tested Dockerfile
+- **Docker on hosting servers** (confirmed 2026-11-24: the user asked to build 18A-D as planned): each app is a container built from a tested Dockerfile
   template per platform. This is how the "no ad-hoc shell commands" rule holds: the host is set up only by
   the `hosting_server` role and a fixed deploy role; the user's build/start commands run only inside the
   app's container, never on the host.
-- **Caddy as the proxy** (proposed, to confirm): automatic Let's Encrypt certificates per domain and route
+- **Caddy as the proxy** (confirmed 2026-11-24: the user asked to build 18A-D as planned): automatic Let's Encrypt certificates per domain and route
   changes without restarts, which makes zero-downtime switching simple.
-- **Build on the hosting server** (proposed, to confirm): no central build server in the first version.
+- **Build on the hosting server** (confirmed 2026-11-24: the user asked to build 18A-D as planned): no central build server in the first version.
   Builds get CPU/RAM limits so a running app stays responsive.
-- **Build our own, not wrap Coolify/Dokploy** (proposed, to confirm): so apps share Launchpad's clients,
+- **Build our own, not wrap Coolify/Dokploy** (confirmed 2026-11-24: the user asked to build 18A-D as planned): so apps share Launchpad's clients,
   projects, approvals, audit log, monitoring and cost reports.
+
+**As built (2026-11-24)**
+- **Hosting setup = a Deployment with kind `hosting`** (like existing setups, D21): servers with only the role
+  `hosting`, under a client/project/stage. It reuses the client's SSH key, preflight (80/443 must be free; Ubuntu
+  from `versions.yml` `hosting.ubuntu`), plan -> approval -> execute (`playbooks/hosting.yml`: role
+  `hosting_server`, then the agent), monitoring, costs and Terraform stacks (the setup form fills servers from an
+  applied stack; a Tier 1 stack's server already opens 80/443). Hosting setups are kept out of the Frappe-only
+  places: deployments list, verification, restore tests, security scans/hardening/patches (refused: later phase),
+  scheduled scans. A Frappe inventory with a `hosting` server is rejected, and hosting.yml stops if it finds a bench.
+- **hosting_server role**: Docker CE and Caddy from their official apt repos (version patterns in versions.yml),
+  json-file log rotation (10 MB x 3), `live-restore`, ufw (SSH, 80, 443 tcp + 443 udp), weekly image/build-cache
+  prune, daily add-on backups, 5-minute app facts. Containers publish only on 127.0.0.1 (Docker's published ports
+  bypass ufw), so only Caddy faces the internet.
+- **Apps**: one server each; name, repo + branch, platform, root dir, install/build/start commands, output dir,
+  Node/Python version, internal port, domains, CPU/RAM limits, health path. Presets per platform (static, React/Vite,
+  Next.js, Node.js, Python, custom Dockerfile) with tested Dockerfile templates in `roles/hosting_app/templates`.
+  Commands are validated as single lines and written into `build.sh` / `start.sh` that run only inside the build
+  stage or the container (BuildKit named context `lp`), never on the host. Domains are unique across apps and
+  can't be a Frappe site Launchpad manages; names unique per server.
+- **Ports**: each app gets a pair of loopback ports (from 20000) for blue/green; Caddy points at the live one.
+- **Environment variables**: names + build-time flag on the app, values in one encrypted Secret per app
+  (`app_env:<id>`), write-only (a blank value keeps the stored one), `.env` paste supported, masked in every log
+  (values shorter than 4 characters aren't masked: the Masker's minimum). Build-time values go in as a BuildKit
+  secret file (not in image layers); custom Dockerfiles also get them as `--build-arg NAME` (value from the
+  environment). Runtime values go in a 0600 env file read by `docker run --env-file`. NEXT_PUBLIC_/VITE_/REACT_APP_
+  default to build-time. PORT and HOSTNAME are reserved.
+- **Private repos**: one read-only ed25519 deploy key per client (Secret `git_deploy_key`, public half on the
+  client). It's copied to the server for the clone only (no_log) and removed in an `always` block.
+- **Deploy**: clone (depth 1) -> build `lp/<app>:<tag>` -> start in the idle slot -> health check (2xx/3xx on the
+  health path, 2 minutes) -> write the Caddy site file, `caddy validate`, graceful reload -> stop the old container
+  (20 s) -> keep the last 5 release images. Any failure before the switch removes the new container (and restores
+  the previous Caddy file), so the live release keeps serving. Rollback = the same run with an existing image, no
+  clone/build; only releases whose image is kept can be rolled back to.
+- **Approvals**: production stages: deploys/rollbacks wait for an admin's approval (cancellable); restart, stop,
+  start, remove, add-ons, settings and variables are admin-only; logs are read-only and open to engineers.
+  Other stages deploy at once (the requester is recorded as the approver). One run per app at a time; none while
+  the server is being prepared.
+- **Remove**: route, containers, images, network, files and the domains' certificates; add-on volumes and backups
+  only when "also delete add-on data" is ticked. The app record stays (status removed) for history; its name,
+  domains and ports become free.
+- **18D webhooks**: `POST /api/hosting/webhooks/<app>`, GitHub (HMAC-SHA256 `X-Hub-Signature-256`) or GitLab
+  (`X-Gitlab-Token`), per-app secret shown once. Push to the app's branch deploys when "Deploy on push" is on;
+  production still waits for an admin. Needs `LAUNCHPAD_PUBLIC_URL`.
+- **18D previews**: pull/merge requests (and "Preview a branch" in the UI) get an app copy `<app>-pr-<n>` on
+  `pr-<n>-<app>.<preview domain>` (wildcard DNS), using the parent's variables, max 1 CPU / 512 MB, removed when the
+  PR closes. Non-production stages only.
+- **18D add-ons**: PostgreSQL 16 / Redis 7 containers on the app's network with a named volume and a generated
+  password; the app gets DATABASE_URL / REDIS_URL at its next deploy. Daily pg_dump / Redis snapshot on the server,
+  kept 7 days (not offsite yet).
+- **18D monitoring**: root timer `launchpad-app-facts` (5 min) writes container state, CPU/RAM and health to
+  `/var/lib/launchpad/apps.json`; the agent (1.4.0) sends it when it changes, and watches docker and caddy as
+  services. Alert rules (group Hosting): `app_down` (critical; stopped apps are ok; facts older than 20 min =
+  unknown) and `app_memory` (% of the limit, warn 85 / critical 95). Hosted apps card on the Monitoring page.
+- **18D costs**: hosting servers are ordinary servers of the client, so they're in the optimisation report and the
+  monthly report's costs; the monthly report adds a "Hosted apps" section (deploys, rollbacks, failures, down
+  incidents, hosting server cost) and app deploys under Changes.
+- **Not built**: CPU/RAM limits for builds (runtime containers are limited; BuildKit builds aren't), offsite
+  add-on backups, security scans/hardening/patching of hosting servers, deploys spread over several hosting servers.
 
 ### D27. Security: scan, hardening, patches (Phase 19, 2026-11-23)
 

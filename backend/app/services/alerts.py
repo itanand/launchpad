@@ -92,6 +92,11 @@ RULES: list[Rule] = [
     Rule("failed_logins", "Failed SSH logins", "Security", "attempts", "Failed SSH logins in the last hour.", 100, 1000),
     Rule("security_regression", "Security check regressed", "Security", "",
          "A check that passed in an earlier scan fails in the latest one.", thresholds=False),
+    Rule("app_down", "Hosted app down", "Hosting", "",
+         "A live hosted app's container isn't running or its health check fails (checked every 5 minutes on the "
+         "hosting server). Always critical.", thresholds=False),
+    Rule("app_memory", "Hosted app memory", "Hosting", "%", "Memory used by a hosted app, as a share of its limit.", 85, 95,
+         max_value=100),
 ]
 BY_KEY = {r.key: r for r in RULES}
 
@@ -556,7 +561,55 @@ def _security_findings(db: Session, st: Settings, now: datetime) -> list[Finding
 def findings(db: Session, now: datetime | None = None) -> list[Finding]:
     now = now or utcnow()
     st = Settings(db)
-    return _server_findings(db, st, now) + _frappe_findings(db, st, now) + _security_findings(db, st, now)
+    return (_server_findings(db, st, now) + _frappe_findings(db, st, now) + _security_findings(db, st, now)
+            + _hosting_findings(db, st, now))
+
+
+APP_STALE_AFTER_MIN = 20
+
+
+def _hosting_findings(db: Session, st: Settings, now: datetime) -> list[Finding]:
+    """Phase 18D: hosted apps, from the hosting server's 5-minute facts."""
+    from app.models.hosting import HostingApp, HostingAppState  # noqa: PLC0415
+
+    out: list[Finding] = []
+    states = {s.app_id: s for s in db.scalars(select(HostingAppState))}
+    apps = db.scalars(select(HostingApp).where(HostingApp.status != "removed", HostingApp.status != "new")
+                      .options(selectinload(HostingApp.server))).all()
+    for app in apps:
+        state = states.get(app.id)
+        base = {"target": app.domains[0] if app.domains else app.name, "client_id": app.client_id,
+                "deployment_id": app.deployment_id, "server_id": app.server_id}
+        fresh = state is not None and (now - _aware(state.collected_at)).total_seconds() <= APP_STALE_AFTER_MIN * 60
+        cfg = st.get("app_down", app.client_id)
+        if cfg["enabled"]:
+            fp = {"fingerprint": f"app_down:app:{app.id}", "rule": "app_down", **base}
+            if app.status == "stopped" or app.active_slot is None:
+                out.append(Finding(state="ok", **fp))  # stopped on purpose, or never went live
+            elif not fresh:
+                out.append(Finding(state="unknown", **fp))
+            else:
+                firing = not state.running or state.healthy is False
+                why = "the container isn't running" if not state.running else (
+                    f"the health check answered {state.http_status}" if state.http_status else f"the health check failed ({state.detail or 'no answer'})")
+                out.append(Finding(state="firing" if firing else "ok", severity=CRITICAL if firing else None,
+                                   title=f"App {app.name} is down: {why}",
+                                   detail=f"{', '.join(app.domains or [])} on {app.server.hostname if app.server else '?'}. "
+                                          "Check the app's log (Hosting: Logs), then restart or roll back.",
+                                   evidence={"running": state.running, "http_status": state.http_status,
+                                             "restarts": state.restarts, "detail": state.detail}, **fp))
+        cfg = st.get("app_memory", app.client_id)
+        if cfg["enabled"]:
+            rule = BY_KEY["app_memory"]
+            pct = None
+            if fresh and state.running and state.mem_mb is not None and app.memory_mb:
+                pct = min(100.0, 100.0 * state.mem_mb / app.memory_mb)
+            out.append(_threshold_finding(
+                {"fingerprint": f"app_memory:app:{app.id}", "rule": rule.key, **base}, rule, cfg, pct,
+                f"App {app.name} uses {{v}} of its {app.memory_mb} MB memory limit",
+                "Near the limit the container is killed and restarted. Raise the limit in the app's settings and redeploy.",
+                {"mem_mb": state.mem_mb if state else None, "limit_mb": app.memory_mb}))
+    return out
 
 
 # --------------------------------------------------------------------------- incident lifecycle

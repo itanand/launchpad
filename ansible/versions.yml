@@ -120,3 +120,33 @@ common:
     frappe_uid: 1500
     server_packages: [nfs-kernel-server]
     client_packages: [nfs-common]
+
+# App hosting (Phase 18, docs/decisions.md D26): hosting servers run web apps as Docker containers behind Caddy.
+# Docker CE and Caddy come from their official apt repositories; the versions below are apt version patterns.
+# Base images are pinned by tag per platform. Never hardcode these anywhere else.
+hosting:
+  ubuntu: ["22.04", "24.04"]
+  docker:
+    apt_version: "5:27.*"
+    packages: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin]
+    log_max_size: "10m"           # json-file log rotation per container
+    log_max_file: "3"
+  caddy:
+    apt_version: "2.8.*"
+  ports:
+    app_base: 20000               # apps listen on 127.0.0.1:<port>; two per app (blue/green)
+    app_max: 29999
+  keep_images: 5                  # per app, for rollback
+  images:
+    node_default: "20"
+    node_allowed: ["18", "20", "22"]
+    node: "node:{version}-bookworm-slim"
+    python_default: "3.12"
+    python_allowed: ["3.10", "3.11", "3.12", "3.13"]
+    python: "python:{version}-slim-bookworm"
+    static: "nginx:1.27-alpine"
+    postgres: "postgres:16-alpine"
+    redis: "redis:7-alpine"
+  addon_backup:
+    hour: 3
+    keep_days: 7

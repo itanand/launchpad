@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarRange, Cloud, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, Users, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, ShieldHalf, X } from "lucide-react";
+import { Building2, CalendarRange, Cloud, Globe, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, Users, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, ShieldHalf, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -19,6 +19,7 @@ const NAV = [
   { href: "/infrastructure", label: "Infrastructure", icon: Cloud },
   { href: "/deployments", label: "Deployments", icon: Rocket },
   { href: "/existing", label: "Existing setups", icon: Eye },
+  { href: "/hosting", label: "App hosting", icon: Globe },
   { href: "/runs", label: "Runs", icon: PlayCircle },
   { href: "/monitoring", label: "Monitoring", icon: HeartPulse },
   { href: "/incidents", label: "Incidents", icon: Siren },

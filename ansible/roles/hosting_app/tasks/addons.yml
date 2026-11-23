@@ -1,0 +1,87 @@
+# Add-on services (18D): PostgreSQL and/or Redis containers on the app's private network, data in a named volume.
+# Created once with the password Launchpad generated; started again if stopped. Never published on a host port.
+# Backed up daily by launchpad-addon-backup (role hosting_server).
+
+- name: Add-ons - app folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    mode: "0700"
+  loop: ["{{ lp_dir }}", "{{ lp_dir }}/secret"]
+
+- name: Add-ons - private network
+  ansible.builtin.command: docker network create {{ lp_net }}
+  register: lp_addon_net
+  changed_when: lp_addon_net.rc == 0
+  failed_when: lp_addon_net.rc != 0 and 'already exists' not in lp_addon_net.stderr
+
+- name: Add-ons - password files
+  ansible.builtin.copy:
+    content: "{{ ('POSTGRES_PASSWORD=' if item.kind == 'postgres' else 'REDIS_PASSWORD=') ~ item.password }}\n"
+    dest: "{{ lp_dir }}/secret/{{ item.kind }}.env"
+    mode: "0600"
+  loop: "{{ lp_addons }}"
+  loop_control:
+    label: "{{ item.kind }}"
+  no_log: true
+
+- name: Add-ons - current state
+  ansible.builtin.command: docker inspect --format {% raw %}{{.State.Running}}{% endraw %} {{ lp_ctr }}-{{ item.kind }}
+  loop: "{{ lp_addons }}"
+  loop_control:
+    label: "{{ item.kind }}"
+  register: lp_addon_state
+  changed_when: false
+  failed_when: false
+
+- name: Add-ons - create PostgreSQL
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --detach
+      - --name={{ lp_ctr }}-postgres
+      - --restart=unless-stopped
+      - --network={{ lp_net }}
+      - --network-alias={{ lp_ctr }}-postgres
+      - --env-file={{ lp_dir }}/secret/postgres.env
+      - --env=POSTGRES_USER=app
+      - --env=POSTGRES_DB=app
+      - --volume={{ lp_ctr }}-postgres-data:/var/lib/postgresql/data
+      - --label=launchpad.app={{ lp_app.name }}
+      - --label=launchpad.addon=postgres
+      - "{{ item.item.image }}"
+  loop: "{{ lp_addon_state.results }}"
+  loop_control:
+    label: "{{ item.item.kind }}"
+  when: item.item.kind == 'postgres' and item.rc != 0
+
+- name: Add-ons - create Redis
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --detach
+      - --name={{ lp_ctr }}-redis
+      - --restart=unless-stopped
+      - --network={{ lp_net }}
+      - --env-file={{ lp_dir }}/secret/redis.env
+      - --volume={{ lp_ctr }}-redis-data:/data
+      - --label=launchpad.app={{ lp_app.name }}
+      - --label=launchpad.addon=redis
+      - "{{ item.item.image }}"
+      - sh
+      - -c
+      - exec redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes
+  loop: "{{ lp_addon_state.results }}"
+  loop_control:
+    label: "{{ item.item.kind }}"
+  when: item.item.kind == 'redis' and item.rc != 0
+
+- name: Add-ons - start any that are stopped
+  ansible.builtin.command: docker start {{ lp_ctr }}-{{ item.item.kind }}
+  loop: "{{ lp_addon_state.results }}"
+  loop_control:
+    label: "{{ item.item.kind }}"
+  when: item.rc == 0 and (item.stdout | trim) != 'true'

@@ -1,0 +1,11 @@
+# syntax=docker/dockerfile:1
+# Managed by Launchpad (role: hosting_app). Platform: React / Vite (built to static files, served by nginx).
+FROM {{ lp_app.image }} AS build
+WORKDIR /app
+COPY . .
+RUN --mount=type=bind,from=lp,target=/lp --mount=type=secret,id=buildenv,required=false sh /lp/build.sh
+
+FROM {{ lp_app.static_image }}
+COPY --from=build /app/{{ lp_app.output_dir }} /usr/share/nginx/html
+COPY --from=lp nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE {{ lp_app.container_port }}

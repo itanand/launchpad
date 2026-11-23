@@ -166,7 +166,7 @@ def test_agent_parses_probe_output():
     assert agent.parse_probe_output(0, 'Warning: x\n{"sites": [], "errors": []}\n') == {"sites": [], "errors": []}
     bad = agent.parse_probe_output(1, "", "ModuleNotFoundError: No module named 'frappe'")
     assert "exit 1" in bad["errors"][0] and "frappe" in bad["errors"][0]
-    assert agent.VERSION == "1.3.0"  # 1.3.0: sends the hourly security facts (Phase 19D)
+    assert agent.VERSION == "1.4.0"  # 1.4.0: also sends hosted app facts (Phase 18D)
 
 
 # --------------------------------------------------------------------------- ingestion + health + API

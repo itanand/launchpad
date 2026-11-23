@@ -10,6 +10,7 @@ from app.api import (
     dashboard,
     deployments,
     health,
+    hosting,
     iac,
     intakes,
     integrations,
@@ -64,4 +65,5 @@ api.include_router(alerts.router)
 api.include_router(iac.router)
 api.include_router(ai.router)
 api.include_router(security.router)
+api.include_router(hosting.router)
 app.include_router(api)

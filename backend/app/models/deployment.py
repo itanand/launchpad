@@ -11,7 +11,7 @@ class Deployment(UUIDPk, Timestamps, Base):
     __tablename__ = "deployments"
     __table_args__ = (
         CheckConstraint("tier IN (1, 2, 3)", name="tier_valid"),
-        CheckConstraint("kind IN ('install', 'existing')", name="kind_valid"),
+        CheckConstraint("kind IN ('install', 'existing', 'hosting')", name="kind_valid"),
     )
 
     client_id: Mapped[uuid.UUID] = mapped_column(
@@ -35,6 +35,7 @@ class Deployment(UUIDPk, Timestamps, Base):
     )
     # install = Launchpad sets the servers up; existing = a client's running setup that Launchpad
     # only monitors. Existing setups never run the install roles: only the agent-only playbook.
+    # hosting = hosting servers for web apps (Phase 18): only the hosting playbooks, never a Frappe role.
     kind: Mapped[str] = mapped_column(String(16), default="install", server_default="install")
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
     stage_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_stages.id", ondelete="SET NULL"), index=True)

@@ -1,0 +1,3 @@
+# Managed by Launchpad (role: hosting_app). The container's start command; PORT is set by Launchpad.
+set -e
+exec {{ lp_app.start_command | default("true", true) }}

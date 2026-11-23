@@ -81,8 +81,10 @@ def list_deployments(_: CurrentUser, db: DbSession, client_id: uuid.UUID | None 
     q = select(Deployment).options(selectinload(Deployment.servers), selectinload(Deployment.client))
     if client_id:
         q = q.where(Deployment.client_id == client_id)
-    if kind in ("install", "existing"):
+    if kind in ("install", "existing", "hosting"):
         q = q.where(Deployment.kind == kind)
+    else:
+        q = q.where(Deployment.kind != "hosting")  # hosting setups are listed under Hosting
     deps = db.scalars(q.order_by(Deployment.created_at.desc())).all()
     return [DeploymentSummary(**_summary_fields(d)) for d in deps]
 

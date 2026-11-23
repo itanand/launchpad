@@ -16,6 +16,7 @@ class ServerRole(str, enum.Enum):
     web = "web"
     app = "app"
     db = "db"
+    hosting = "hosting"  # Phase 18: runs web apps in containers; never shares a server with a Frappe bench
 
 
 class DeploymentStatus(str, enum.Enum):
@@ -50,6 +51,8 @@ class RunKind(str, enum.Enum):
     harden = "harden"  # Phase 19B: approved hardening
     patch_plan = "patch_plan"  # Phase 19C: list the updates to install
     patch = "patch"  # Phase 19C: approved patch run, inside its downtime window on production
+    app_deploy = "app_deploy"  # Phase 18: build and release (or roll back) a hosted app
+    app_action = "app_action"  # Phase 18: restart / stop / start / logs / remove / add-ons of a hosted app
 
 
 class RunStatus(str, enum.Enum):

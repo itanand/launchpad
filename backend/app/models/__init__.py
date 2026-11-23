@@ -4,6 +4,7 @@ from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.client import Client
 from app.models.deployment import Deployment
+from app.models.hosting import HostingAddon, HostingApp, HostingAppState, HostingRelease
 from app.models.intake import Intake
 from app.models.iac import CloudAccount, InfraRun, InfraStack
 from app.models.integration import IntegrationSetting
@@ -28,6 +29,10 @@ from app.models.server import Server
 from app.models.user import User
 
 __all__ = [
+    "HostingAddon",
+    "HostingApp",
+    "HostingAppState",
+    "HostingRelease",
     "ServerSecurityState",
     "SiteCertificate",
     "AIFeedback",

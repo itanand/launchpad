@@ -188,6 +188,7 @@ class Report(BaseModel):
     errors: list[str] = Field(default_factory=list, max_length=50)
     frappe: dict | None = None  # Frappe probe result (primary app server, every probe interval)
     security: dict | None = None  # Phase 19D: hourly security facts (root timer), sent when they change
+    apps: dict | None = None  # Phase 18D: hosted app facts (hosting servers, every 5 minutes), sent when they change
 
 
 def _clean_services(raw: dict) -> dict:
@@ -237,6 +238,13 @@ def ingest(db: Session, agent: MonitoringAgent, body: dict, ip: str | None = Non
             security_monitor.ingest(db, agent, report.security, now)
         except (ValueError, TypeError, KeyError) as exc:
             security_note = f"security facts rejected: {str(exc)[:200]}"
+    if report.apps is not None:
+        from app.services import hosting  # noqa: PLC0415
+
+        try:
+            hosting.ingest_facts(db, agent.server, report.apps)
+        except (ValueError, TypeError, KeyError) as exc:
+            security_note = (security_note + "; " if security_note else "") + f"app facts rejected: {str(exc)[:200]}"
     agent.last_heartbeat_at = now
     agent.agent_version = report.agent_version or agent.agent_version
     agent.reported_hostname = report.hostname or agent.reported_hostname

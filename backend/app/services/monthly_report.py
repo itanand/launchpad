@@ -17,7 +17,7 @@ from app.models.alerting import Incident
 from app.models.base import utcnow
 from app.services import alerts, optimize, report, trends
 
-RUN_LABELS = {RunKind.execute: "Install / change", RunKind.verify: "Verification", RunKind.restore_test: "Restore test",
+RUN_LABELS = {RunKind.app_deploy: "App deploy", RunKind.execute: "Install / change", RunKind.verify: "Verification", RunKind.restore_test: "Restore test",
               RunKind.usage: "Usage collection", RunKind.harden: "Security hardening", RunKind.patch: "Security patches",
               RunKind.security_scan: "Security scan"}
 FLAG_TEXT = {"oversized_cpu": "more CPU than it uses", "oversized_ram": "more memory than it uses", "idle": "idle",
@@ -129,7 +129,8 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
     changes.sort(key=lambda c: _aware(c["at"]))
 
     # -------- security (Phase 19D): the month's last scan per site, the live agent state, patches and hardening
-    sec_rows = security_section(db, deps, start, end, runs, incs)
+    sec_rows = security_section(db, [d for d in deps if d.kind != "hosting"], start, end, runs, incs)
+    host_rows = hosting_section(db, deps, start, end, incs)
 
     # -------- costs and right-sizing (as of the report date, from the last 30 days)
     opt = optimize.client_report(db, client.id, now=period_end)
@@ -164,6 +165,10 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
         if sr["security_updates"]:
             recs.append(f"{sr['site']}: {sr['security_updates']} security update(s) waiting. Plan a patch run"
                         + (" in a downtime window." if sr["production"] else "."))
+    for a in host_rows["apps"]:
+        if a["failed"] and a["failed"] >= a["deploys"] / 2:
+            recs.append(f"App {a['app']}: {a['failed']} of {a['deploys']} deploy(s) failed this month. Check the build "
+                        "logs; a health check endpoint (Hosting: app settings) catches broken releases earlier.")
     for b in bk_rows:
         if b["database_backups"] == 0:
             recs.append(f"{b['site']}: no database backup was seen this month. Check the backup schedule.")
@@ -187,6 +192,7 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
             "saving_best_provider": opt["totals"]["cheapest"],
         },
         "servers": srv_rows, "incidents": inc_rows, "backups": bk_rows, "changes": changes, "security": sec_rows,
+        "hosting": host_rows,
         "optimization": {"servers": [{"hostname": s["hostname"], "flags": s["analysis"]["flags"], "confidence": s["analysis"]["confidence"],
                                       "current": s["analysis"]["current"], "recommended": s["analysis"].get("recommended"),
                                       "current_monthly": s["savings"]["current_monthly"], "same_provider": s["savings"]["same_provider"],
@@ -227,6 +233,31 @@ def security_section(db: Session, deps: list[Deployment], start: datetime, end: 
         "patch_runs": sum(1 for r in month_runs if r.kind == RunKind.patch),
         "security_incidents": sum(1 for i in incs if i.rule in sec_rules),
     }
+
+
+def hosting_section(db: Session, deps: list[Deployment], start: datetime, end: datetime, incs: list) -> dict:
+    """Phase 18D: hosted apps, their deploys this month, downtime incidents, and the hosting servers' cost."""
+    from app.models.hosting import HostingApp, HostingRelease  # noqa: PLC0415
+
+    host = [d for d in deps if d.kind == "hosting"]
+    ids = [d.id for d in host]
+    apps = list(db.scalars(select(HostingApp).where(HostingApp.deployment_id.in_(ids), HostingApp.parent_app_id.is_(None))
+                           .order_by(HostingApp.name))) if ids else []
+    rows = []
+    for a in apps:
+        rel = [r for r in db.scalars(select(HostingRelease).where(HostingRelease.app_id == a.id, HostingRelease.created_at >= start,
+                                                                  HostingRelease.created_at < end))]
+        if a.status == "removed" and not rel:
+            continue
+        rows.append({"app": a.name, "domains": list(a.domains or []), "status": a.status,
+                     "deploys": sum(1 for r in rel if r.kind == "deploy" and r.status not in ("cancelled", "awaiting_approval")),
+                     "rollbacks": sum(1 for r in rel if r.kind == "rollback" and r.status in ("live", "superseded")),
+                     "failed": sum(1 for r in rel if r.status == "failed"),
+                     "down_incidents": sum(1 for i in incs if i.rule == "app_down" and str(a.id) in (i.fingerprint or ""))})
+    servers = [s for d in host for s in d.servers]
+    known = [s.monthly_cost_usd for s in servers if s.monthly_cost_usd]
+    return {"apps": rows, "servers": len(servers), "monthly_cost": round(sum(known), 2) if known else None,
+            "cost_complete": len(known) == len(servers)}
 
 
 # --------------------------------------------------------------------------- rendering
@@ -298,6 +329,16 @@ def sections(r: dict) -> list[dict]:
                               [[x["site"], _dt(x["scanned_at"]), f"{_n(x['score'])} ({x['grade'] or '-'})",
                                 _change(None if x["score"] is None or x["previous_score"] is None else x["score"] - x["previous_score"]).strip() or "-",
                                 x["critical"], x["high"], x["security_updates"]] for x in sec["sites"]])})
+    host = r.get("hosting") or {"apps": []}
+    if host["apps"] or host.get("servers"):
+        cost = (f" Hosting servers: {host['servers']}, {_money(host['monthly_cost'])} a month"
+                + ("" if host["cost_complete"] else " (some costs not entered)") + ".") if host.get("servers") else ""
+        out.append({"title": "Hosted apps",
+                    "text": "Web apps on hosting servers: deploys this month (each health-checked before it went live)."
+                            + cost,
+                    "table": (["App", "Domains", "Status", "Deploys", "Rollbacks", "Failed", "Down incidents"],
+                              [[a["app"], ", ".join(a["domains"]), a["status"], a["deploys"], a["rollbacks"], a["failed"],
+                                a["down_incidents"]] for a in host["apps"]]) if host["apps"] else None})
     out.append({"title": "Changes", "text": "No changes this month." if not r["changes"] else None,
                 "table": (["When", "Site", "What", "Result"], [[_dt(c["at"]), c["site"], c["what"], c["result"]] for c in r["changes"]])
                 if r["changes"] else None})

@@ -210,7 +210,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch" | "app_deploy" | "app_action";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -1236,4 +1236,169 @@ export interface MonthlyReport {
     prices_from: string[];
   };
   recommendations: string[];
+}
+
+// ---------------------------------------------------------------- App hosting (Phase 18)
+
+export type HostingPlatform = "static" | "react" | "nextjs" | "node" | "python" | "dockerfile";
+
+export interface HostingPreset {
+  key: HostingPlatform;
+  label: string;
+  port: number;
+  install: string | null;
+  build: string | null;
+  start: string | null;
+  output: string | null;
+  needs_start: boolean;
+  help: string;
+  runtime: "node" | "python" | null;
+}
+
+export interface HostingMeta {
+  platforms: HostingPreset[];
+  node_versions: string[];
+  node_default: string;
+  python_versions: string[];
+  python_default: string;
+}
+
+export interface HostingServer {
+  id: string;
+  hostname: string;
+  public_ip: string | null;
+  private_ip: string | null;
+  ssh_port: number;
+  ssh_user: string;
+  roles: string[];
+  environment: string;
+  vcpu: number | null;
+  ram_gb: number | null;
+  disk_gb: number | null;
+  monthly_cost_usd: number | null;
+}
+
+export interface AppState {
+  collected_at: string;
+  running: boolean;
+  healthy: boolean | null;
+  http_status: number | null;
+  cpu_pct: number | null;
+  mem_mb: number | null;
+  restarts: number | null;
+  detail: string | null;
+}
+
+export interface HostedAppSummary {
+  id: string;
+  name: string;
+  platform: HostingPlatform;
+  status: "new" | "deploying" | "live" | "failed" | "stopped" | "removed";
+  domains: string[];
+  branch: string;
+  server_id: string;
+  server: string;
+  parent_app_id: string | null;
+  preview_key: string | null;
+  current_release: { id: string; image_tag: string; commit_sha: string | null; live_at: string | null } | null;
+  state: AppState | null;
+  // overview only
+  client_name?: string;
+  setup_id?: string;
+  setup_name?: string;
+  production?: boolean;
+}
+
+export interface HostingSetup {
+  id: string;
+  name: string;
+  client_id: string;
+  client_name: string;
+  project_id: string | null;
+  project_name: string | null;
+  stage_id: string | null;
+  stage_name: string | null;
+  production: boolean;
+  status: DeploymentStatus;
+  ready: boolean;
+  acme_email: string | null;
+  created_at: string;
+  servers: HostingServer[];
+  apps: number | HostedAppSummary[];
+}
+
+export interface HostingRelease {
+  id: string;
+  kind: "deploy" | "rollback";
+  status: string;
+  branch: string;
+  commit_sha: string | null;
+  image_tag: string;
+  trigger: "user" | "webhook";
+  requested_by: string | null;
+  run_id: string | null;
+  created_at: string;
+  live_at: string | null;
+  error: string | null;
+  current: boolean;
+  can_rollback: boolean;
+}
+
+export interface HostedApp extends HostedAppSummary {
+  setup_id: string;
+  setup_name: string;
+  client_id: string;
+  client_name: string;
+  stage_name: string | null;
+  production: boolean;
+  repo_url: string;
+  root_dir: string;
+  install_command: string | null;
+  build_command: string | null;
+  start_command: string | null;
+  output_dir: string | null;
+  runtime_version: string | null;
+  container_port: number;
+  host_port: number;
+  active_slot: number | null;
+  cpu_limit: number;
+  memory_mb: number;
+  health_path: string;
+  auto_deploy: boolean;
+  previews_enabled: boolean;
+  preview_domain: string | null;
+  resolved: { install_command: string | null; build_command: string | null; start_command: string | null; output_dir: string };
+  env: { key: string; build_time: boolean }[];
+  env_inherited: boolean;
+  releases: HostingRelease[];
+  runs: { id: string; kind: RunKind; action: string | null; status: RunStatus; created_at: string; requested_by: string | null; error_summary: string | null }[];
+  addons: { id: string; kind: "postgres" | "redis"; status: string; env: string }[];
+  previews: HostedAppSummary[];
+  needs_deploy_key: boolean;
+  deploy_public_key: string | null;
+  webhook: { url: string | null; configured: boolean };
+  keep_images: number;
+  dns?: { domain: string; resolves_to: string[]; ok: boolean; hint: string | null }[];
+}
+
+export interface AppInput {
+  server_id?: string;
+  name: string;
+  repo_url: string;
+  branch: string;
+  platform: HostingPlatform;
+  root_dir: string;
+  install_command: string | null;
+  build_command: string | null;
+  start_command: string | null;
+  output_dir: string | null;
+  runtime_version: string | null;
+  container_port: number | null;
+  domains: string[];
+  cpu_limit: number;
+  memory_mb: number;
+  health_path: string;
+  auto_deploy: boolean;
+  previews_enabled: boolean;
+  preview_domain: string | null;
 }

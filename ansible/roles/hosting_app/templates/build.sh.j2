@@ -1,0 +1,11 @@
+# Managed by Launchpad (role: hosting_app). Runs inside the build stage only, never on the host.
+set -e
+set -a
+[ -f /run/secrets/buildenv ] && . /run/secrets/buildenv
+set +a
+{% if lp_app.install_command %}
+{{ lp_app.install_command }}
+{% endif %}
+{% if lp_app.build_command %}
+{{ lp_app.build_command }}
+{% endif %}

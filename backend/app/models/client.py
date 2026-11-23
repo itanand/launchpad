@@ -22,6 +22,8 @@ class Client(UUIDPk, Timestamps, Base):
     # Public half of the client's ed25519 key (the private half is an encrypted Secret).
     ssh_public_key: Mapped[str | None] = mapped_column(Text)
     ssh_key_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 18: public half of the client's git deploy key (read-only access to private repos).
+    git_deploy_public_key: Mapped[str | None] = mapped_column(Text)
 
     deployments: Mapped[list["Deployment"]] = relationship(  # noqa: F821
         back_populates="client", cascade="all, delete-orphan"

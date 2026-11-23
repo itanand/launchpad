@@ -1,0 +1,71 @@
+# Remove an app: containers, images, Caddy route, certificates, network and files. Add-on data volumes and
+# backups are removed only when lp_remove_data is true (a separate tick box in Launchpad).
+
+- name: Remove - Caddy route
+  ansible.builtin.file:
+    path: "/etc/caddy/sites/{{ lp_app.name }}.caddy"
+    state: absent
+  register: lp_route
+
+- name: Remove - reload Caddy
+  ansible.builtin.systemd:
+    name: caddy
+    state: reloaded
+  when: lp_route is changed
+
+- name: Remove - containers (both slots and add-ons)
+  ansible.builtin.command: docker rm -f {{ lp_ctr }}-0 {{ lp_ctr }}-1 {{ lp_ctr }}-postgres {{ lp_ctr }}-redis
+  register: lp_rm
+  changed_when: "'No such container' not in lp_rm.stderr or (lp_rm.stdout | length > 0)"
+  failed_when: false
+
+- name: Remove - list images
+  ansible.builtin.command: docker image ls {{ lp_image }} --format {% raw %}{{.Tag}}{% endraw %}
+  register: lp_images
+  changed_when: false
+
+- name: Remove - images
+  ansible.builtin.command: docker rmi {{ lp_image }}:{{ item }}
+  loop: "{{ lp_images.stdout_lines }}"
+  failed_when: false
+
+- name: Remove - network
+  ansible.builtin.command: docker network rm {{ lp_net }}
+  register: lp_netrm
+  changed_when: lp_netrm.rc == 0
+  failed_when: false
+
+- name: Remove - add-on data volumes
+  ansible.builtin.command: docker volume rm {{ lp_ctr }}-postgres-data {{ lp_ctr }}-redis-data
+  register: lp_volrm
+  changed_when: lp_volrm.rc == 0
+  failed_when: false
+  when: lp_remove_data | default(false) | bool
+
+- name: Remove - add-on backups
+  ansible.builtin.file:
+    path: "/srv/launchpad/backups/{{ item }}"
+    state: absent
+  loop: ["{{ lp_ctr }}-postgres", "{{ lp_ctr }}-redis"]
+  when: lp_remove_data | default(false) | bool
+
+- name: Remove - app files
+  ansible.builtin.file:
+    path: "{{ lp_dir }}"
+    state: absent
+
+- name: Remove - find the domains' certificates
+  ansible.builtin.find:
+    paths: /var/lib/caddy/.local/share/caddy/certificates
+    file_type: directory
+    recurse: true
+    patterns: "{{ lp_app.domains }}"
+  register: lp_certs
+
+- name: Remove - certificates
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ lp_certs.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"

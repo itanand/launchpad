@@ -1,0 +1,231 @@
+# Hosting server (Phase 18A, docs/decisions.md D26): Docker engine, Caddy reverse proxy with automatic SSL,
+# firewall (SSH, 80, 443 only), container log rotation, image cleanup, add-on backups and app health facts.
+# Never runs on a server with a Frappe role (the playbook checks). Idempotent.
+#
+# Needs: lp_h (the `hosting:` block of versions.yml), lp_acme_email.
+
+- name: Base packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, ufw, debian-keyring, debian-archive-keyring, apt-transport-https, python3]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Apt keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Architecture for the apt repositories
+  ansible.builtin.set_fact:
+    lp_deb_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}"
+
+# --------------------------------------------------------------------------- Docker
+- name: Docker - signing key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Docker - apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch={{ lp_deb_arch }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+    filename: docker
+    state: present
+
+- name: Docker - engine ({{ lp_h.docker.apt_version }})
+  ansible.builtin.apt:
+    name: "{{ ['docker-ce=' ~ lp_h.docker.apt_version, 'docker-ce-cli=' ~ lp_h.docker.apt_version] + (lp_h.docker.packages | reject('in', ['docker-ce', 'docker-ce-cli']) | list) }}"
+    state: present
+    update_cache: true
+
+- name: Docker - log rotation and live restore
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: "{{ {'log-driver': 'json-file', 'log-opts': {'max-size': lp_h.docker.log_max_size, 'max-file': lp_h.docker.log_max_file}, 'live-restore': true} | to_nice_json }}\n"
+  register: lp_docker_daemon
+
+- name: Docker - running and enabled
+  ansible.builtin.systemd:
+    name: docker
+    state: "{{ 'restarted' if lp_docker_daemon is changed else 'started' }}"
+    enabled: true
+
+# --------------------------------------------------------------------------- Caddy
+- name: Caddy - signing key
+  ansible.builtin.get_url:
+    url: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
+    dest: /etc/apt/keyrings/caddy-stable.asc
+    mode: "0644"
+
+- name: Caddy - apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/caddy-stable.asc] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
+    filename: caddy-stable
+    state: present
+
+- name: Caddy - package ({{ lp_h.caddy.apt_version }})
+  ansible.builtin.apt:
+    name: "caddy={{ lp_h.caddy.apt_version }}"
+    state: present
+    update_cache: true
+
+- name: Caddy - sites directory (one file per app, written by the hosting_app role)
+  ansible.builtin.file:
+    path: /etc/caddy/sites
+    state: directory
+    owner: root
+    group: caddy
+    mode: "0750"
+
+- name: Caddy - main configuration
+  ansible.builtin.copy:
+    dest: /etc/caddy/Caddyfile
+    mode: "0644"
+    backup: true
+    content: |
+      # Managed by Launchpad (role: hosting_server). Apps are in /etc/caddy/sites/*.caddy.
+      {
+      	email {{ lp_acme_email }}
+      	admin localhost:2019
+      }
+      import /etc/caddy/sites/*.caddy
+  register: lp_caddyfile
+
+- name: Caddy - check the configuration
+  ansible.builtin.command: caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+  changed_when: false
+  when: lp_caddyfile is changed and not ansible_check_mode
+
+- name: Caddy - running and enabled
+  ansible.builtin.systemd:
+    name: caddy
+    state: started
+    enabled: true
+
+- name: Caddy - reload after a configuration change
+  ansible.builtin.systemd:
+    name: caddy
+    state: reloaded
+  when: lp_caddyfile is changed and not ansible_check_mode
+
+# --------------------------------------------------------------------------- firewall
+- name: Firewall - allow SSH, HTTP and HTTPS (TCP, and UDP 443 for HTTP/3)
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+  loop:
+    - { port: "{{ ansible_port | default(22) }}", proto: tcp }
+    - { port: "80", proto: tcp }
+    - { port: "443", proto: tcp }
+    - { port: "443", proto: udp }
+
+- name: Firewall - deny everything else incoming, enable
+  community.general.ufw:
+    state: enabled
+    default: deny
+    direction: incoming
+
+# Containers publish only on 127.0.0.1 (Docker's published ports bypass ufw), so nothing but Caddy is reachable.
+
+# --------------------------------------------------------------------------- folders and helpers
+- name: Launchpad folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    mode: "0750"
+  loop: [/srv/launchpad, /srv/launchpad/apps, /srv/launchpad/backups, /usr/local/lib/launchpad, /var/lib/launchpad]
+
+- name: Helper scripts (app health facts, add-on backups)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/lib/launchpad/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [lp_app_facts.py, lp_addon_backup.sh]
+
+- name: Systemd units (image cleanup weekly, add-on backups daily, app facts every 5 minutes)
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: launchpad-image-cleanup.service
+      content: |
+        # Managed by Launchpad (role: hosting_server). Removes dangling images and build cache older than a week.
+        # Tagged release images are kept (the deploy keeps the last {{ lp_h.keep_images }} per app).
+        [Unit]
+        Description=Launchpad Docker image cleanup
+        [Service]
+        Type=oneshot
+        Nice=19
+        ExecStart=/usr/bin/docker image prune -f
+        ExecStart=/usr/bin/docker builder prune -f --filter until=168h
+    - name: launchpad-image-cleanup.timer
+      content: |
+        # Managed by Launchpad (role: hosting_server)
+        [Unit]
+        Description=Weekly Launchpad Docker image cleanup
+        [Timer]
+        OnCalendar=Sun 04:00
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+    - name: launchpad-addon-backup.service
+      content: |
+        # Managed by Launchpad (role: hosting_server). pg_dump / Redis snapshot of every add-on container.
+        [Unit]
+        Description=Launchpad add-on backups
+        [Service]
+        Type=oneshot
+        Nice=19
+        IOSchedulingClass=idle
+        ExecStart=/usr/local/lib/launchpad/lp_addon_backup.sh {{ lp_h.addon_backup.keep_days }}
+    - name: launchpad-addon-backup.timer
+      content: |
+        # Managed by Launchpad (role: hosting_server)
+        [Unit]
+        Description=Daily Launchpad add-on backups
+        [Timer]
+        OnCalendar=*-*-* {{ '%02d' | format(lp_h.addon_backup.hour) }}:00
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+    - name: launchpad-app-facts.service
+      content: |
+        # Managed by Launchpad (role: hosting_server). Read-only: app containers' state, CPU/RAM and health.
+        [Unit]
+        Description=Launchpad hosted app facts for the monitoring agent
+        [Service]
+        Type=oneshot
+        Nice=19
+        ExecStart=/bin/sh -c '/usr/bin/python3 /usr/local/lib/launchpad/lp_app_facts.py > /var/lib/launchpad/apps.json.tmp && (chgrp lp-agent /var/lib/launchpad/apps.json.tmp 2>/dev/null || true) && chmod 0640 /var/lib/launchpad/apps.json.tmp && mv /var/lib/launchpad/apps.json.tmp /var/lib/launchpad/apps.json'
+    - name: launchpad-app-facts.timer
+      content: |
+        # Managed by Launchpad (role: hosting_server)
+        [Unit]
+        Description=Launchpad hosted app facts every 5 minutes
+        [Timer]
+        OnBootSec=2min
+        OnUnitActiveSec=5min
+        [Install]
+        WantedBy=timers.target
+  register: lp_hosting_units
+
+- name: Reload systemd after unit changes
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: lp_hosting_units is changed and not ansible_check_mode
+
+- name: Timers enabled
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [launchpad-image-cleanup.timer, launchpad-addon-backup.timer, launchpad-app-facts.timer]
+  when: not ansible_check_mode or lp_hosting_units is not changed

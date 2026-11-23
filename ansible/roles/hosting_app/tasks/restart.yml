@@ -1,0 +1,13 @@
+- name: Restart the app container
+  ansible.builtin.command: docker restart --time 20 {{ lp_ctr }}-{{ lp_app.live_slot }}
+
+- name: Health - wait for the app to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ lp_app.ports[lp_app.live_slot] }}{{ lp_app.health_path }}"
+    follow_redirects: none
+    status_code: "{{ range(200, 400) | list }}"
+    timeout: 5
+  register: lp_health
+  until: lp_health.status | default(0) in range(200, 400)
+  retries: 40
+  delay: 3

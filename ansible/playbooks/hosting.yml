@@ -1,0 +1,59 @@
+# Prepare a hosting server (Phase 18A): Docker, Caddy, firewall, helpers, then the Launchpad agent.
+# Run by Launchpad through plan (--check --diff) -> recorded approval -> execute.
+#
+# Launchpad passes: lp_acme_email, lp_agent_url, lp_agent_interval, lp_agent_frappe_interval;
+# per host lp_roles, lp_agent_token*, lp_agent_server_id.
+
+- name: Launchpad hosting server
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../versions.yml
+  pre_tasks:
+    - name: Prepare
+      tags: [always]
+      block:
+        - name: Gather facts
+          ansible.builtin.setup:
+
+        - name: Use the shared settings
+          ansible.builtin.set_fact:
+            lp_c: "{{ common }}"
+            lp_h: "{{ hosting }}"
+
+        - name: Check the operating system
+          ansible.builtin.assert:
+            that:
+              - ansible_distribution == 'Ubuntu'
+              - ansible_distribution_version in lp_h.ubuntu
+            fail_msg: "Hosting servers need Ubuntu {{ lp_h.ubuntu | join(' or ') }}; found {{ ansible_distribution }} {{ ansible_distribution_version }}. Nothing was changed."
+            quiet: true
+
+        - name: Check this is a hosting-only server
+          ansible.builtin.assert:
+            that:
+              - "'hosting' in (lp_roles | default([]))"
+              - "(lp_roles | default([]) | difference(['hosting'])) | length == 0"
+            fail_msg: "{{ inventory_hostname }} must have only the hosting role: apps never share a server with a Frappe bench. Nothing was changed."
+            quiet: true
+
+        - name: Look for a Frappe bench
+          ansible.builtin.stat:
+            path: "/home/{{ lp_c.frappe_user }}/{{ lp_c.bench_dir }}"
+          register: lp_bench_dir
+
+        - name: Stop if a Frappe bench is installed here
+          ansible.builtin.assert:
+            that: not lp_bench_dir.stat.exists
+            fail_msg: "{{ inventory_hostname }} has a Frappe bench. Use a separate server for hosting. Nothing was changed."
+            quiet: true
+
+  roles:
+    - role: hosting_server
+
+  tasks:
+    - name: Launchpad agent
+      ansible.builtin.import_role:
+        name: monitoring
+        tasks_from: agent.yml

@@ -295,6 +295,35 @@ Admin: **Settings → AI (Claude)**, set the Anthropic API key.
 
 ---
 
+## 15b. App hosting (Vercel-style)
+
+For a client's web apps that aren't Frappe: static sites, React, Next.js, Node.js or Python APIs, or anything
+with a Dockerfile. They run on separate **hosting servers**, never on a Frappe server.
+
+1. **App hosting → New hosting setup**: client, project, stage, and the server(s) (Ubuntu 22.04/24.04 with the
+   client's SSH key, like any other server). You can fill the servers from an applied Terraform stack.
+2. On the setup page: **Run preflight**, then **Plan prepare** and approve it. This installs Docker, Caddy
+   (automatic HTTPS), the firewall and the Launchpad agent.
+3. **New app**: name, platform, git repo and branch, domain(s). The platform fills sensible build/start commands;
+   change them if your repo needs it. Python needs a start command that listens on `$PORT`. For a private repo use
+   the `git@…` URL and add the client's deploy key (Git tab) to the repo as a read-only deploy key.
+4. Point each domain's DNS (A record) at the server before the first deploy, so Caddy can get the certificate.
+5. **Variables**: add them one by one or paste a `.env`. Values can't be read back after saving. Tick
+   **build-time** for values the build needs (NEXT_PUBLIC_*, VITE_*); they end up in the built files, so never use
+   build-time for secrets. Variable changes apply at the next deploy.
+6. **Deploy**. The new release starts next to the live one and only takes traffic once its health check passes;
+   if it fails, the old one keeps running. The history keeps the last 5 releases: **Roll back** switches to one
+   without rebuilding.
+7. On a **Production** stage, deploys wait for an admin's approval, and restart/stop/settings/variables are
+   admin-only.
+8. **Logs / Restart / Stop / Start**, and **Remove** (type the app's name; tick "also delete add-on data" to drop
+   databases too).
+9. **Add-ons**: PostgreSQL or Redis for the app (DATABASE_URL / REDIS_URL), backed up daily on the server.
+10. **Git & previews**: set up the webhook (copy the secret when shown) for deploy on push and pull-request
+    previews (needs a wildcard DNS record for the preview domain; non-production stages only).
+11. Health and memory alerts for apps appear under **Incidents** (group Hosting in Alert rules), and on the
+    Monitoring page. The monthly report has a Hosted apps section, and hosting server costs count in it.
+
 ## 16. Audit log (admin)
 
 **Audit log** in the sidebar. **Expect** entries for: logins (including failed ones), users created and

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { bytes } from "@/components/BackupHealth";
 import { Sparkline } from "@/components/charts";
 import { HealthBadge } from "@/components/FrappeHealth";
+import { HostedAppsCard } from "@/components/HostedAppsCard";
 import { SeverityBadge } from "@/components/incidents";
 import { AgentStateBadge, ago, pct } from "@/components/monitoring";
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, LinkButton, PageHeader, Select, Spinner, cx } from "@/components/ui";
@@ -312,6 +313,8 @@ export default function MonitoringDashboard() {
               </table>
             ) : <p className="px-6 py-5 text-sm text-slate-500">No bench data yet.</p>}
           </Section>
+
+          <HostedAppsCard />
 
           <p className="text-xs text-slate-500">
             Historical charts for CPU, memory, disk, network and queues are on each server&apos;s page. Thresholds and notifications: Alert rules, and Settings → Alert notifications.

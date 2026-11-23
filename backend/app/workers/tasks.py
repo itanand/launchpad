@@ -241,3 +241,21 @@ def security_daily() -> dict:
 
     with SessionLocal() as db:
         return security_monitor.daily(db)
+
+
+@celery_app.task(name="launchpad.hosting_run", acks_late=False)
+def hosting_run(run_id: str) -> str:
+    """App deploy/rollback or action (Phase 18). Not acks_late: never deploy twice unasked."""
+    from app.services import hosting as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_hosting(run_id: uuid.UUID) -> str:
+    """Queue an approved app run. Patched in tests."""
+    return hosting_run.apply_async(args=[str(run_id)], retry=False).id

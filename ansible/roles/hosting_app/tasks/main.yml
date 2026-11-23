@@ -1,0 +1,24 @@
+# One hosted app on a hosting server (Phase 18B-D, docs/decisions.md D26). Launchpad passes the app's settings,
+# never shell commands: the user's install/build/start commands are written into files that run only inside the
+# app's container (build stage or container start), never on the host.
+#
+# Vars: lp_app_action (deploy | restart | stop | start | logs | remove | addons), lp_app (settings, see
+# backend/app/services/hosting.py app_vars), lp_app_env_runtime / lp_app_env_build (dicts, secret),
+# lp_git_key (secret, '' for public repos), lp_addons ([{kind, image, password}], secret), lp_logs_lines,
+# lp_remove_data.
+
+- name: Check the action
+  ansible.builtin.assert:
+    that: lp_app_action in ['deploy', 'restart', 'stop', 'start', 'logs', 'remove', 'addons']
+    fail_msg: "Unknown app action {{ lp_app_action }}"
+    quiet: true
+
+- name: App paths
+  ansible.builtin.set_fact:
+    lp_dir: "/srv/launchpad/apps/{{ lp_app.name }}"
+    lp_ctr: "lp-{{ lp_app.name }}"
+    lp_net: "lp-{{ lp_app.name }}"
+    lp_image: "lp/{{ lp_app.name }}"
+
+- name: "{{ lp_app_action | capitalize }}"
+  ansible.builtin.include_tasks: "{{ lp_app_action }}.yml"

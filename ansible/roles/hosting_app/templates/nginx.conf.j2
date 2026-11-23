@@ -1,0 +1,17 @@
+# Managed by Launchpad (role: hosting_app).
+server {
+    listen {{ lp_app.container_port }};
+    server_tokens off;
+    root /usr/share/nginx/html;
+    index index.html;
+    location ~ /\. {
+        deny all;
+    }
+    location / {
+{% if lp_app.platform == "react" %}
+        try_files $uri $uri/ /index.html;
+{% else %}
+        try_files $uri $uri/ $uri.html =404;
+{% endif %}
+    }
+}

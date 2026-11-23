@@ -57,6 +57,17 @@ class AuditAction:
     AI_REMEDIATION_PREPARED = "ai.remediation_prepared"
     PRICE_LIST_UPDATED = "price_list.updated"
     PRICE_LIST_DELETED = "price_list.deleted"
+    HOSTING_SETUP_CREATED = "hosting.setup_created"
+    HOSTING_SETUP_DELETED = "hosting.setup_deleted"
+    HOSTING_APP_CREATED = "hosting.app_created"
+    HOSTING_APP_UPDATED = "hosting.app_updated"
+    HOSTING_ENV_UPDATED = "hosting.env_updated"
+    HOSTING_DEPLOY_REQUESTED = "hosting.deploy_requested"
+    HOSTING_DEPLOY_APPROVED = "hosting.deploy_approved"
+    HOSTING_DEPLOY_CANCELLED = "hosting.deploy_cancelled"
+    HOSTING_ACTION = "hosting.action"
+    HOSTING_WEBHOOK = "hosting.webhook"
+    HOSTING_KEY_CREATED = "hosting.deploy_key_created"
 
 
 def record(

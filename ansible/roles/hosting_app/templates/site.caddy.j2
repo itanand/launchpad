@@ -1,0 +1,6 @@
+# Managed by Launchpad (role: hosting_app). App {{ lp_app.name }}.
+{{ lp_app.domains | join(", ") }} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:{{ lp_app.ports[lp_app.slot] }}
+	header -Server
+}

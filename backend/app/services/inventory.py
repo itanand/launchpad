@@ -60,6 +60,11 @@ def tier_issues(tier: int, servers: list[ServerSpec]) -> list[Issue]:
     """Check the server list matches the tier's required roles."""
     errors: list[Issue] = []
     expected = f"Tier {tier} needs {TIER_LAYOUTS[tier]}"
+    hosting = [i for i, s in enumerate(servers) if "hosting" in [getattr(r, "value", r) for r in s.roles]]
+    if hosting:
+        # Phase 18: app hosting servers never share a server with a Frappe bench (docs/decisions.md D26).
+        return [Issue(loc=f"servers[{i}].roles", message="The hosting role is for app hosting servers (Hosting page), "
+                      "never part of a Frappe deployment.") for i in hosting]
     role_sets = [frozenset(s.roles) for s in servers]
 
     if tier == 1:

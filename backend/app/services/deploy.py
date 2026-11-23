@@ -32,7 +32,7 @@ from app.models import (
     UserRole,
 )
 from app.models.base import utcnow
-from app.services import ansible_run, existing, hints, preflight, secrets, ssh_keys
+from app.services import ansible_run, existing, hints, hosting, preflight, secrets, ssh_keys
 from app.services.masking import Masker
 
 # Steps = playbook roles, in order. "prepare" covers fact gathering and the OS/version check.
@@ -95,13 +95,18 @@ def _install_order() -> list[str]:
 
 
 def playbook_path(tier: int, kind: str | None = None) -> str | None:
-    """The tier's install playbook, or the agent-only playbook for an existing setup."""
-    name = existing.AGENT_PLAYBOOK if kind == existing.KIND else PLAYBOOKS.get(tier)
+    """The tier's install playbook, the agent-only playbook for an existing setup, or the hosting server playbook."""
+    if kind == hosting.KIND:
+        name = hosting.PLAYBOOK
+    else:
+        name = existing.AGENT_PLAYBOOK if kind == existing.KIND else PLAYBOOKS.get(tier)
     return str(get_settings().ansible_dir / "playbooks" / name) if name else None
 
 
 def steps_for(dep: Deployment) -> list[tuple[str, str]]:
-    """Run steps: the full install, or the agent-only steps for an existing setup."""
+    """Run steps: the full install, the agent-only steps for an existing setup, or a hosting server's steps."""
+    if hosting.is_hosting(dep):
+        return hosting.STEPS
     return existing.STEPS if existing.is_existing(dep) else STEPS
 
 
@@ -137,8 +142,9 @@ def build_inventory(dep: Deployment) -> dict:
 def ensure_credentials(db: Session, dep: Deployment, actor: User | None) -> None:
     """Generate the MariaDB root and site Administrator passwords once per deployment.
 
-    Never for an existing setup: its passwords belong to the client and Launchpad doesn't need them."""
-    if existing.is_existing(dep):
+    Never for an existing setup: its passwords belong to the client and Launchpad doesn't need them.
+    Never for a hosting server: it has no MariaDB or Frappe site."""
+    if existing.is_existing(dep) or hosting.is_hosting(dep):
         return
     for kind, name in CREDENTIALS:
         exists = db.scalar(select(Secret).where(Secret.deployment_id == dep.id, Secret.kind == kind, Secret.name == name))
@@ -392,7 +398,7 @@ def create_run(db: Session, dep: Deployment, kind: RunKind, user: User, **extra)
 
 def resume_tags(start_at_step: int | None, steps: list[tuple[str, str]] | None = None) -> list[str] | None:
     """Ansible tags for a run that starts at `start_at_step` (1-based). None = the whole playbook."""
-    if not start_at_step or start_at_step <= 1 or steps is existing.STEPS:
+    if not start_at_step or start_at_step <= 1 or steps is existing.STEPS or steps is hosting.STEPS:
         return None  # the agent-only playbook is small and untagged: it always runs whole
     return [key for key, _ in (steps or STEPS)[start_at_step - 1 :] if key not in ALWAYS_STEPS]
 
@@ -480,8 +486,8 @@ def resume(db: Session, failed: Run, user: User, start_at_step: int | None = Non
     failed_step = next((st for st in failed.steps if st.status == RunStepStatus.failed), None)
     start = start_at_step or (failed_step.position if failed_step else 1)
     steps = steps_for(dep)
-    if existing.is_existing(dep):
-        start = 1  # the agent-only playbook always runs whole
+    if existing.is_existing(dep) or hosting.is_hosting(dep):
+        start = 1  # the agent-only and hosting playbooks are small and always run whole
     if not 1 <= start <= len(steps):
         raise ApprovalError(f"Pick a step between 1 and {len(steps)}")
     if failed_step and start > failed_step.position:
@@ -509,6 +515,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         if not is_plan and not (run.approved_by_id and run.approved_at and run.plan_run_id):
             raise RuntimeError("Refusing to execute: this run has no recorded approval")
         is_existing = existing.is_existing(dep)
+        is_hosting = hosting.is_hosting(dep)
         playbook = playbook_path(dep.tier, dep.kind)
         if not playbook:
             raise RuntimeError(f"Tier {dep.tier} isn't supported")
@@ -523,7 +530,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             raise RuntimeError("This client has no SSH key")
         private_key = secrets.read(db, key_secret, purpose=f"{run.kind.value} run {run.id}")
         # Existing setups: no Launchpad-held passwords exist or are needed (agent-only playbook).
-        creds = {} if is_existing else read_credentials(db, dep, purpose=f"{run.kind.value} run {run.id}")
+        creds = {} if (is_existing or is_hosting) else read_credentials(db, dep, purpose=f"{run.kind.value} run {run.id}")
         for value in (private_key, *creds.values()):
             masker.add(value)
         db.commit()
@@ -535,7 +542,10 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         for host, hv in agent_hosts.items():
             inventory["all"]["hosts"][host].update(hv)
         db.commit()
-        base_vars = existing.extravars(dep) if is_existing else build_extravars(dep, creds)
+        if is_hosting:
+            base_vars = hosting.extravars(dep)
+        else:
+            base_vars = existing.extravars(dep) if is_existing else build_extravars(dep, creds)
         outcome = runner(
             playbook, inventory, private_key,
             extravars={**base_vars, **agent_extra}, check=is_plan, on_event=recorder, timeout=3600,
@@ -563,7 +573,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
                 dep.status = DeploymentStatus.planned
         else:
             dep.status = DeploymentStatus.succeeded if ok else DeploymentStatus.failed
-            if ok and not is_existing:  # verification logs in as Administrator: install deployments only
+            if ok and not is_existing and not is_hosting:  # verification logs in as Administrator: installs only
                 run.status, run.finished_at = RunStatus.succeeded, utcnow()
                 db.commit()
                 _start_verification(db, run)

@@ -12,7 +12,7 @@ from app.core.deps import CurrentUser, DbSession
 from app.db import SessionLocal
 from app.models import Deployment, Run, RunKind, RunStatus, User
 from app.schemas.run import RunOut, RunStepOut, RunSummary
-from app.services import audit, deploy, existing, restore_test, ssh_keys, verify
+from app.services import audit, deploy, existing, hosting, restore_test, ssh_keys, verify
 from app.services.audit import AuditAction
 from app.workers import tasks
 
@@ -131,8 +131,8 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Run preflight first. A plan needs a passed preflight")
     if not deploy.playbook_path(dep.tier, dep.kind):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Tier {dep.tier} isn't supported")
-    if existing.is_existing(dep):
-        scope = None  # an existing setup's plan is always the agent-only playbook
+    if existing.is_existing(dep) or hosting.is_hosting(dep):
+        scope = None  # an existing setup's plan is always the agent-only playbook; a hosting server's is whole
     if db.scalar(select(Run).where(Run.deployment_id == dep.id, Run.status.in_(deploy.ACTIVE), Run.kind.in_(deploy.EXCLUSIVE_KINDS))):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="A plan, install or restore test is already running for this deployment")
     try:
@@ -205,6 +205,8 @@ def resume_run(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSes
 def start_verify(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
     """Post-install verification. Read-only, so it needs no approval."""
     dep = get_deployment_or_404(db, deployment_id)
+    if hosting.is_hosting(dep):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Hosting servers have no Frappe site to verify. Apps are health-checked on every deploy")
     if existing.is_existing(dep):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Verification logs in as Administrator, so it's only for Launchpad installs. "
                             "Existing setups are checked by the monitoring agent")
@@ -225,6 +227,8 @@ def start_restore_test(deployment_id: uuid.UUID, user: CurrentUser, request: Req
                        site: str | None = Body(default=None, embed=True)):
     """Test-restore the newest backup into a scratch database. Starting it is recorded as an approval."""
     dep = get_deployment_or_404(db, deployment_id)
+    if hosting.is_hosting(dep):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Hosting servers have no Frappe backups to test")
     try:
         run = restore_test.start(db, dep, user, site)
     except restore_test.RestoreTestError as exc:

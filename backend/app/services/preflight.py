@@ -122,7 +122,7 @@ def listening_ports(lines: list[str]) -> set[int]:
 
 def required_ports(roles: list[str]) -> list[tuple[int, str]]:
     ports = []
-    if "web" in roles:
+    if "web" in roles or "hosting" in roles:
         ports += [(p, "HTTP" if p == 80 else "HTTPS") for p in standards.PUBLIC_PORTS]
     if "app" in roles:
         ports.append((standards.REDIS_PORT, "Redis"))

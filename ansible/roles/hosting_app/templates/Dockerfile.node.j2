@@ -1,0 +1,10 @@
+# syntax=docker/dockerfile:1
+# Managed by Launchpad (role: hosting_app). Platform: Node.js server.
+FROM {{ lp_app.image }}
+WORKDIR /app
+COPY . .
+RUN --mount=type=bind,from=lp,target=/lp --mount=type=secret,id=buildenv,required=false sh /lp/build.sh
+ENV NODE_ENV=production
+COPY --from=lp start.sh /lp-start.sh
+EXPOSE {{ lp_app.container_port }}
+CMD ["sh", "/lp-start.sh"]

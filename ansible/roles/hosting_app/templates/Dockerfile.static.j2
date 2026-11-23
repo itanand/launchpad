@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+# Managed by Launchpad (role: hosting_app). Platform: static HTML.
+{% if lp_app.build_command %}
+FROM {{ lp_app.image }} AS build
+WORKDIR /app
+COPY . .
+RUN --mount=type=bind,from=lp,target=/lp --mount=type=secret,id=buildenv,required=false sh /lp/build.sh
+
+FROM {{ lp_app.static_image }}
+COPY --from=build /app/{{ lp_app.output_dir | default('', true) }} /usr/share/nginx/html
+{% else %}
+FROM {{ lp_app.static_image }}
+COPY {{ lp_app.output_dir | default('.', true) }} /usr/share/nginx/html
+RUN rm -rf /usr/share/nginx/html/.git
+{% endif %}
+COPY --from=lp nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE {{ lp_app.container_port }}

@@ -21,6 +21,8 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   harden: { label: "Hardening", icon: ShieldCheck },
   patch_plan: { label: "Patch plan", icon: ShieldCheck },
   patch: { label: "Patches", icon: ShieldCheck },
+  app_deploy: { label: "App deploy", icon: Rocket },
+  app_action: { label: "App action", icon: Rocket },
 };
 
 export default function RunsPage() {

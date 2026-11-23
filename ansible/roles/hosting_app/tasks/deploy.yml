@@ -1,0 +1,244 @@
+# Deploy (or roll back) with no downtime: the new container starts in the idle slot (blue/green), must answer its
+# health check, then Caddy switches to it and the old container stops. On any failure before the switch is done,
+# the new container is removed and the previous release keeps serving.
+
+- name: Add-ons - make sure they run
+  ansible.builtin.include_tasks: addons.yml
+  when: lp_addons | default([]) | length > 0
+
+- name: Clone - app folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    mode: "0700"
+  loop: ["{{ lp_dir }}", "{{ lp_dir }}/secret", "{{ lp_dir }}/build"]
+
+# --------------------------------------------------------------------------- clone
+- name: Clone
+  when: not (lp_app.rollback | bool)
+  block:
+    - name: Clone - deploy key (removed again right after the clone)
+      ansible.builtin.copy:
+        content: "{{ lp_git_key }}\n"
+        dest: "{{ lp_dir }}/secret/deploy_key"
+        mode: "0600"
+      no_log: true
+      when: lp_git_key | default('') | length > 0
+
+    - name: Clone - get the code ({{ lp_app.branch }})
+      ansible.builtin.git:
+        repo: "{{ lp_app.repo }}"
+        dest: "{{ lp_dir }}/src"
+        version: "{{ lp_app.branch }}"
+        depth: 1
+        single_branch: true
+        force: true
+        accept_newhostkey: true
+        key_file: "{{ (lp_dir ~ '/secret/deploy_key') if (lp_git_key | default('') | length > 0) else omit }}"
+      register: lp_git
+  always:
+    - name: Clone - remove the deploy key
+      ansible.builtin.file:
+        path: "{{ lp_dir }}/secret/deploy_key"
+        state: absent
+
+# --------------------------------------------------------------------------- build
+- name: Build
+  when: not (lp_app.rollback | bool)
+  block:
+    - name: Build - build files (Dockerfile for {{ lp_app.platform }}, build and start scripts)
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ lp_dir }}/build/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: "Dockerfile.{{ lp_app.platform }}.j2", dest: Dockerfile }
+        - { src: build.sh.j2, dest: build.sh }
+        - { src: start.sh.j2, dest: start.sh }
+        - { src: nginx.conf.j2, dest: nginx.conf }
+
+    - name: Build - build-time variables (a BuildKit secret, never stored in the image)
+      ansible.builtin.copy:
+        content: |
+          {% for k, v in (lp_app_env_build | default({})).items() %}
+          export {{ k }}={{ v | string | quote }}
+          {% endfor %}
+        dest: "{{ lp_dir }}/secret/buildenv"
+        mode: "0600"
+      no_log: true
+
+    - name: Build - build the image {{ lp_image }}:{{ lp_app.image_tag }}
+      ansible.builtin.command:
+        argv: "{{ lp_build_argv }}"
+      vars:
+        lp_context: "{{ (lp_dir ~ '/src/' ~ lp_app.root_dir) | regex_replace('/+$', '') }}"
+        lp_dockerfile: "{{ (lp_context ~ '/Dockerfile') if lp_app.platform == 'dockerfile' else (lp_dir ~ '/build/Dockerfile') }}"
+        # Custom Dockerfiles also get the build-time variables as build args (declare them with ARG). Only the
+        # names are on the command line; `--build-arg NAME` takes the value from the environment below.
+        lp_build_args: "{{ (lp_app_env_build | default({})).keys() | list if lp_app.platform == 'dockerfile' else [] }}"
+        lp_build_argv: >-
+          {{ ['docker', 'build', '--progress=plain', '-t', lp_image ~ ':' ~ lp_app.image_tag, '-f', lp_dockerfile,
+              '--build-context', 'lp=' ~ lp_dir ~ '/build',
+              '--secret', 'id=buildenv,src=' ~ lp_dir ~ '/secret/buildenv',
+              '--label', 'launchpad.app=' ~ lp_app.name]
+             + (lp_build_args | map('regex_replace', '^(.*)$', '--build-arg=\\1') | list)
+             + [lp_context] }}
+      environment: "{{ {'DOCKER_BUILDKIT': '1'} | combine(lp_app_env_build | default({}) if lp_app.platform == 'dockerfile' else {}) }}"
+      register: lp_build
+  always:
+    - name: Build - remove the build-time variables file
+      ansible.builtin.file:
+        path: "{{ lp_dir }}/secret/buildenv"
+        state: absent
+
+- name: Build - check the release image is still on the server (rollback)
+  ansible.builtin.command: docker image inspect --format ok {{ lp_image }}:{{ lp_app.image_tag }}
+  changed_when: false
+  when: lp_app.rollback | bool
+
+# --------------------------------------------------------------------------- start, health, switch
+- name: Start - private network for the app and its add-ons
+  ansible.builtin.command: docker network create {{ lp_net }}
+  register: lp_netc
+  changed_when: lp_netc.rc == 0
+  failed_when: lp_netc.rc != 0 and 'already exists' not in lp_netc.stderr
+
+- name: Start - runtime variables
+  ansible.builtin.copy:
+    content: |
+      {% for k, v in (lp_app_env_runtime | default({})).items() %}
+      {{ k }}={{ v }}
+      {% endfor %}
+    dest: "{{ lp_dir }}/secret/runtime.env"
+    mode: "0600"
+  no_log: true
+
+- name: Start - remove a leftover container in the idle slot
+  ansible.builtin.command: docker rm -f {{ lp_ctr }}-{{ lp_app.slot }}
+  changed_when: false
+  failed_when: false
+
+- name: Release
+  block:
+    - name: Start - run the new container (slot {{ lp_app.slot }}, 127.0.0.1:{{ lp_app.ports[lp_app.slot] }})
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --detach
+          - --name={{ lp_ctr }}-{{ lp_app.slot }}
+          - --restart=unless-stopped
+          - --network={{ lp_net }}
+          - --env-file={{ lp_dir }}/secret/runtime.env
+          - --env=PORT={{ lp_app.container_port }}
+          - --publish=127.0.0.1:{{ lp_app.ports[lp_app.slot] }}:{{ lp_app.container_port }}
+          - --cpus={{ lp_app.cpus }}
+          - --memory={{ lp_app.memory_mb }}m
+          - --label=launchpad.app={{ lp_app.name }}
+          - --label=launchpad.release={{ lp_app.image_tag }}
+          - "{{ lp_image }}:{{ lp_app.image_tag }}"
+
+    - name: Health - wait for http://127.0.0.1:{{ lp_app.ports[lp_app.slot] }}{{ lp_app.health_path }} to answer 2xx/3xx
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ lp_app.ports[lp_app.slot] }}{{ lp_app.health_path }}"
+        follow_redirects: none
+        status_code: "{{ range(200, 400) | list }}"
+        timeout: 5
+      register: lp_health
+      until: lp_health.status | default(0) in range(200, 400)
+      retries: 40
+      delay: 3
+
+    - name: Switch - point Caddy at the new container
+      ansible.builtin.template:
+        src: site.caddy.j2
+        dest: "/etc/caddy/sites/{{ lp_app.name }}.caddy"
+        owner: root
+        group: caddy
+        mode: "0640"
+        backup: true
+      register: lp_site
+
+    - name: Switch - check the Caddy configuration
+      ansible.builtin.command: caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+      changed_when: false
+
+    - name: Switch - reload Caddy (graceful, open connections finish)
+      ansible.builtin.systemd:
+        name: caddy
+        state: reloaded
+  rescue:
+    - name: Failed - last log lines of the new container
+      ansible.builtin.command: docker logs --tail 80 {{ lp_ctr }}-{{ lp_app.slot }}
+      register: lp_failed_logs
+      changed_when: false
+      failed_when: false
+
+    - name: Failed - new container output
+      ansible.builtin.debug:
+        msg: "{{ (lp_failed_logs.stdout_lines | default([])) + (lp_failed_logs.stderr_lines | default([])) }}"
+
+    - name: Failed - remove the new container
+      ansible.builtin.command: docker rm -f {{ lp_ctr }}-{{ lp_app.slot }}
+      changed_when: true
+      failed_when: false
+
+    - name: Failed - put the previous Caddy route back
+      ansible.builtin.copy:
+        src: "{{ lp_site.backup_file }}"
+        dest: "/etc/caddy/sites/{{ lp_app.name }}.caddy"
+        remote_src: true
+        mode: "0640"
+      when: lp_site.backup_file is defined
+
+    - name: Failed - remove the new Caddy route (first release)
+      ansible.builtin.file:
+        path: "/etc/caddy/sites/{{ lp_app.name }}.caddy"
+        state: absent
+      when: lp_site is changed and lp_site.backup_file is not defined
+
+    - name: Failed - reload Caddy with the previous route
+      ansible.builtin.systemd:
+        name: caddy
+        state: reloaded
+      when: lp_site is changed
+      failed_when: false
+
+    - name: Failed - stop here
+      ansible.builtin.fail:
+        msg: >-
+          The new release didn't start or didn't pass its health check, so traffic was not switched
+          {{- ' and the previous release is still live' if lp_app.live_slot is not none else '' }}.
+          Check the container output above, the start command and the port ({{ lp_app.container_port }}).
+
+# --------------------------------------------------------------------------- cleanup
+- name: Cleanup - app facts for monitoring
+  ansible.builtin.copy:
+    dest: "{{ lp_dir }}/app.json"
+    mode: "0644"
+    content: "{{ {'name': lp_app.name, 'container': lp_ctr ~ '-' ~ lp_app.slot, 'port': lp_app.ports[lp_app.slot], 'health_path': lp_app.health_path} | to_json }}\n"
+
+- name: Cleanup - stop the previous container (after open requests finish)
+  ansible.builtin.shell: docker stop --time 20 {{ lp_ctr }}-{{ 1 - lp_app.slot }} && docker rm {{ lp_ctr }}-{{ 1 - lp_app.slot }}
+  register: lp_old
+  changed_when: lp_old.rc == 0
+  failed_when: false
+
+- name: Cleanup - list the app's images
+  ansible.builtin.command: docker image ls {{ lp_image }} --format {% raw %}{{.Tag}}{% endraw %}
+  register: lp_images
+  changed_when: false
+
+- name: Cleanup - remove images beyond the last {{ lp_app.keep_images | length }} releases
+  ansible.builtin.command: docker rmi {{ lp_image }}:{{ item }}
+  loop: "{{ lp_images.stdout_lines | difference(lp_app.keep_images + [lp_app.image_tag]) }}"
+  failed_when: false
+
+- name: Launchpad app result
+  ansible.builtin.debug:
+    msg:
+      commit: "{{ lp_git.after | default('') }}"
+      image: "{{ lp_app.image_tag }}"
+      slot: "{{ lp_app.slot }}"
+      port: "{{ lp_app.ports[lp_app.slot] }}"

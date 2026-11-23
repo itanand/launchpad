@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+# Managed by Launchpad (role: hosting_app). Platform: Next.js (server). With `output: "standalone"` in
+# next.config, the start command can be `node .next/standalone/server.js`; the default is `next start`.
+FROM {{ lp_app.image }} AS build
+WORKDIR /app
+COPY . .
+RUN --mount=type=bind,from=lp,target=/lp --mount=type=secret,id=buildenv,required=false sh /lp/build.sh
+
+FROM {{ lp_app.image }}
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
+COPY --from=build /app /app
+COPY --from=lp start.sh /lp-start.sh
+EXPOSE {{ lp_app.container_port }}
+CMD ["sh", "/lp-start.sh"]

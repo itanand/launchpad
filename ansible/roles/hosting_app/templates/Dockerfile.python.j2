@@ -1,0 +1,10 @@
+# syntax=docker/dockerfile:1
+# Managed by Launchpad (role: hosting_app). Platform: Python (FastAPI / Flask / Django via uvicorn or gunicorn).
+FROM {{ lp_app.image }}
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY . .
+RUN --mount=type=bind,from=lp,target=/lp --mount=type=secret,id=buildenv,required=false sh /lp/build.sh
+COPY --from=lp start.sh /lp-start.sh
+EXPOSE {{ lp_app.container_port }}
+CMD ["sh", "/lp-start.sh"]

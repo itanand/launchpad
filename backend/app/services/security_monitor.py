@@ -119,7 +119,8 @@ def check_certificates(db: Session, cert_days=None, now: datetime | None = None)
 def due_scans(db: Session, now: datetime | None = None) -> list[Deployment]:
     now = now or utcnow()
     out = []
-    deps = db.scalars(select(Deployment).options(selectinload(Deployment.servers), selectinload(Deployment.runs))).all()
+    deps = db.scalars(select(Deployment).where(Deployment.kind != "hosting")
+                      .options(selectinload(Deployment.servers), selectinload(Deployment.runs))).all()
     for dep in deps:
         days = scan_interval_days(db, dep.client_id)
         if not days or not dep.servers or ssh_keys.private_key_secret(db, dep.client_id) is None:

@@ -15,17 +15,24 @@ from app.core.deps import CurrentUser, DbSession
 from app.models import Deployment, Run, RunKind, RunStatus, SiteCertificate
 from app.models.security import ServerSecurityState
 from app.schemas.run import RunOut
-from app.services import audit, existing, report, security, security_monitor, security_ops, ssh_keys
+from app.services import audit, existing, hosting, report, security, security_monitor, security_ops, ssh_keys
 from app.services.audit import AuditAction
 
 router = APIRouter(tags=["security"])
 
 _ACTIVE = (RunStatus.pending, RunStatus.running)
+_HOSTING = "Security scans, hardening and patches are for Frappe setups. Hosting servers get them in a later phase"
+
+
+def _not_hosting(dep: Deployment) -> None:
+    if hosting.is_hosting(dep):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=_HOSTING)
 
 
 @router.post("/deployments/{deployment_id}/security-scan", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
 def start_scan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
     dep = get_deployment_or_404(db, deployment_id)
+    _not_hosting(dep)
     if not dep.servers:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="This deployment has no servers")
     if ssh_keys.private_key_secret(db, dep.client_id) is None:
@@ -43,7 +50,7 @@ def start_scan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
 @router.get("/security/overview")
 def overview(_: CurrentUser, db: DbSession):
     """Every deployment with its latest finished security scan (score, grade, failures by severity)."""
-    deps = db.scalars(select(Deployment).options(selectinload(Deployment.client), selectinload(Deployment.runs),
+    deps = db.scalars(select(Deployment).where(Deployment.kind != hosting.KIND).options(selectinload(Deployment.client), selectinload(Deployment.runs),
                                                  selectinload(Deployment.servers))).all()
     out = []
     for d in deps:
@@ -148,12 +155,14 @@ def _plan(db, request, user, dep, what: str, **kw):
 @router.post("/deployments/{deployment_id}/harden-plan", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
 def harden_plan(deployment_id: uuid.UUID, body: HardenPlanIn, user: CurrentUser, request: Request, db: DbSession):
     """Hardening in check mode: shows what each picked fix would change. Changes nothing."""
+    _not_hosting(get_deployment_or_404(db, deployment_id))
     return _plan(db, request, user, get_deployment_or_404(db, deployment_id), "harden", tags=body.tags)
 
 
 @router.post("/deployments/{deployment_id}/patch-plan", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
 def patch_plan(deployment_id: uuid.UUID, body: PatchPlanIn, user: CurrentUser, request: Request, db: DbSession):
     """Refresh the package lists and list the updates per server. Installs nothing."""
+    _not_hosting(get_deployment_or_404(db, deployment_id))
     return _plan(db, request, user, get_deployment_or_404(db, deployment_id), "patch", scope=body.scope,
                  allow_reboot=body.allow_reboot)
 

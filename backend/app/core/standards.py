@@ -60,7 +60,9 @@ def versions_common() -> dict:
 
 
 def supported_ubuntu(frappe_version: str) -> list[str]:
-    """Ubuntu releases a Frappe version may be installed on."""
+    """Ubuntu releases a Frappe version may be installed on ("hosting": hosting servers, Phase 18)."""
+    if frappe_version == "hosting":
+        return list(_versions_file().get("hosting", {}).get("ubuntu", []))
     return list(frappe_versions().get(frappe_version, {}).get("ubuntu", []))
 
 
