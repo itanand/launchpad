@@ -105,7 +105,7 @@ export default function ReportPage({ params }: { params: Promise<{ id: string }>
           <a href={reportsApi.markdownUrl(id)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50">
             <Download className="size-4" /> Markdown
           </a>
-          <a href={reportsApi.pdfUrl(id)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white shadow-sm hover:bg-brand-700">
+          <a href={reportsApi.pdfUrl(id)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-medium text-white shadow-sm hover:bg-slate-800">
             <FileDown className="size-4" /> PDF
           </a>
           <button onClick={() => window.print()} className="inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-100" title="Print">

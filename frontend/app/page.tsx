@@ -163,7 +163,7 @@ function RunPreview() {
   ];
   return (
     <div className="relative animate-float">
-      <div className="absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-600/30 via-violet-500/20 to-sky-400/20 blur-2xl" />
+      <div className="absolute -inset-4 rounded-3xl bg-white/[0.04] blur-2xl" />
       <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/80 shadow-2xl backdrop-blur">
         <div className="flex items-center gap-2 border-b border-white/10 px-4 py-3">
           <span className="size-2.5 rounded-full bg-red-400/80" />
@@ -177,7 +177,7 @@ function RunPreview() {
               {s.done ? (
                 <CheckCircle2 className="size-4 text-emerald-400" />
               ) : s.running ? (
-                <Loader2 className="size-4 animate-spin text-brand-300" />
+                <Loader2 className="size-4 animate-spin text-slate-300" />
               ) : (
                 <span className="size-4 rounded-full border border-slate-600" />
               )}
@@ -211,7 +211,7 @@ function MonitorPreview() {
   const bar = (v: number) => (v >= 65 ? "bg-amber-400" : "bg-emerald-400");
   return (
     <div className="relative">
-      <div className="absolute -inset-4 rounded-3xl bg-gradient-to-tr from-brand-200/60 via-violet-200/40 to-sky-200/40 blur-2xl" />
+      <div className="absolute -inset-4 rounded-3xl bg-slate-200/50 blur-2xl" />
       <div className="relative space-y-4">
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
@@ -272,8 +272,8 @@ export default async function LandingPage() {
       {/* Hero */}
       <div className="relative isolate overflow-hidden bg-slate-950">
         <div className="bg-grid absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
-        <div className="absolute -top-40 left-1/2 -z-10 h-[36rem] w-[60rem] -translate-x-1/2 rounded-full bg-brand-600/25 blur-3xl" />
-        <div className="absolute top-60 -right-40 -z-10 h-80 w-80 rounded-full bg-violet-600/20 blur-3xl" />
+        <div className="absolute -top-40 left-1/2 -z-10 h-[36rem] w-[60rem] -translate-x-1/2 rounded-full bg-white/[0.06] blur-3xl" />
+        <div className="absolute top-60 -right-40 -z-10 h-80 w-80 rounded-full bg-white/[0.04] blur-3xl" />
 
         <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
           <Logo dark />
@@ -293,12 +293,12 @@ export default async function LandingPage() {
 
         <section className="mx-auto grid max-w-7xl items-center gap-16 px-6 pt-16 pb-24 lg:grid-cols-2 lg:pt-24 lg:pb-32">
           <div className="animate-fade-in">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-brand-200 ring-1 ring-white/10">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-slate-300 ring-1 ring-white/10">
               <span className="size-1.5 rounded-full bg-emerald-400" /> Internal platform · 8848 Digital LLP
             </div>
             <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-6xl">
               Frappe infrastructure,{" "}
-              <span className="bg-gradient-to-r from-brand-300 via-violet-300 to-sky-300 bg-clip-text text-transparent">set up right</span>{" "}
+              <span className="bg-gradient-to-b from-white to-slate-400 bg-clip-text text-transparent">set up right</span>{" "}
               every time.
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-slate-300">
@@ -309,7 +309,7 @@ export default async function LandingPage() {
             <div className="mt-10 flex flex-wrap items-center gap-4">
               <Link
                 href={cta.href}
-                className="group inline-flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-3 font-medium text-white shadow-lg shadow-brand-600/40 transition hover:bg-brand-400"
+                className="group inline-flex items-center gap-2 rounded-md bg-white px-6 py-3 font-medium text-slate-950 transition hover:bg-slate-200"
               >
                 {signedIn ? "Open dashboard" : "Get started"}
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
@@ -349,7 +349,7 @@ export default async function LandingPage() {
           {STAGES.map((st, i) => (
             <span key={st.stage} className="flex items-center gap-2">
               <span className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 font-medium text-white">
-                <st.icon className="size-4 text-brand-300" /> {st.stage}
+                <st.icon className="size-4 text-slate-300" /> {st.stage}
               </span>
               {i < STAGES.length - 1 && <ArrowRight className="size-4 text-slate-300" />}
             </span>
@@ -364,8 +364,8 @@ export default async function LandingPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {st.features.map((f) => (
-                  <div key={f.title} className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-100">
-                    <div className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white">
+                  <div key={f.title} className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:">
+                    <div className="grid size-10 place-items-center rounded-xl bg-slate-100 text-slate-900 transition group-hover:bg-slate-950 group-hover:text-white">
                       <f.icon className="size-5" />
                     </div>
                     <h4 className="mt-4 font-semibold text-slate-900">{f.title}</h4>
@@ -390,9 +390,9 @@ export default async function LandingPage() {
         </div>
         <ol className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           {FLOW.map((s, i) => (
-            <li key={s.title} className="group relative rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-100">
+            <li key={s.title} className="group relative rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:">
               <div className="flex items-center justify-between">
-                <div className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white">
+                <div className="grid size-10 place-items-center rounded-xl bg-slate-100 text-slate-900 transition group-hover:bg-slate-950 group-hover:text-white">
                   <s.icon className="size-5" />
                 </div>
                 <span className="font-mono text-xs text-slate-400">0{i + 1}</span>
@@ -472,7 +472,7 @@ export default async function LandingPage() {
         <div className="bg-grid absolute inset-0 -z-10 opacity-40 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
         <div className="mx-auto max-w-7xl px-6 py-24">
           <div className="max-w-2xl">
-            <p className="text-sm font-semibold text-brand-300">Internal dashboards</p>
+            <p className="text-sm font-semibold text-slate-300">Internal dashboards</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">One workspace for every part of the job</h2>
             <p className="mt-4 text-lg text-slate-300">
               Signed-in engineers get a workspace for each stage. Admins also get settings and the audit log.
@@ -481,7 +481,7 @@ export default async function LandingPage() {
           <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {DASHBOARDS.map((d) => (
               <div key={d.title} className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur transition hover:border-brand-400/40 hover:bg-white/10">
-                <div className="grid size-9 place-items-center rounded-lg bg-brand-500/20 text-brand-200">
+                <div className="grid size-9 place-items-center rounded-lg bg-white/10 text-slate-300">
                   <d.icon className="size-4" />
                 </div>
                 <h3 className="mt-4 font-semibold text-white">{d.title}</h3>
@@ -550,13 +550,13 @@ export default async function LandingPage() {
 
       {/* CTA */}
       <section className="px-6 pb-24">
-        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 via-brand-700 to-violet-800 px-8 py-16 text-center shadow-xl sm:px-16">
-          <div className="bg-grid absolute inset-0 opacity-30" />
+        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-2xl bg-slate-950 px-8 py-16 text-center ring-1 ring-slate-800 sm:px-16">
+          <div className="bg-grid-dark absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
           <h2 className="relative text-3xl font-semibold tracking-tight text-white">Ready for the next implementation?</h2>
-          <p className="relative mx-auto mt-3 max-w-xl text-brand-100">
+          <p className="relative mx-auto mt-3 max-w-xl text-slate-400">
             Size it, build it, deploy it, monitor it, and keep it right-sized, safely.
           </p>
-          <Link href={cta.href} className="relative mt-8 inline-flex items-center gap-2 rounded-lg bg-white px-6 py-3 font-medium text-brand-700 shadow-lg transition hover:bg-brand-50">
+          <Link href={cta.href} className="relative mt-8 inline-flex items-center gap-2 rounded-md bg-white px-6 py-3 font-medium text-slate-950 transition hover:bg-slate-200">
             {signedIn ? "Open dashboard" : "Sign in to Launchpad"} <ArrowRight className="size-4" />
           </Link>
         </div>

@@ -34,7 +34,7 @@ export default function IntakesPage() {
             {items.map((i) => (
               <li key={i.id}>
                 <Link href={`/intakes/${i.id}`} className="flex flex-wrap items-center gap-4 px-6 py-4 hover:bg-slate-50">
-                  <div className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                  <div className="grid size-9 place-items-center rounded-lg bg-slate-100 text-slate-900">
                     <Calculator className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1">

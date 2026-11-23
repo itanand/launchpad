@@ -42,7 +42,7 @@ export function Prerequisites({ versions }: { versions: VersionPrereq[] }) {
             <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-slate-950 to-slate-800 px-6 py-5 text-white">
               <div className="flex items-center gap-3">
                 <div className="grid size-10 place-items-center rounded-xl bg-white/10 ring-1 ring-white/15">
-                  <Cpu className="size-5 text-brand-200" />
+                  <Cpu className="size-5 text-slate-300" />
                 </div>
                 <div>
                   <div className="font-semibold">{v.label}</div>

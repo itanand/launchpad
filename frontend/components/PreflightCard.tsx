@@ -63,7 +63,7 @@ export function PreflightCard({ deploymentId, onStatusChange, scan = false }: { 
   return (
     <Card className="overflow-hidden">
       <div className="flex items-start gap-4 p-6">
-        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-violet-600 text-white shadow-lg shadow-brand-600/20">
+        <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-slate-950 text-white">
           <Radar className="size-5" />
         </div>
         <div className="min-w-0 flex-1">

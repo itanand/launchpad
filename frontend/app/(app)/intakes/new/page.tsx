@@ -194,7 +194,7 @@ function NewIntake() {
               <div className="flex flex-wrap gap-2">
                 {MODULES.map((m) => (
                   <button key={m} type="button" onClick={() => toggleModule(m)}
-                    className={cx("rounded-full px-3 py-1 text-xs font-medium ring-1 transition", f.modules.includes(m) ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-600 ring-slate-200 hover:ring-brand-300")}>
+                    className={cx("rounded-full px-3 py-1 text-xs font-medium ring-1 transition", f.modules.includes(m) ? "bg-slate-950 text-white ring-slate-950" : "bg-white text-slate-600 ring-slate-200 hover:ring-brand-300")}>
                     {m}
                   </button>
                 ))}

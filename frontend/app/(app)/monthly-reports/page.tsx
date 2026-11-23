@@ -70,7 +70,7 @@ function Report() {
             <Select value={rep.period.month} onChange={(e) => go(clientId, e.target.value)} className="w-auto">
               {rep.months.map((m) => <option key={m} value={m}>{new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" })}</option>)}
             </Select>
-            <a href={opsApi.monthlyUrl(clientId, rep.period.month, "pdf")} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white shadow-sm hover:bg-brand-700">
+            <a href={opsApi.monthlyUrl(clientId, rep.period.month, "pdf")} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-medium text-white shadow-sm hover:bg-slate-800">
               <FileText className="size-4" /> PDF
             </a>
             <a href={opsApi.monthlyUrl(clientId, rep.period.month, "md")} className="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50">
@@ -133,7 +133,7 @@ function Report() {
                 <span key="hist" className="flex h-6 items-end gap-0.5" title={x.history.map((m) => `${m.month}: ${m.cpu_avg ?? "—"}%`).join(" · ")}>
                   {x.history.slice(-12).map((m) => {
                     const top = Math.max(1, ...x.history.map((h) => h.cpu_avg ?? 0));
-                    return <span key={m.month} className={cx("w-2 rounded-sm", m.month === rep.period.month ? "bg-brand-600" : "bg-brand-300")}
+                    return <span key={m.month} className={cx("w-2 rounded-sm", m.month === rep.period.month ? "bg-slate-950" : "bg-brand-300")}
                       style={{ height: `${Math.max(2, ((m.cpu_avg ?? 0) / top) * 24)}px` }} />;
                   })}
                 </span>,

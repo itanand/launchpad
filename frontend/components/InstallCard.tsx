@@ -82,7 +82,7 @@ export function InstallCard({ deploymentId, status, tier }: { deploymentId: stri
   return (
     <Card className="overflow-hidden">
       <div className="flex items-start gap-4 p-6">
-        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-600/20">
+        <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
           <Rocket className="size-5" />
         </div>
         <div className="min-w-0 flex-1">

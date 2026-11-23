@@ -389,7 +389,7 @@ export function DeployRunView({ initial }: { initial: Run }) {
               <span className="text-slate-500">{pct}%</span>
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div className={cx("h-full rounded-full transition-all duration-500", run.status === "failed" ? "bg-red-500" : "bg-gradient-to-r from-brand-500 to-emerald-500")} style={{ width: `${pct}%` }} />
+              <div className={cx("h-full rounded-full transition-all duration-500", run.status === "failed" ? "bg-red-500" : "bg-slate-900")} style={{ width: `${pct}%` }} />
             </div>
           </div>
           <ol className="p-2">

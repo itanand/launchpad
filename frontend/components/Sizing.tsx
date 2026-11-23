@@ -42,7 +42,7 @@ export function TierCards({
         const best = rec.recommended_tier === t;
         return (
           <Card key={t} className={cx("flex flex-col overflow-hidden", best && "ring-2 ring-brand-500")}>
-            <div className={cx("flex items-center justify-between px-5 py-3", best ? "bg-brand-600 text-white" : "bg-slate-50")}>
+            <div className={cx("flex items-center justify-between px-5 py-3", best ? "bg-slate-950 text-white" : "bg-slate-50")}>
               <span className="font-semibold">Tier {t}</span>
               {best ? <Badge tone="brand" className="bg-white">Recommended</Badge> : <span className="text-xs text-slate-500">{lay.server_count} servers</span>}
             </div>

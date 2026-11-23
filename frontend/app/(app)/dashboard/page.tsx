@@ -47,22 +47,19 @@ const MODULES = [
   { href: "/optimization", icon: TrendingDown, title: "Optimization", text: "Measured usage vs. cost: right-size and switch providers." },
 ];
 
-function Stat({ icon: Icon, label, value, hint, tone, href }: {
+/** Metric card: label, large number, context line. Monochrome; `tone` is kept for callers but no longer coloured. */
+function Stat({ icon: Icon, label, value, hint, href }: {
   icon: React.ComponentType<{ className?: string }>; label: string; value: number | string; hint?: string; tone: string; href: string;
 }) {
   return (
-    <Link href={href}>
-      <Card className="p-5 transition hover:-translate-y-0.5 hover:shadow-md">
-        <div className="flex items-center gap-4">
-          <div className={cx("grid size-11 place-items-center rounded-xl", tone)}>
-            <Icon className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-2xl font-semibold tabular-nums">{value}</div>
-            <div className="text-sm text-slate-500">{label}</div>
-            {hint && <div className="truncate text-xs text-slate-400">{hint}</div>}
-          </div>
+    <Link href={href} className="group">
+      <Card className="p-5 transition-colors group-hover:border-slate-300">
+        <div className="flex items-center justify-between text-[13px] font-medium text-slate-500">
+          {label}
+          <Icon className="size-4 text-slate-400 transition-colors group-hover:text-slate-900" />
         </div>
+        <div className="mt-3 text-3xl font-semibold tracking-tight tabular-nums text-slate-950">{value}</div>
+        {hint && <div className="mt-1 truncate text-xs text-slate-500">{hint}</div>}
       </Card>
     </Link>
   );
@@ -109,7 +106,7 @@ export default function DashboardPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Building2} label="Clients" value={c.clients} hint={`${c.intakes} sizing intakes`} tone="bg-sky-50 text-sky-600" href="/clients" />
-        <Stat icon={Rocket} label="Deployments" value={c.deployments} hint={`${c.production_deployments} production · T1 ${s.by_tier["1"]} · T2 ${s.by_tier["2"]} · T3 ${s.by_tier["3"]}`} tone="bg-brand-50 text-brand-600" href="/deployments" />
+        <Stat icon={Rocket} label="Deployments" value={c.deployments} hint={`${c.production_deployments} production · T1 ${s.by_tier["1"]} · T2 ${s.by_tier["2"]} · T3 ${s.by_tier["3"]}`} tone="bg-slate-100 text-slate-900" href="/deployments" />
         <Stat icon={Server} label="Servers managed" value={c.servers} hint={`${c.reports} handover reports`} tone="bg-violet-50 text-violet-600" href="/reports" />
         <Stat icon={PlayCircle} label="Runs this week" value={runs} hint={`${s.runs_7d.succeeded ?? 0} succeeded · ${s.runs_7d.failed ?? 0} failed`} tone="bg-emerald-50 text-emerald-600" href="/runs" />
       </div>
@@ -205,10 +202,11 @@ export default function DashboardPage() {
         </Card>
 
         <Card className="overflow-hidden">
-          <div className="bg-gradient-to-br from-brand-600 to-violet-700 p-6 text-white">
-            <Radar className="size-6 text-brand-200" />
-            <h3 className="mt-3 font-semibold">Getting a new client live</h3>
-            <p className="mt-1 text-sm text-brand-100">The path every deployment follows.</p>
+          <div className="relative overflow-hidden bg-slate-950 p-6 text-white">
+            <div className="bg-grid-dark absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
+            <Radar className="relative size-6 text-slate-300" />
+            <h3 className="relative mt-3 font-semibold">Getting a new client live</h3>
+            <p className="relative mt-1 text-sm text-slate-400">The path every deployment follows.</p>
           </div>
           <ol className="space-y-3 p-6 text-sm">
             {[
@@ -220,7 +218,7 @@ export default function DashboardPage() {
             ].map(([label, href], i) => (
               <li key={label}>
                 <Link href={href} className="group flex items-center gap-3">
-                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600 group-hover:bg-brand-600 group-hover:text-white">{i + 1}</span>
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600 group-hover:bg-slate-950 group-hover:text-white">{i + 1}</span>
                   <span className="text-slate-700 group-hover:text-slate-900">{label}</span>
                 </Link>
               </li>
@@ -235,9 +233,9 @@ export default function DashboardPage() {
           ? [{ href: "/settings", icon: Settings, title: "Settings", text: "Integration keys for all clients (Claude, pricing APIs, monitoring)." },
              { href: "/audit", icon: ShieldCheck, title: "Audit log", text: "Logins, approvals, resumes, secret access and downloads." }]
           : [])].map((m) => (
-          <Link key={m.href} href={m.href} className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-100">
+          <Link key={m.href} href={m.href} className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg hover:">
             <div className="flex items-center gap-3">
-              <div className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white"><m.icon className="size-4" /></div>
+              <div className="grid size-9 place-items-center rounded-lg bg-slate-100 text-slate-900 transition group-hover:bg-slate-950 group-hover:text-white"><m.icon className="size-4" /></div>
               <span className="font-semibold text-slate-900">{m.title}</span>
               <ArrowRight className="ml-auto size-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
             </div>

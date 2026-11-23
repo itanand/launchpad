@@ -53,8 +53,8 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
       <div className="relative hidden overflow-hidden bg-slate-950 p-12 lg:flex lg:flex-col">
-        <div className="bg-grid absolute inset-0 [mask-image:radial-gradient(ellipse_at_top_left,black,transparent_70%)]" />
-        <div className="absolute -top-32 -left-32 size-[30rem] rounded-full bg-brand-600/30 blur-3xl" />
+        <div className="bg-grid-dark absolute inset-0 [mask-image:radial-gradient(ellipse_at_top_left,black,transparent_75%)]" />
+        <div className="absolute -top-40 -left-40 size-[32rem] rounded-full bg-white/[0.05] blur-3xl" />
         <Link href="/" className="relative">
           <Logo dark />
         </Link>
@@ -63,7 +63,7 @@ export default function LoginPage() {
           <ul className="mt-8 space-y-3 text-slate-300">
             {["Size, price and build the servers in the client’s cloud", "Install Frappe/ERPNext behind an approval gate", "Monitoring, backups, alerts and incidents", "A full audit trail for every action"].map((t) => (
               <li key={t} className="flex items-center gap-3">
-                <CheckCircle2 className="size-5 text-brand-300" /> {t}
+                <CheckCircle2 className="size-5 text-white" /> {t}
               </li>
             ))}
           </ul>

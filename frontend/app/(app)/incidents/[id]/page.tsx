@@ -23,7 +23,7 @@ const KIND: Record<IncidentEvent["kind"], { label: string; icon: React.Component
   resolved: { label: "Resolved", icon: CheckCircle2, cls: "bg-emerald-50 text-emerald-600" },
   notified: { label: "Notified", icon: BellRing, cls: "bg-slate-100 text-slate-600" },
   notify_failed: { label: "Notification failed", icon: BellOff, cls: "bg-amber-50 text-amber-700" },
-  ai_investigated: { label: "AI investigation", icon: Sparkles, cls: "bg-brand-50 text-brand-600" },
+  ai_investigated: { label: "AI investigation", icon: Sparkles, cls: "bg-slate-100 text-slate-900" },
   fix_prepared: { label: "Fix prepared", icon: Wrench, cls: "bg-violet-50 text-violet-600" },
 };
 

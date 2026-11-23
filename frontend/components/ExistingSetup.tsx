@@ -138,7 +138,7 @@ function AgentCard({ dep }: { dep: Deployment }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex items-start gap-4 p-6">
-        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-600/20">
+        <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
           <Plug className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
@@ -288,7 +288,7 @@ function DiscoveryPanel({ dep }: { dep: Deployment }) {
               </div>
             )}
             {s.new_bench && (
-              <div className="rounded-xl bg-brand-50/60 p-4 text-sm ring-1 ring-brand-100">
+              <div className="rounded-xl bg-brand-50/60 p-4 text-sm ring-1 ring-slate-200">
                 <div className="flex items-center gap-2 font-medium text-brand-900">
                   <Sparkles className="size-4" /> Free for another setup on this server
                 </div>
@@ -327,7 +327,7 @@ export function ExistingSetupView({ dep, reload, onDelete, deleting }: { dep: De
                 {current.stage_name && <> · {current.stage_name}</>}
               </div>
               <h1 className="mt-1 flex items-center gap-2 font-mono text-2xl font-semibold">
-                <Globe className="size-6 text-brand-300" /> {current.site_name}
+                <Globe className="size-6 text-slate-300" /> {current.site_name}
               </h1>
               <div className="mt-1 text-sm text-slate-400">{current.name}</div>
               <div className="mt-4 flex flex-wrap gap-2">

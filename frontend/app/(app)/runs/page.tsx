@@ -79,7 +79,7 @@ export default function RunsPage() {
                 return (
                   <li key={r.id} className="flex items-center hover:bg-slate-50">
                     <Link href={`/runs/${r.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-4 px-6 py-4">
-                      <div className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                      <div className="grid size-9 place-items-center rounded-lg bg-slate-100 text-slate-900">
                         <K.icon className="size-4" />
                       </div>
                       <div className="min-w-0 flex-1">

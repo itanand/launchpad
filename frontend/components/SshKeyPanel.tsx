@@ -67,10 +67,10 @@ export function SshKeyPanel({ clientId, sshUser = "ubuntu" }: { clientId: string
   return (
     <Card className="overflow-hidden">
       <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 to-slate-950 p-6 text-white">
-        <div className="absolute -top-16 -right-16 size-48 rounded-full bg-brand-600/30 blur-3xl" />
+        <div className="absolute -top-16 -right-16 size-48 rounded-full bg-white/[0.06] blur-3xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-white/10 text-brand-200 ring-1 ring-white/10">
+            <div className="grid size-10 place-items-center rounded-xl bg-white/10 text-slate-300 ring-1 ring-white/10">
               <KeyRound className="size-5" />
             </div>
             <div>

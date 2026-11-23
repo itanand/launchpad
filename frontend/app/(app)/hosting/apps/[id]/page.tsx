@@ -89,7 +89,7 @@ export default function HostedAppPage({ params }: { params: Promise<{ id: string
       <div className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
         {tabs.map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)}
-            className={cx("-mb-px border-b-2 px-4 py-2 text-sm font-medium", tab === k ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-800")}>
+            className={cx("-mb-px border-b-2 px-4 py-2 text-sm font-medium", tab === k ? "border-slate-950 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-800")}>
             {label}
           </button>
         ))}

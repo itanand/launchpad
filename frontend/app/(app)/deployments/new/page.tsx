@@ -258,7 +258,7 @@ function Stepper({ step, onJump, errorSteps }: { step: number; onJump: (s: numbe
               <span
                 className={cx(
                   "grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold transition",
-                  current && "bg-brand-600 text-white shadow-lg shadow-brand-600/30 ring-4 ring-brand-100",
+                  current && "bg-slate-950 text-white shadow-lg ring-4 ring-slate-200",
                   done && !errorSteps.has(i) && "bg-brand-100 text-brand-700",
                   done && errorSteps.has(i) && "bg-red-100 text-red-700",
                   !current && !done && "bg-slate-100 text-slate-400",
@@ -303,7 +303,7 @@ function AppTile({ checked, onChange, title, subtitle, disabled }: { checked: bo
         disabled && "opacity-50",
       )}
     >
-      <span className={cx("mt-0.5 grid size-5 shrink-0 place-items-center rounded-md ring-1", checked ? "bg-brand-600 text-white ring-brand-600" : "ring-slate-300")}>
+      <span className={cx("mt-0.5 grid size-5 shrink-0 place-items-center rounded-md ring-1", checked ? "bg-slate-950 text-white ring-slate-950" : "ring-slate-300")}>
         {checked && <Check className="size-3.5" />}
       </span>
       <span>
@@ -645,15 +645,15 @@ function Wizard() {
                     onClick={() => chooseTier(t)}
                     className={cx(
                       "group relative flex flex-col rounded-2xl bg-white p-5 text-left ring-1 transition",
-                      selected ? "shadow-lg shadow-brand-100 ring-2 ring-brand-500" : "ring-slate-200 hover:-translate-y-0.5 hover:shadow-md hover:ring-slate-300",
+                      selected ? "shadow-lg ring-2 ring-brand-500" : "ring-slate-200 hover:-translate-y-0.5 hover:shadow-md hover:ring-slate-300",
                     )}
                   >
                     {selected && (
-                      <span className="absolute top-4 right-4 grid size-6 place-items-center rounded-full bg-brand-600 text-white">
+                      <span className="absolute top-4 right-4 grid size-6 place-items-center rounded-full bg-slate-950 text-white">
                         <Check className="size-3.5" />
                       </span>
                     )}
-                    <div className={cx("grid size-10 place-items-center rounded-xl", selected ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600")}>
+                    <div className={cx("grid size-10 place-items-center rounded-xl", selected ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600")}>
                       <info.icon className="size-5" />
                     </div>
                     <div className="mt-4 text-xs font-semibold tracking-wide text-brand-600 uppercase">Tier {t}</div>
@@ -681,7 +681,7 @@ function Wizard() {
           <>
             <Card className="p-5">
               <div className="flex flex-wrap items-center gap-4">
-                <div className="grid size-10 place-items-center rounded-xl bg-brand-50 text-brand-600">
+                <div className="grid size-10 place-items-center rounded-xl bg-slate-100 text-slate-900">
                   <CloudUpload className="size-5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -856,7 +856,7 @@ function Wizard() {
                   {client?.name} <span className="text-slate-600">/</span> {form.name || "Untitled"}
                 </div>
                 <div className="mt-1 flex items-center gap-2 font-mono text-xl">
-                  <Globe className="size-5 text-brand-300" /> {form.site_name || "—"}
+                  <Globe className="size-5 text-slate-300" /> {form.site_name || "—"}
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Badge tone="brand">Tier {form.tier}</Badge>

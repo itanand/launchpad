@@ -135,7 +135,7 @@ export default function ServerMonitoringPage({ params }: { params: Promise<{ id:
           action={
             <div className="flex gap-1">
               {RANGES.map((r) => (
-                <button key={r} onClick={() => setRange(r)} className={cx("rounded-md px-2.5 py-1 text-xs font-medium", r === range ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100")}>{r}</button>
+                <button key={r} onClick={() => setRange(r)} className={cx("rounded-md px-2.5 py-1 text-xs font-medium", r === range ? "bg-slate-950 text-white" : "text-slate-600 hover:bg-slate-100")}>{r}</button>
               ))}
             </div>
           }

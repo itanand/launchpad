@@ -88,7 +88,7 @@ export default function StackPage({ params }: { params: Promise<{ id: string }> 
       )}
 
       {ap && !running && (
-        <Card className="mb-6 border-brand-200 p-5 ring-1 ring-brand-100">
+        <Card className="mb-6 border-brand-200 p-5 ring-1 ring-slate-200">
           <div className="flex flex-wrap items-center gap-4">
             <ShieldCheck className="size-5 text-brand-600" />
             <div className="min-w-0 flex-1">

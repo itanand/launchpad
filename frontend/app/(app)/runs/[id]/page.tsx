@@ -189,7 +189,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             </p>
           </div>
           <div className="h-1 overflow-hidden bg-slate-100">
-            <div className="h-full w-1/3 animate-[pulse_1.5s_ease-in-out_infinite] bg-gradient-to-r from-brand-500 to-violet-500" />
+            <div className="h-full w-1/3 animate-[pulse_1.5s_ease-in-out_infinite] bg-slate-900" />
           </div>
         </Card>
       )}

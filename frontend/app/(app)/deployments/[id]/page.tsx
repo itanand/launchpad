@@ -70,12 +70,12 @@ function Detail({ id }: { id: string }) {
       <Card className="mb-6 overflow-hidden">
         <div className="relative overflow-hidden bg-slate-950 p-6 text-white sm:p-8">
           <div className="bg-grid absolute inset-0 opacity-40 [mask-image:linear-gradient(to_left,black,transparent)]" />
-          <div className="absolute -top-20 -right-20 size-64 rounded-full bg-brand-600/30 blur-3xl" />
+          <div className="absolute -top-20 -right-20 size-64 rounded-full bg-white/[0.06] blur-3xl" />
           <div className="relative flex flex-wrap items-start justify-between gap-6">
             <div>
               <div className="text-sm text-slate-400">{dep.name}</div>
               <h1 className="mt-1 flex items-center gap-2 font-mono text-2xl font-semibold">
-                <Globe className="size-6 text-brand-300" /> {dep.site_name}
+                <Globe className="size-6 text-slate-300" /> {dep.site_name}
               </h1>
               <div className="mt-4 flex flex-wrap gap-2">
                 <StatusBadge status={dep.status} />

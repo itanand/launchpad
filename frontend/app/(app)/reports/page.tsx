@@ -32,7 +32,7 @@ export default function ReportsPage() {
             {items.map((r) => (
               <li key={r.deployment_id}>
                 <Link href={`/reports/${r.deployment_id}`} className="flex flex-wrap items-center gap-4 px-6 py-4 hover:bg-slate-50">
-                  <div className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                  <div className="grid size-9 place-items-center rounded-lg bg-slate-100 text-slate-900">
                     <FileText className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1">
