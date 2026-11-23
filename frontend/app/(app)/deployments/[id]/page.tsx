@@ -9,6 +9,7 @@ import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
 import { ExistingSetupView, StageAssign } from "@/components/ExistingSetup";
 import { InstallCard } from "@/components/InstallCard";
 import { PreflightCard } from "@/components/PreflightCard";
+import { SecurityCard } from "@/components/Security";
 import { TierDiagram } from "@/components/TierDiagram";
 import { Alert, Badge, Button, Card, CardHeader, Kbd, Spinner, formatDate } from "@/components/ui";
 import { ApiError, deploymentsApi } from "@/lib/api";
@@ -137,6 +138,7 @@ function Detail({ id }: { id: string }) {
           <StageAssign dep={dep} onChange={setDep} />
           <PreflightCard deploymentId={dep.id} onStatusChange={load} />
           <InstallCard key={dep.status} deploymentId={dep.id} status={dep.status} tier={dep.tier} />
+          <SecurityCard deploymentId={dep.id} />
           <Card className="p-6">
             <h3 className="font-semibold">Configuration</h3>
             <dl className="mt-4 space-y-3 text-sm">

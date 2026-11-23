@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 
 import { EnvBadge } from "@/components/brand";
 import { PreflightCard } from "@/components/PreflightCard";
+import { SecurityCard } from "@/components/Security";
 import { RunStatusBadge, duration, isActive } from "@/components/runs";
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Kbd, Select, formatDate } from "@/components/ui";
 import type { BadgeTone } from "@/components/ui";
@@ -377,6 +378,7 @@ export function ExistingSetupView({ dep, reload, onDelete, deleting }: { dep: De
         </div>
         <div className="space-y-6">
           <PreflightCard deploymentId={current.id} onStatusChange={reload} scan />
+          <SecurityCard deploymentId={current.id} />
           <AgentCard dep={current} />
           <BenchSettings dep={current} onChange={setCurrent} />
           <StageAssign dep={current} onChange={setCurrent} />

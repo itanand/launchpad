@@ -196,3 +196,21 @@ def investigate_incident(investigation_id: str) -> str:
 def enqueue_investigation(investigation_id: uuid.UUID) -> str:
     """Queue an AI investigation. Patched in tests."""
     return investigate_incident.apply_async(args=[str(investigation_id)], retry=False).id
+
+
+@celery_app.task(name="launchpad.security_scan", acks_late=True)
+def security_scan_run(run_id: str) -> str:
+    """Security scan (Phase 19A). Read-only, so it is safe to retry."""
+    from app.services import security as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_security_scan(run_id: uuid.UUID) -> str:
+    """Queue a security scan. Patched in tests."""
+    return security_scan_run.apply_async(args=[str(run_id)], retry=False).id

@@ -655,9 +655,25 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   upgrades, per client.
 - **Scan is read-only, fixes are role tasks**: the scan never changes a server. Every fix is a tagged task in
   the tested `hardening` role, run through plan -> approval -> execute, so the "no ad-hoc commands" rule holds.
-- **Own checklist first** (proposed, to confirm): checks map one-to-one to fixes. CIS benchmark alignment and
+- **Own checklist first** (confirmed 2026-11-23): checks map one-to-one to fixes. CIS benchmark alignment and
   Lynis as an extra deep audit can come later.
-- **SSH port stays 22** (proposed, to confirm): access is limited by firewall and key-only login instead; a
+- **SSH port stays 22** (confirmed 2026-11-23): access is limited by firewall and key-only login instead; a
   custom port would need changes in preflight, Terraform firewalls and the agent docs.
 - **Lock-out safety**: before any SSH change, verify Launchpad's key login, validate with `sshd -t`, reload
   (not restart) sshd and confirm a fresh login before finishing.
+- **19A scan, as built (2026-11-23)**: run kind `security_scan` (three steps: server checks, vulnerability lookups,
+  site checks). `playbooks/security_scan.yml` runs `files/lp_security_facts.py` as root through
+  `ansible.builtin.script` (copied, run, removed). No `apt update`, so pending-update counts come from the
+  server's own package lists; when those are over 7 days old the check warns. Frappe settings are read from
+  `tabSingles` with a SELECT, the site's database password passed through `MYSQL_PWD`, never printed.
+- **Score**: weights critical 10, high 6, medium 3, low 1; pass full, warn half, fail nothing; skipped checks
+  don't count. Grade A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, else F. The run succeeds when the scan completes; findings
+  are in the result, not the run status. It fails only if no server could be reached.
+- **Exposure rule**: a service bound to all interfaces or a public IP is "exposed" unless the firewall drops
+  incoming traffic by default and no rule opens that port to Anywhere. Exposed MariaDB/Redis is critical; behind
+  the firewall only, a warning (one ufw change away from public).
+- **Online lookups** (`SECURITY_ONLINE_CHECKS`, default on): OSV.dev querybatch with the bench's PyPI package
+  names and versions (editable apps excluded), and GitHub tags for frappe/erpnext/hrms. Cached 6 hours. Nothing
+  identifying the client is sent. Not yet: npm packages and GitHub security advisories for Frappe apps.
+- **Production in the rules**: developer mode and allow_tests fail on production (warn elsewhere); unattended
+  upgrades warn and automatic reboot fails on production, per the patching decision above.

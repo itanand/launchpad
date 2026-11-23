@@ -271,6 +271,19 @@ Admin: **Settings → AI (Claude)**, set the Anthropic API key.
    backups, utilisation against the month before, a disk forecast, changes, costs and recommendations.
    **Download the PDF**: this is what goes to the client.
 
+## 15a. Security scan
+
+1. On a deployment (or existing setup), **Security scan → Run security scan**. It only reads: SSH, firewall,
+   open ports, pending updates, accounts and sudo, Redis/MariaDB exposure, Frappe settings (developer mode,
+   2FA, login lockout, password policy, session expiry, signup, backup encryption), known vulnerabilities in
+   the bench's Python packages, and the site's HTTPS.
+2. **Expect** a score (0-100) and grade (A-F), and findings sorted most severe first. Open a finding to see
+   how to fix it. One-click fixes come in Phase 19B; until then, fix by hand or with a patch run.
+3. **Security** in the sidebar lists every deployment with its last score, worst first.
+4. Download the report: **Report (PDF)** for the team, **Client version** (no IP addresses) for the client.
+5. The vulnerability lookup sends only package names and versions to OSV.dev, and reads Frappe/ERPNext
+   release tags from GitHub. Set `SECURITY_ONLINE_CHECKS=false` to skip both.
+
 ---
 
 ## 16. Audit log (admin)

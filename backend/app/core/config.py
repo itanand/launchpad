@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # off (default) | critical | all: open an investigation automatically when an incident opens or escalates.
     ai_auto_investigate: str = "off"
 
+    # Security scan (Phase 19): look up known vulnerabilities (OSV.dev) and the latest Frappe/ERPNext patch
+    # release (GitHub). Only package names and versions are sent.
+    security_online_checks: bool = True
+
     # Cloud pricing (Phase 8). Read-only credentials for each provider's pricing API.
     # Region per provider for estimates: "aws=ap-south-1,azure=centralindia,..."
     pricing_regions: str = "aws=ap-south-1,azure=centralindia,gcp=asia-south1,digitalocean=blr1,hetzner=sin"

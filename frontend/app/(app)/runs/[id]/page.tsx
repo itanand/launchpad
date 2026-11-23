@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 
 import { DeployRunView } from "@/components/DeployRunView";
+import { SecurityRunView } from "@/components/Security";
 import { UsageRunView } from "@/components/UsageRunView";
 import { CheckIcon, RunStatusBadge, duration, isActive } from "@/components/runs";
 import { Alert, Badge, Button, Card, CardHeader, Spinner, cx, formatDate } from "@/components/ui";
@@ -108,6 +109,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   if (error) return <Alert tone="error">{error}</Alert>;
   if (!run) return <Spinner />;
   if (run.kind === "usage") return <UsageRunView run={run} />;
+  if (run.kind === "security_scan") return <SecurityRunView run={run} />;
   if (run.kind !== "preflight" && run.kind !== "verify" && run.kind !== "restore_test") return <DeployRunView key={run.id} initial={run} />;
   const isVerify = run.kind === "verify";
   const isRestore = run.kind === "restore_test";

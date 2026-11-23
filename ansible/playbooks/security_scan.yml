@@ -1,0 +1,42 @@
+# Launchpad security scan (Phase 19A): read-only fact collection. Changes nothing on the servers.
+#
+# Collects SSH settings, firewall, listening ports, pending updates, accounts, sudo rules, Redis/MariaDB
+# exposure and, where a bench exists, Frappe settings and installed Python packages. Pass/fail and the
+# score are decided by backend/app/services/security.py from the report printed by the last task.
+# No `apt update` is run: the report says how old the package lists are instead.
+#
+# Extra vars (set by Launchpad):
+#   lp_bench_path - the bench to check (falls back to the first bench found)
+#   lp_site_name  - the site whose settings are read
+#
+# Manual run:  ansible-playbook -i <inventory> playbooks/security_scan.yml -e lp_site_name=<site>
+
+- name: Launchpad security scan
+  hosts: all
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Check passwordless sudo
+      ansible.builtin.command: /usr/bin/true
+      become: true
+      changed_when: false
+      ignore_errors: true
+      register: lp_sudo
+
+    # Copied to a temporary folder, run, then removed by Ansible. Reads only.
+    - name: Collect security facts (read-only)
+      ansible.builtin.script:
+        cmd: "files/lp_security_facts.py {{ lp_bench_path | default('') | quote }} {{ lp_site_name | default('') | quote }}"
+        executable: /usr/bin/python3
+      become: "{{ lp_sudo is succeeded }}"
+      changed_when: false
+      ignore_errors: true
+      register: lp_facts
+
+    - name: Launchpad security report
+      ansible.builtin.debug:
+        msg:
+          sudo_ok: "{{ lp_sudo is succeeded }}"
+          facts: "{{ lp_facts.stdout | default('') }}"
+          facts_error: "{{ ((lp_facts.stderr | default('')) ~ (lp_facts.msg | default('')))[-500:] if lp_facts is failed else '' }}"

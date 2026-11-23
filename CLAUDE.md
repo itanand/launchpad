@@ -425,23 +425,27 @@ servers and on existing setups (Phase 10). See docs/decisions.md D27. (Phase 18,
 branch `vercel-clone`.)
 
 ### 19A — Security scan (read-only)
-- [ ] Scan any server or site from the UI (read-only, no changes): score, and pass/fail per check with risk
+- [x] Scan any server or site from the UI (read-only, no changes): score, and pass/fail per check with risk
       level, explanation and the fix that would be applied.
-- [ ] Server checks: SSH key-only login, no root login, no empty passwords; firewall default deny and
+- [x] Server checks: SSH key-only login, no root login, no empty passwords; firewall default deny and
       listening ports match the expected set; MariaDB and Redis not reachable publicly, Redis password set,
       no anonymous or remote-root MariaDB users; fail2ban running; automatic security updates configured;
       pending (security) updates and reboot required; extra UID 0 users and sudoers reviewed; time sync;
       permissions on `site_config.json` and private files.
-- [ ] Site checks: HTTP -> HTTPS redirect, TLS 1.2+ only, HSTS, certificate expiry, security headers
+- [x] Site checks: HTTP -> HTTPS redirect, TLS 1.2+ only, HSTS, certificate expiry, security headers
       (X-Frame-Options, X-Content-Type-Options, Referrer-Policy), nginx version hidden, private files not
       reachable from outside.
-- [ ] Frappe checks: `developer_mode` and `allow_tests` off on production, Administrator password strength
+- [x] Frappe checks: `developer_mode` and `allow_tests` off on production, Administrator password strength
       and 2FA, login attempt lockout, session expiry, public signup, encrypted backups, Frappe/ERPNext
       version behind the latest patch release of its series.
-- [ ] Vulnerability check: installed OS packages against Ubuntu security notices; custom app dependencies
-      (`pip-audit`, `npm audit`); Frappe security advisories.
-- [ ] Scan history per server/site; scan results downloadable (Markdown/PDF), with no secrets or IPs in the
+- [x] Vulnerability check: installed OS packages against Ubuntu security notices; custom app dependencies
+      (`pip-audit`, `npm audit`); Frappe security advisories. (Built: pending updates from the Ubuntu security
+      pocket, the bench's Python packages against OSV.dev, Frappe/ERPNext behind the latest patch release.
+      Still to do: npm packages and GitHub security advisories.)
+- [x] Scan history per server/site; scan results downloadable (Markdown/PDF), with no secrets or IPs in the
       customer version.
+
+(19A built 2026-11-23 and unit-tested, see docs/decisions.md D27. Not yet run against a real VM.)
 
 ### 19B — Hardening (fixes)
 - [ ] `hardening` Ansible role, one tagged task per check, idempotent; the "Fix" button runs only that tag

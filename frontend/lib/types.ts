@@ -210,7 +210,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -219,6 +219,46 @@ export interface Check {
   label: string;
   status: CheckStatus;
   detail: string;
+  // Security scan checks (Phase 19) also carry these.
+  category?: SecurityCategory;
+  severity?: SecuritySeverity | null;
+  fix?: string;
+  fix_tag?: string | null;
+}
+
+export type SecuritySeverity = "critical" | "high" | "medium" | "low";
+export type SecurityCategory = "access" | "network" | "updates" | "services" | "files" | "frappe" | "vulnerabilities" | "site";
+
+export interface SecuritySummary {
+  pass: number;
+  warn: number;
+  fail: number;
+  skip: number;
+  passed: boolean;
+  score: number | null;
+  grade: string | null;
+  failed_by_severity: Record<SecuritySeverity, number>;
+}
+
+export interface SecurityOverviewRow {
+  deployment_id: string;
+  site_name: string;
+  client_name: string;
+  tier: number;
+  kind: string;
+  production: boolean;
+  servers: number;
+  running: boolean;
+  last_scan: {
+    run_id: string;
+    finished_at: string | null;
+    score: number | null;
+    grade: string | null;
+    pass: number;
+    warn: number;
+    fail: number;
+    failed_by_severity: Record<SecuritySeverity, number>;
+  } | null;
 }
 
 export interface PreflightServer {

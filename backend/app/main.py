@@ -20,6 +20,7 @@ from app.api import (
     pricing,
     reports,
     runs,
+    security,
     users,
 )
 from app.core.config import get_settings
@@ -62,4 +63,5 @@ api.include_router(projects.router)
 api.include_router(alerts.router)
 api.include_router(iac.router)
 api.include_router(ai.router)
+api.include_router(security.router)
 app.include_router(api)

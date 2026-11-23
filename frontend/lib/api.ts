@@ -38,6 +38,7 @@ import type {
   MonitoredServer,
   OptimizationReport,
   ReportListItem,
+  SecurityOverviewRow,
   Run,
   RunSummary,
   ServerFrappe,
@@ -118,6 +119,13 @@ export const runsApi = {
   startRestoreTest: (deploymentId: string, site: string) => api<Run>(`/deployments/${deploymentId}/restore-tests`, { method: "POST", body: JSON.stringify({ site }) }),
   streamUrl: (runId: string) => `/api/runs/${runId}/stream`,
   logUrl: (runId: string) => `/api/runs/${runId}/log`,
+};
+
+export const securityApi = {
+  overview: () => api<SecurityOverviewRow[]>("/security/overview"),
+  startScan: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/security-scan`, { method: "POST" }),
+  reportUrl: (runId: string, format: "md" | "pdf", customer = false) =>
+    `/api/runs/${runId}/security-report.${format}${customer ? "?customer=true" : ""}`,
 };
 
 export const reportsApi = {

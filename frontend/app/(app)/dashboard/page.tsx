@@ -22,6 +22,7 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   verify: { label: "Verify", icon: BadgeCheck },
   usage: { label: "Usage", icon: Activity },
   restore_test: { label: "Restore test", icon: DatabaseBackup },
+  security_scan: { label: "Security scan", icon: ShieldCheck },
 };
 
 const ATTENTION = {

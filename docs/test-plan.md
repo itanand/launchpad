@@ -442,3 +442,33 @@ Manual (a throwaway account per cloud; set `IAC_SSH_ALLOWED_CIDRS` to Launchpad'
 8. As admin: Plan destroy → approve. Everything is gone in the console; the state bucket keeps the history.
 9. Download the Terraform project, run `terraform init -backend-config=backend.hcl && terraform plan` with
    the client's credential: it reads the same state and shows no changes.
+
+## Phase 19A — Security scan
+
+Automated (`backend/tests/test_phase19_security.py`):
+- [x] Fact script parsers: `sshd -T`, `ufw status verbose` (profiles with spaces), `ss -Htlnp`, `apt list
+      --upgradable` (security pocket), sudoers NOPASSWD, UID 0 and empty-password accounts
+- [x] Rules: a hardened server passes everything; weak SSH, no firewall, public MariaDB/Redis, unexpected
+      ports, pending security updates, stale package lists, extra UID 0, broad sudo, Frappe developer mode,
+      readable site_config.json and weak System Settings are flagged with a fix
+- [x] Production update policy (D27): unattended upgrades warn, automatic reboot fails
+- [x] Score weighted by severity, skips ignored, grade A-F
+- [x] OSV.dev and GitHub lookups (faked): only package names and versions are sent; offline → skipped;
+      `SECURITY_ONLINE_CHECKS=false` turns them off
+- [x] Site checks (faked HTTP): redirect, TLS 1.0/1.1, certificate, HSTS, headers, server version, private
+      files listing
+- [x] Scan run end to end, one at a time, audited; overview worst first; unreachable servers fail the run
+- [x] Reports: Markdown and PDF, client version without IP addresses, downloads audited
+- [x] The playbook and script are read-only (no installs, no ufw/chmod/restarts, DB password not on a command line)
+
+Manual (on a throwaway VM, then on one real server):
+1. Deployment page → **Security scan → Run security scan**. **Expect** three steps (server, vulnerability lookups,
+   site), a score and grade, and findings sorted most severe first, each with a fix.
+2. Weaken a test VM: `PasswordAuthentication yes`, `ufw disable`, bind MariaDB to 0.0.0.0, `developer_mode: 1`,
+   `chmod 644 site_config.json`. Scan again. **Expect** those findings, critical first, and a lower score.
+3. Check the numbers against the server: `apt list --upgradable`, `ss -tlnp`, `ufw status verbose`, `sshd -T`.
+4. **Security** in the sidebar: every deployment, worst first. Download the **Client version** PDF and check
+   there are no IP addresses in it.
+5. Run the scan on an existing (not Launchpad-built) setup. **Expect** the same checks, and nothing changed on
+   the server (`find / -newer <timestamp file> -xdev` shows only logs and Ansible's temp folder).
+
