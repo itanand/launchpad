@@ -417,6 +417,62 @@ Goal: make Launchpad ready for the whole team. Users page exists (admin creates,
 **Done when:** a new engineer signs in with SSO and 2FA, sees only their assigned clients, and every
 access change shows in the audit log.
 
+## Phase 19 — Security: scan, hardening, patches (added 2026-11-23, on request; branch `feat/security`)
+
+Goal: secure servers and sites the same way Launchpad installs and monitors them: a one-click scan with a
+score and checklist, tested fixes, and patching through plan -> approval -> execute. Works on Launchpad-built
+servers and on existing setups (Phase 10). See docs/decisions.md D27. (Phase 18, app hosting, is planned on
+branch `vercel-clone`.)
+
+### 19A — Security scan (read-only)
+- [ ] Scan any server or site from the UI (read-only, no changes): score, and pass/fail per check with risk
+      level, explanation and the fix that would be applied.
+- [ ] Server checks: SSH key-only login, no root login, no empty passwords; firewall default deny and
+      listening ports match the expected set; MariaDB and Redis not reachable publicly, Redis password set,
+      no anonymous or remote-root MariaDB users; fail2ban running; automatic security updates configured;
+      pending (security) updates and reboot required; extra UID 0 users and sudoers reviewed; time sync;
+      permissions on `site_config.json` and private files.
+- [ ] Site checks: HTTP -> HTTPS redirect, TLS 1.2+ only, HSTS, certificate expiry, security headers
+      (X-Frame-Options, X-Content-Type-Options, Referrer-Policy), nginx version hidden, private files not
+      reachable from outside.
+- [ ] Frappe checks: `developer_mode` and `allow_tests` off on production, Administrator password strength
+      and 2FA, login attempt lockout, session expiry, public signup, encrypted backups, Frappe/ERPNext
+      version behind the latest patch release of its series.
+- [ ] Vulnerability check: installed OS packages against Ubuntu security notices; custom app dependencies
+      (`pip-audit`, `npm audit`); Frappe security advisories.
+- [ ] Scan history per server/site; scan results downloadable (Markdown/PDF), with no secrets or IPs in the
+      customer version.
+
+### 19B — Hardening (fixes)
+- [ ] `hardening` Ansible role, one tagged task per check, idempotent; the "Fix" button runs only that tag
+      through plan -> approval -> execute. Never ad-hoc commands.
+- [ ] "Harden all" for a server; hardening added to the Tier 1/2/3 playbooks for new installs.
+- [ ] Lock-out safety: confirm Launchpad's key works before SSH changes, validate with `sshd -t` before
+      reloading, keep the current session until the new one is verified.
+
+### 19C — Patch management
+- [ ] Pending OS updates per server (security vs other), with "reboot needed".
+- [ ] Patch run: plan (exact package list, reboot yes/no, expected downtime) -> approval -> backup ->
+      apply -> reboot if needed -> post-install verification -> report.
+- [ ] **Production: only with an admin approval and a scheduled downtime window** (date, time, expected
+      duration recorded on the approval; the run refuses to start outside the window). No automatic
+      updates or reboots on production.
+- [ ] Non-production: automatic security updates (unattended-upgrades) allowed, per client setting.
+- [ ] Tier 3 with several app servers: patch one app server at a time and verify before the next.
+- [ ] Frappe/ERPNext patch releases use Phase 16's update flow (backup first, rollback on failure).
+
+### 19D — Continuous security monitoring
+- [ ] Agent reports security facts hourly: pending security updates, reboot required, listening ports,
+      SSH settings, firewall state.
+- [ ] Alerts through the incident flow: security updates pending over 7 days, database/Redis port public,
+      certificate expiring within 14 days, failed-login spikes, a check that passed now failing.
+- [ ] Security score per server/site on the dashboard, with history.
+- [ ] Security section in the monthly customer report (Phase 12).
+
+**Done when:** a deliberately weakened test VM scores low, the fixes bring it to a full pass without locking
+Launchpad out, a production patch run is refused without admin approval and outside its downtime window and
+completes with verification inside it, and the score shows on the dashboard and in the monthly report.
+
 ---
 
 ## Commands

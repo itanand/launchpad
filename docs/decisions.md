@@ -646,3 +646,18 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   version changes, costs and right-sizing, plain-language recommendations. No IPs or credentials. Coverage
   is "how much of the month the agent reported", not site uptime: a real uptime figure needs an external
   HTTP check, which isn't built.
+
+### D27. Security: scan, hardening, patches (Phase 19, 2026-11-23)
+
+- **Production patching** (decided with the user): OS and Frappe updates on production run only with an
+  admin approval and a scheduled downtime window recorded on the approval (start, expected duration). No
+  unattended upgrades and no automatic reboots on production. Non-production may use unattended security
+  upgrades, per client.
+- **Scan is read-only, fixes are role tasks**: the scan never changes a server. Every fix is a tagged task in
+  the tested `hardening` role, run through plan -> approval -> execute, so the "no ad-hoc commands" rule holds.
+- **Own checklist first** (proposed, to confirm): checks map one-to-one to fixes. CIS benchmark alignment and
+  Lynis as an extra deep audit can come later.
+- **SSH port stays 22** (proposed, to confirm): access is limited by firewall and key-only login instead; a
+  custom port would need changes in preflight, Terraform firewalls and the agent docs.
+- **Lock-out safety**: before any SSH change, verify Launchpad's key login, validate with `sshd -t`, reload
+  (not restart) sshd and confirm a fresh login before finishing.
