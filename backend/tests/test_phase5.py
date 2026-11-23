@@ -38,8 +38,10 @@ def test_install_passes_backup_and_monitoring_vars_and_masks_s3_keys(client, db,
     assert ev_["lp_backup_secret_access_key"] == "very-secret-s3-key-value"
     assert ev_["lp_monitoring_allow_from"] == []
     assert "very-secret-s3-key-value" not in json.dumps(plan) + json.dumps(ex)
-    assert [s["name"] for s in ex["steps"]][-3:] == ["Backups (S3) + test backup", "Monitoring (node_exporter, sysstat)",
-                                                      "Installed software report"]
+    assert [s["name"] for s in ex["steps"]][-4:] == ["Backups (S3) + test backup", deploy.STEPS[-3][1],
+                                                      "Monitoring (node_exporter, sysstat)", "Installed software report"]
+    # Phase 19B: the hardening role gets the production flag and the client's automatic-updates setting.
+    assert ev_["lp_production"] is False and ev_["lp_auto_updates"] == "on"
     # Flow step 6: a verification is queued right after a successful install.
     assert len(_no_real_queue) == 1
     queued = db.get(Run, _no_real_queue[0])
@@ -109,7 +111,7 @@ def test_resume_on_production_needs_admin(client, db, admin, engineer, runner): 
 def test_resume_tags():
     assert deploy.resume_tags(None) is None and deploy.resume_tags(1) is None
     assert deploy.resume_tags(len(deploy.STEPS)) == []
-    assert deploy.resume_tags(8) == ["frappe_site", "nginx_ssl", "backups", "monitoring"]
+    assert deploy.resume_tags(8) == ["frappe_site", "nginx_ssl", "backups", "hardening", "monitoring"]
 
 
 def test_hints():

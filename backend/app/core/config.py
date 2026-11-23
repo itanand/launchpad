@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     # Security scan (Phase 19): look up known vulnerabilities (OSV.dev) and the latest Frappe/ERPNext patch
     # release (GitHub). Only package names and versions are sent.
     security_online_checks: bool = True
+    # Non-production servers: on = unattended security upgrades (no automatic reboot). Production: never (D27).
+    security_auto_updates: str = "on"
+    # Scheduled scan of every deployment, in days. 0 = off.
+    security_scan_interval_days: int = 7
 
     # Cloud pricing (Phase 8). Read-only credentials for each provider's pricing API.
     # Region per provider for estimates: "aws=ap-south-1,azure=centralindia,..."

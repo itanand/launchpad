@@ -62,6 +62,11 @@ KEYS: list[Key] = [
         "1-90; default 7.", 1, 90),
     Key("MONITORING_ROLLUP_RETENTION_DAYS", "Keep hourly rollups (days)", "Monitoring", False, "monitoring_rollup_retention_days",
         "7-730; default 90.", 7, 730),
+    Key("SECURITY_AUTO_UPDATES", "Automatic security updates (non-production)", "Security", False, "security_auto_updates",
+        "on (default): non-production servers install security updates by themselves, never rebooting. off: patch runs only. "
+        "Production never updates automatically (D27).", choices=("on", "off")),
+    Key("SECURITY_SCAN_INTERVAL_DAYS", "Scan every (days)", "Security", False, "security_scan_interval_days",
+        "Scheduled security scan of every deployment. 0 turns it off; default 7.", 0, 90),
     Key("ALERT_NOTIFY_MIN_SEVERITY", "Notify from severity", "Alert notifications", False, "alert_notify_min_severity",
         "warning or critical (default). Resolutions are sent for every incident that was notified.",
         choices=("warning", "critical")),

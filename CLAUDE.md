@@ -448,30 +448,34 @@ branch `vercel-clone`.)
 (19A built 2026-11-23 and unit-tested, see docs/decisions.md D27. Not yet run against a real VM.)
 
 ### 19B — Hardening (fixes)
-- [ ] `hardening` Ansible role, one tagged task per check, idempotent; the "Fix" button runs only that tag
+- [x] `hardening` Ansible role, one tagged task per check, idempotent; the "Fix" button runs only that tag
       through plan -> approval -> execute. Never ad-hoc commands.
-- [ ] "Harden all" for a server; hardening added to the Tier 1/2/3 playbooks for new installs.
-- [ ] Lock-out safety: confirm Launchpad's key works before SSH changes, validate with `sshd -t` before
+- [x] "Harden all" for a server; hardening added to the Tier 1/2/3 playbooks for new installs.
+- [x] Lock-out safety: confirm Launchpad's key works before SSH changes, validate with `sshd -t` before
       reloading, keep the current session until the new one is verified.
 
 ### 19C — Patch management
-- [ ] Pending OS updates per server (security vs other), with "reboot needed".
-- [ ] Patch run: plan (exact package list, reboot yes/no, expected downtime) -> approval -> backup ->
+- [x] Pending OS updates per server (security vs other), with "reboot needed".
+- [x] Patch run: plan (exact package list, reboot yes/no, expected downtime) -> approval -> backup ->
       apply -> reboot if needed -> post-install verification -> report.
-- [ ] **Production: only with an admin approval and a scheduled downtime window** (date, time, expected
+- [x] **Production: only with an admin approval and a scheduled downtime window** (date, time, expected
       duration recorded on the approval; the run refuses to start outside the window). No automatic
       updates or reboots on production.
-- [ ] Non-production: automatic security updates (unattended-upgrades) allowed, per client setting.
-- [ ] Tier 3 with several app servers: patch one app server at a time and verify before the next.
+- [x] Non-production: automatic security updates (unattended-upgrades) allowed, per client setting.
+- [x] Tier 3 with several app servers: patch one app server at a time and verify before the next.
 - [ ] Frappe/ERPNext patch releases use Phase 16's update flow (backup first, rollback on failure).
+      (Waits for Phase 16.)
 
 ### 19D — Continuous security monitoring
-- [ ] Agent reports security facts hourly: pending security updates, reboot required, listening ports,
+- [x] Agent reports security facts hourly: pending security updates, reboot required, listening ports,
       SSH settings, firewall state.
-- [ ] Alerts through the incident flow: security updates pending over 7 days, database/Redis port public,
+- [x] Alerts through the incident flow: security updates pending over 7 days, database/Redis port public,
       certificate expiring within 14 days, failed-login spikes, a check that passed now failing.
-- [ ] Security score per server/site on the dashboard, with history.
-- [ ] Security section in the monthly customer report (Phase 12).
+- [x] Security score per server/site on the dashboard, with history.
+- [x] Security section in the monthly customer report (Phase 12).
+
+(19B-D built 2026-11-23 and unit-tested with fake Ansible runs, see docs/decisions.md D27. Not yet run against a
+real VM: the "Done when" below is still to do. See docs/test-plan.md.)
 
 **Done when:** a deliberately weakened test VM scores low, the fixes bring it to a full pass without locking
 Launchpad out, a production patch run is refused without admin approval and outside its downtime window and

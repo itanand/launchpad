@@ -17,6 +17,10 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   usage: { label: "Usage collection", icon: Activity },
   restore_test: { label: "Restore test", icon: DatabaseBackup },
   security_scan: { label: "Security scan", icon: ShieldCheck },
+  harden_plan: { label: "Hardening plan", icon: ShieldCheck },
+  harden: { label: "Hardening", icon: ShieldCheck },
+  patch_plan: { label: "Patch plan", icon: ShieldCheck },
+  patch: { label: "Patches", icon: ShieldCheck },
 };
 
 export default function RunsPage() {

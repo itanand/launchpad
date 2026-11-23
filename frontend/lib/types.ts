@@ -210,7 +210,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -240,6 +240,53 @@ export interface SecuritySummary {
   failed_by_severity: Record<SecuritySeverity, number>;
 }
 
+export interface HardenTag {
+  tag: string;
+  label: string;
+  notice: string | null;
+  existing_ok: boolean;
+}
+
+export interface ServerSecurityLive {
+  server_id: string;
+  hostname: string;
+  state: {
+    collected_at: string;
+    stale: boolean;
+    score: number | null;
+    grade: string | null;
+    security_updates: number;
+    security_updates_since: string | null;
+    failed_logins_1h: number | null;
+    reboot_required: boolean;
+    findings: Check[];
+    packages: { name: string; version?: string; security: boolean }[];
+  } | null;
+}
+
+export interface SecurityOpSummary {
+  id: string;
+  kind: RunKind;
+  status: RunStatus;
+  created_at: string;
+  finished_at: string | null;
+  approved_at: string | null;
+  params: Record<string, unknown> | null;
+  summary: Record<string, unknown> | null;
+}
+
+export interface DeploymentSecurity {
+  production: boolean;
+  existing: boolean;
+  auto_updates: "on" | "off";
+  tags: HardenTag[];
+  suggested: string[];
+  history: { run_id: string; at: string; score: number | null; grade: string | null; fail: number; critical: number }[];
+  servers: ServerSecurityLive[];
+  certificate: { days_left: number | null; checked_at: string; error: string | null } | null;
+  runs: SecurityOpSummary[];
+}
+
 export interface SecurityOverviewRow {
   deployment_id: string;
   site_name: string;
@@ -259,6 +306,7 @@ export interface SecurityOverviewRow {
     fail: number;
     failed_by_severity: Record<SecuritySeverity, number>;
   } | null;
+  live: { servers_reporting: number; security_updates: number; reboot_required: number; cert_days_left: number | null };
 }
 
 export interface PreflightServer {
@@ -345,6 +393,8 @@ export interface Run extends RunSummary {
       }
     | null;
   steps: RunStep[];
+  // Security plans/runs (Phase 19): hardening tags, patch scope, downtime window.
+  params?: Record<string, unknown> | null;
 }
 
 /* ------------------------------------------------------------------ reports */

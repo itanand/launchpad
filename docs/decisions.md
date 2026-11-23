@@ -677,3 +677,62 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   identifying the client is sent. Not yet: npm packages and GitHub security advisories for Frappe apps.
 - **Production in the rules**: developer mode and allow_tests fail on production (warn elsewhere); unattended
   upgrades warn and automatic reboot fails on production, per the patching decision above.
+- **Bench user's sudo** (found while building 19B): the frappe user has NOPASSWD: ALL by design (D11), so the
+  sudo check allows Launchpad's login user, root and the bench user.
+
+**19B hardening, as built (2026-11-23)**
+- Role `hardening`, one tag per fix: ssh, accounts, firewall, redis, mariadb, fail2ban, time, auto_updates, files,
+  frappe_dev, frappe_login, frappe_2fa, frappe_signup, frappe_backup_encryption, nginx. Each scan check names the
+  tag that fixes it. `playbooks/harden.yml` runs only the approved tags: plan (`--check --diff`, run kind
+  `harden_plan`) -> approval (admin on production) -> run (`harden`) -> an automatic re-scan.
+- **SSH lock-out safety**: Launchpad's login must have an authorized key; settings go in
+  `sshd_config.d/00-launchpad-hardening.conf` (read first, so a cloud-init file can't turn passwords back on);
+  `sshd -t`; a transient systemd timer (`lp-ssh-revert`) removes the file and reloads sshd after 3 minutes; sshd
+  reloads (sessions stay); Ansible drops its connection and logs in fresh; only then is the timer stopped. If the
+  fresh login fails, the file is removed at once, and if Launchpad can't reach the server at all the timer does it.
+- **Existing setups** never get firewall, redis or mariadb (they would change the client's network layout); the
+  API refuses them. Everything else is allowed with the same approvals.
+- **nginx**: `server_tokens` and `ssl_protocols` are edited in nginx.conf (Ubuntu sets ssl_protocols there, so a
+  conf.d copy would be a duplicate), headers go in `conf.d/launchpad-hardening.conf`; `nginx -t` before reload,
+  and nginx.conf is restored from the backup if it fails. Headers apply where a server block sets none of its own;
+  the re-scan shows whether they took effect.
+- **Frappe settings** through `bench execute frappe.db.set_single_value` as the bench user on the primary app
+  server, then `clear-cache`. 2FA turns on System Settings' flag and the System Manager role's 2FA flag (System
+  Managers set up an authenticator at their next login).
+- **New installs** run the role too (step "Security hardening", before monitoring) with profile `install`: the
+  Frappe changes users notice (2FA, signup, backup encryption) are left for the engineer to choose.
+
+**19C patches, as built (2026-11-23)**
+- `playbooks/patch.yml`. Plan (`patch_plan`): `apt update` (package lists only) and `apt list --upgradable`;
+  scope security (default: packages from the -security pocket) or all. The plan records the package set per
+  server, whether a reboot is expected (kernel, libc, systemd, openssl...) and an estimate: 10 min for the backup
+  + 5 per server updated + 5 per reboot.
+- Approval: newest plan, under 24 h old, not approved before, nothing else changing. **Production: admin only and
+  a downtime window is required** (15-480 min, starts within 14 days, at least the estimate). The approved run is
+  queued for the window's start (Celery eta); when it starts, it refuses if the window hasn't opened or has ended.
+  Non-production: a window is optional.
+- Run (`patch`), one server at a time (`serial: 1`, stops at the first failure), order web -> secondary app ->
+  primary app -> database: free-space check, `bench backup --with-files` on the primary app server, install the
+  approved package names (the newest build, in case Ubuntu published another fix in between), needrestart restarts
+  affected services, reboot if needed and allowed, health checks (services, all bench processes RUNNING, the site's
+  /api/method/ping through nginx). Then post-install verification is queued (Launchpad installs).
+- Unattended upgrades: production off (and never reboots), non-production per client `SECURITY_AUTO_UPDATES`
+  (on by default), applied by the `auto_updates` tag.
+- Not built: Frappe/ERPNext patch releases. They need Phase 16's update flow (backup, bench update, rollback).
+
+**19D continuous monitoring, as built (2026-11-23)**
+- A root systemd timer (`launchpad-security-facts`, hourly) runs `lp_security_facts.py --agent` (system facts
+  plus failed SSH logins in the last hour from the journal, and fail2ban's sshd jail) into
+  `/var/lib/launchpad/security.json` (root:lp-agent 0640). The unprivileged agent (1.3.0) sends it when it
+  changes. Launchpad evaluates it with the scan's rules into `server_security_states` (score, findings, pending
+  security updates and since when).
+- Alert rules (group Security): security updates pending (days since first seen; warn 7, critical 30), database
+  or Redis public (critical), certificate expiring (warn at 14 days, critical at 3 or a failed check), failed SSH
+  logins per hour (warn 100, critical 1000), security check regressed (a check failing now that passed in one of
+  the 5 scans before; critical if a critical check). Facts older than 3 hours count as unknown, so incidents don't
+  resolve on missing data.
+- Daily job: every site's certificate, and a scan of every deployment whose last scan is older than
+  `SECURITY_SCAN_INTERVAL_DAYS` (per client, default 7, 0 = off).
+- Dashboard card (weakest five), score history on the deployment, Security section in the monthly report
+  (last scan per site and change, critical/high findings, updates waiting, patch and hardening runs, security
+  incidents) with recommendations.

@@ -105,28 +105,28 @@ CATALOG: dict[str, dict] = {
                             "fix": "chmod o-rwx on the site's private folder.", "fix_tag": "files"},
     "developer_mode": {"label": "Developer mode off", "category": "frappe", "severity": "high",
                        "fix": "Set developer_mode to 0 in site_config.json / common_site_config.json and restart the bench.",
-                       "fix_tag": "frappe"},
+                       "fix_tag": "frappe_dev"},
     "allow_tests": {"label": "Tests not allowed", "category": "frappe", "severity": "medium",
-                    "fix": "Remove allow_tests from site_config.json.", "fix_tag": "frappe"},
+                    "fix": "Remove allow_tests from site_config.json.", "fix_tag": "frappe_dev"},
     "two_factor": {"label": "Two-factor login on", "category": "frappe", "severity": "medium",
-                   "fix": "System Settings: enable Two Factor Authentication (at least for System Managers).", "fix_tag": "frappe"},
+                   "fix": "System Settings: enable Two Factor Authentication (at least for System Managers).", "fix_tag": "frappe_2fa"},
     "login_lockout": {"label": "Login attempts limited", "category": "frappe", "severity": "medium",
-                      "fix": "System Settings: Allow Consecutive Login Attempts 5, lock for 300 seconds.", "fix_tag": "frappe"},
+                      "fix": "System Settings: Allow Consecutive Login Attempts 5, lock for 300 seconds.", "fix_tag": "frappe_login"},
     "password_policy": {"label": "Password policy on", "category": "frappe", "severity": "medium",
-                        "fix": "System Settings: enable Password Policy with a minimum score of 2 or more.", "fix_tag": "frappe"},
+                        "fix": "System Settings: enable Password Policy with a minimum score of 2 or more.", "fix_tag": "frappe_login"},
     "session_expiry": {"label": "Sessions expire within a day", "category": "frappe", "severity": "low",
-                       "fix": "System Settings: Session Expiry 12:00 (hours:minutes) or less.", "fix_tag": "frappe"},
+                       "fix": "System Settings: Session Expiry 12:00 (hours:minutes) or less.", "fix_tag": "frappe_login"},
     "signup": {"label": "Public signup off", "category": "frappe", "severity": "low",
-               "fix": "Website Settings: Disable Signup (unless the site needs self-registration).", "fix_tag": "frappe"},
+               "fix": "Website Settings: Disable Signup (unless the site needs self-registration).", "fix_tag": "frappe_signup"},
     "backup_encryption": {"label": "Backups encrypted", "category": "frappe", "severity": "low",
                           "fix": "System Settings: Encrypt Backups, and keep the encryption key with the credentials.",
-                          "fix_tag": "frappe"},
+                          "fix_tag": "frappe_backup_encryption"},
     "python_deps": {"label": "No known vulnerable Python packages", "category": "vulnerabilities", "severity": "high",
                     "fix": "Update the listed packages (usually by updating the app that pins them).", "fix_tag": None},
     "https_enabled": {"label": "Site served over HTTPS", "category": "site", "severity": "critical",
                       "fix": "Turn on SSL for the deployment (Let's Encrypt).", "fix_tag": None},
     "http_redirect": {"label": "HTTP redirects to HTTPS", "category": "site", "severity": "high",
-                      "fix": "Redirect port 80 to https:// in nginx.", "fix_tag": "nginx"},
+                      "fix": "Redirect port 80 to https:// in nginx.", "fix_tag": None},
     "tls_versions": {"label": "Old TLS versions refused", "category": "site", "severity": "high",
                      "fix": "ssl_protocols TLSv1.2 TLSv1.3 in nginx.", "fix_tag": "nginx"},
     "certificate": {"label": "SSL certificate valid", "category": "site", "severity": "high",
@@ -283,7 +283,7 @@ def ssh_checks(sysf: dict) -> list[dict]:
     return out
 
 
-def account_checks(sysf: dict, server) -> list[dict]:
+def account_checks(sysf: dict, server, bench_user: str = "frappe") -> list[dict]:
     out = []
     extra = [u for u in sysf.get("uid0", []) if u != "root"]
     out.append(check("uid0", FAIL, "Also UID 0: " + ", ".join(extra)) if extra else check("uid0", PASS, "Only root"))
@@ -293,12 +293,13 @@ def account_checks(sysf: dict, server) -> list[dict]:
         out.append(check("empty_passwords", FAIL, "No password set: " + ", ".join(sysf["empty_passwords"][:10])))
     else:
         out.append(check("empty_passwords", PASS, "Every account has a password or is locked"))
-    allowed = {server.ssh_user, "root"}
+    # The bench user has passwordless sudo by design (D11): bench setup and restarts need it.
+    allowed = {server.ssh_user, "root", bench_user}
     broad = sorted({r["who"] for r in sysf.get("sudo_nopasswd", []) if r.get("all") and r.get("who") not in allowed})
     if broad:
         out.append(check("sudo_nopasswd", WARN, "Can run any command as root without a password: " + ", ".join(broad)))
     else:
-        out.append(check("sudo_nopasswd", PASS, f"Only {server.ssh_user} (Launchpad's login) has passwordless sudo for everything"))
+        out.append(check("sudo_nopasswd", PASS, f"Only {server.ssh_user} (Launchpad's login) and {bench_user} (bench, D11) have it"))
     return out
 
 
@@ -375,7 +376,7 @@ def service_checks(sysf: dict) -> list[dict]:
     return out
 
 
-def update_checks(sysf: dict, production: bool) -> list[dict]:
+def update_checks(sysf: dict, production: bool, auto_updates: str = "on") -> list[dict]:
     out = []
     periodic = sysf.get("apt_periodic") or {}
     enabled = bool(sysf.get("unattended_installed")) and periodic.get("APT::Periodic::Unattended-Upgrade", "") not in ("", "0")
@@ -390,6 +391,8 @@ def update_checks(sysf: dict, production: bool) -> list[dict]:
     elif enabled:
         out.append(check("auto_updates", WARN if reboot else PASS,
                          "Unattended security upgrades on" + (", with automatic reboot" if reboot else ", no automatic reboot")))
+    elif auto_updates == "off":
+        out.append(check("auto_updates", PASS, "Off, as this client's setting asks (SECURITY_AUTO_UPDATES=off)"))
     else:
         out.append(check("auto_updates", WARN, "Unattended security upgrades are off on a non-production server."))
 
@@ -467,7 +470,7 @@ def frappe_checks(bench: dict, production: bool) -> list[dict]:
     return out
 
 
-def evaluate_server(server, report: dict | None, unreachable: str | None, dep: Deployment) -> list[dict]:
+def evaluate_server(server, report: dict | None, unreachable: str | None, dep: Deployment, auto_updates: str = "on") -> list[dict]:
     if unreachable is not None or report is None:
         msg = preflight._ssh_hint(unreachable or "", server) if unreachable is not None else "No facts were reported."  # noqa: SLF001
         return [check("reach", FAIL, msg)]
@@ -479,8 +482,9 @@ def evaluate_server(server, report: dict | None, unreachable: str | None, dep: D
     out = [check("reach", PASS if root else WARN, f"Connected to {preflight.ssh_address(server)}" if root
                  else f"Connected, but {server.ssh_user} has no passwordless sudo: some checks are skipped.")]
     production = is_production(dep, server)
-    out += ssh_checks(sysf) + account_checks(sysf, server) + network_checks(sysf, server) + service_checks(sysf)
-    out += update_checks(sysf, production)
+    bench_user = getattr(dep, "bench_user", None) or "frappe"
+    out += ssh_checks(sysf) + account_checks(sysf, server, bench_user) + network_checks(sysf, server) + service_checks(sysf)
+    out += update_checks(sysf, production, auto_updates)
     bench = facts.get("bench") or {}
     if bench.get("found"):
         out += frappe_checks(bench, production)
@@ -789,8 +793,11 @@ def execute(
                          on_event=on_event, timeout=900)
         del private_key
         groups, benches = [], []
+        from app.services import security_ops  # noqa: PLC0415
+
+        auto = security_ops.auto_updates_setting(db, dep)
         for s in sorted(dep.servers, key=lambda x: x.hostname):
-            checks = evaluate_server(s, reports.get(s.hostname), outcome.unreachable.get(s.hostname), dep)
+            checks = evaluate_server(s, reports.get(s.hostname), outcome.unreachable.get(s.hostname), dep, auto)
             groups.append({"hostname": s.hostname, "address": preflight.ssh_address(s), "roles": list(s.roles), "checks": checks})
             bench = (_facts(reports.get(s.hostname) or {}).get("bench") or {})
             if bench.get("found"):

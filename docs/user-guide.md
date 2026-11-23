@@ -283,6 +283,15 @@ Admin: **Settings → AI (Claude)**, set the Anthropic API key.
 4. Download the report: **Report (PDF)** for the team, **Client version** (no IP addresses) for the client.
 5. The vulnerability lookup sends only package names and versions to OSV.dev, and reads Frappe/ERPNext
    release tags from GitHub. Set `SECURITY_ONLINE_CHECKS=false` to skip both.
+6. **Fix**: on a finding, **Plan fix**; or on the Security card, **Fix** and tick several. The plan shows what would
+   change and what people will notice. **Approve** to apply (admin on production). A new scan follows.
+7. **Patches**: on the Security card, pick security-only or all, and plan. Check the package list per server and
+   the estimate. Approve now (non-production) or for a downtime window (required on production, admin only). The
+   run backs up the site, updates one server at a time, reboots if needed, checks the site, then verifies.
+8. **Live**: with the monitoring agent 1.3+, the card shows each server's pending security updates, reboot needed
+   and failed logins every hour, and the certificate's days left (checked daily). Alerts for these appear under
+   **Incidents** (rules in **Monitoring → Alert rules**, group Security). Scans run on their own every 7 days
+   (client setting "Scan every (days)"); non-production automatic security updates are a client setting too.
 
 ---
 

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { RunStatusBadge } from "@/components/runs";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, Spinner, cx, formatDate } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
+import { SecurityDashboardCard } from "@/components/SecurityDashboardCard";
 import { dashboardApi } from "@/lib/api";
 import type { DashboardSummary, RunKind } from "@/lib/types";
 
@@ -23,6 +24,10 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   usage: { label: "Usage", icon: Activity },
   restore_test: { label: "Restore test", icon: DatabaseBackup },
   security_scan: { label: "Security scan", icon: ShieldCheck },
+  harden_plan: { label: "Hardening plan", icon: ShieldCheck },
+  harden: { label: "Hardening", icon: ShieldCheck },
+  patch_plan: { label: "Patch plan", icon: ShieldCheck },
+  patch: { label: "Patches", icon: ShieldCheck },
 };
 
 const ATTENTION = {
@@ -168,6 +173,8 @@ export default function DashboardPage() {
           </div>
         </Card>
       </div>
+
+      <SecurityDashboardCard />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">

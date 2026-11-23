@@ -48,6 +48,7 @@ STEPS: list[tuple[str, str]] = [
     ("frappe_site", "Site & apps"),
     ("nginx_ssl", "Nginx & SSL"),
     ("backups", "Backups (S3) + test backup"),
+    ("hardening", "Security hardening (SSH, fail2ban, updates policy, files, nginx)"),
     ("monitoring", "Monitoring (node_exporter, sysstat)"),
     ("report", "Installed software report"),
 ]
@@ -68,7 +69,7 @@ PLANNABLE = {
 }
 ACTIVE = (RunStatus.pending, RunStatus.approved, RunStatus.running)
 # An install can restart MariaDB or nginx, so it never overlaps a plan, another install or a restore test.
-EXCLUSIVE_KINDS = (RunKind.plan, RunKind.execute, RunKind.restore_test)
+EXCLUSIVE_KINDS = (RunKind.plan, RunKind.execute, RunKind.restore_test, RunKind.harden, RunKind.patch)
 PLAN_MAX_AGE = timedelta(hours=24)
 
 CREDENTIALS = [
@@ -208,8 +209,21 @@ def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
         "lp_admin_password": creds["site_admin_password"],
         "lp_backup": backup_vars(dep),
         "lp_monitoring_allow_from": monitoring_ips(dep),
+        # Phase 19B hardening role (production: no automatic updates, D27).
+        "lp_production": requires_admin(dep),
+        "lp_auto_updates": _auto_updates(dep),
         **{var: creds.get(name, "") for _, name, var in BACKUP_CREDENTIALS},
     }
+
+
+def _auto_updates(dep: Deployment) -> str:
+    from sqlalchemy.orm import object_session  # noqa: PLC0415
+
+    from app.services import integrations  # noqa: PLC0415
+
+    db = object_session(dep)
+    raw = (integrations.value(db, "SECURITY_AUTO_UPDATES", dep.client_id) if db else get_settings().security_auto_updates) or "on"
+    return raw if raw in ("on", "off") else "on"
 
 
 def monitoring_ips(dep: Deployment) -> list[str]:

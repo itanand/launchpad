@@ -1,14 +1,15 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ChevronDown, Clock, Download, FileText, RotateCw, ShieldAlert, ShieldCheck, User, Wrench } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Clock, Download, FileText, Package, RotateCw, ShieldAlert, ShieldCheck, User, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { CheckIcon, RunStatusBadge, duration, isActive } from "@/components/runs";
+import { HardenPicker, PatchPlanForm, SecurityLive } from "@/components/SecurityOps";
 import { Alert, Badge, Button, Card, CardHeader, cx, formatDate, type BadgeTone } from "@/components/ui";
 import { ApiError, runsApi, securityApi } from "@/lib/api";
-import type { Check, PreflightServer, Run, RunSummary, SecurityCategory, SecuritySeverity, SecuritySummary } from "@/lib/types";
+import type { Check, DeploymentSecurity, PreflightServer, Run, RunSummary, SecurityCategory, SecuritySeverity, SecuritySummary } from "@/lib/types";
 
 export const CATEGORY_LABELS: Record<SecurityCategory, string> = {
   access: "SSH and accounts",
@@ -67,11 +68,14 @@ const securitySummary = (run: Run | RunSummary): SecuritySummary | null => {
 export function SecurityCard({ deploymentId }: { deploymentId: string }) {
   const router = useRouter();
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
+  const [sec, setSec] = useState<DeploymentSecurity | null>(null);
+  const [panel, setPanel] = useState<"fix" | "patch" | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     runsApi.forDeployment(deploymentId).then(setRuns).catch(() => setRuns([]));
+    securityApi.forDeployment(deploymentId).then(setSec).catch(() => setSec(null));
   }, [deploymentId]);
 
   const scans = (runs ?? []).filter((r) => r.kind === "security_scan");
@@ -120,11 +124,45 @@ export function SecurityCard({ deploymentId }: { deploymentId: string }) {
           <ArrowRight className="size-4 text-slate-300" />
         </Link>
       )}
+      {sec && <div className="px-6 pb-4"><SecurityLive sec={sec} /></div>}
+      {sec && sec.runs.length > 0 && (
+        <ul className="mx-6 mb-4 space-y-1 text-sm">
+          {sec.runs.slice(0, 4).map((r) => (
+            <li key={r.id}>
+              <Link href={`/runs/${r.id}`} className="flex items-center gap-2 hover:text-brand-600">
+                <RunStatusBadge status={r.status} />
+                <span>{({ harden_plan: "Hardening plan", harden: "Hardening", patch_plan: "Patch plan", patch: "Patches" } as Record<string, string>)[r.kind]}</span>
+                <span className="ml-auto text-xs text-slate-400">{formatDate(r.created_at)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sec && panel === "fix" && (
+        <div className="border-t border-slate-100 px-6 py-4">
+          <HardenPicker deploymentId={deploymentId} tags={sec.tags} suggested={sec.suggested} onClose={() => setPanel(null)} />
+        </div>
+      )}
+      {sec && panel === "patch" && (
+        <div className="border-t border-slate-100 px-6 py-4">
+          <PatchPlanForm deploymentId={deploymentId} production={sec.production} onClose={() => setPanel(null)} />
+        </div>
+      )}
       <div className="border-t border-slate-100 bg-slate-50/50 px-6 py-4">
         {error && <Alert tone="error" className="mb-3">{error}</Alert>}
         <Button onClick={start} loading={starting} disabled={!!last && isActive(last.status)} className="w-full">
           <ShieldCheck className="size-4" /> {last ? "Scan again" : "Run security scan"}
         </Button>
+        {sec && (
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <Button variant="secondary" onClick={() => setPanel(panel === "fix" ? null : "fix")}>
+              <Wrench className="size-4" /> Fix{sec.suggested.length ? ` (${sec.suggested.length})` : ""}
+            </Button>
+            <Button variant="secondary" onClick={() => setPanel(panel === "patch" ? null : "patch")}>
+              <Package className="size-4" /> Patches
+            </Button>
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -134,8 +172,25 @@ export function SecurityCard({ deploymentId }: { deploymentId: string }) {
 
 type Finding = Check & { where: string };
 
-function FindingRow({ f }: { f: Finding }) {
+const PATCH_CHECKS = new Set(["security_updates", "reboot_required"]);
+
+function FindingRow({ f, deploymentId }: { f: Finding; deploymentId: string }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function fix() {
+    setBusy(true);
+    setError(null);
+    try {
+      const run = PATCH_CHECKS.has(f.id) ? await securityApi.patchPlan(deploymentId, "security") : await securityApi.hardenPlan(deploymentId, [f.fix_tag!]);
+      router.push(`/runs/${run.id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not create the plan");
+      setBusy(false);
+    }
+  }
   return (
     <li className={cx("px-6 py-3", f.status === "fail" && "bg-red-50/40")}>
       <button onClick={() => setOpen((v) => !v)} className="flex w-full items-start gap-3 text-left">
@@ -157,9 +212,15 @@ function FindingRow({ f }: { f: Finding }) {
             <div className="font-medium text-slate-700">How to fix</div>
             <div className="text-slate-600">{f.fix}</div>
           </div>
-          <Button variant="secondary" disabled title={f.fix_tag ? "One-click fixes (plan → approval → execute) come in Phase 19B" : "Fixed through a patch or update run, or by hand"}>
-            {f.fix_tag ? "Fix (19B)" : "Manual / patch run"}
-          </Button>
+          {f.fix_tag || PATCH_CHECKS.has(f.id) ? (
+            <Button variant="secondary" onClick={fix} loading={busy}
+              title="Creates a plan that shows what would change. Nothing changes until it's approved.">
+              {PATCH_CHECKS.has(f.id) ? "Plan patches" : "Plan fix"}
+            </Button>
+          ) : (
+            <span className="text-xs text-slate-500">Fix by hand</span>
+          )}
+          {error && <div className="basis-full text-sm text-red-600">{error}</div>}
         </div>
       )}
     </li>
@@ -287,11 +348,11 @@ export function SecurityRunView({ run }: { run: Run }) {
             <CardHeader
               title={findings.length ? "Findings to fix" : "No findings"}
               description={findings.length
-                ? "Most severe first. Open a finding to see the fix. One-click fixes through plan → approval → execute come in Phase 19B."
+                ? "Most severe first. Open a finding to see the fix; Plan fix shows what would change, and you approve it to apply."
                 : `All ${s.pass} checks passed${s.skip ? ` (${s.skip} skipped)` : ""}.`}
             />
             {findings.length > 0 ? (
-              <ul className="divide-y divide-slate-100">{findings.map((f) => <FindingRow key={`${f.where}-${f.id}`} f={f} />)}</ul>
+              <ul className="divide-y divide-slate-100">{findings.map((f) => <FindingRow key={`${f.where}-${f.id}`} f={f} deploymentId={run.deployment_id} />)}</ul>
             ) : (
               <div className="flex items-center gap-3 px-6 pb-6 text-sm text-emerald-700"><ShieldCheck className="size-5" /> Nothing to fix.</div>
             )}

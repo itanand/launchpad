@@ -1,0 +1,13 @@
+# Launchpad security hardening (Phase 19B). Runs ONLY the tags in the approved plan (--tags), first in
+# check mode (the plan, --check --diff), then for real after a recorded approval.
+#
+# Extra vars (from Launchpad): see roles/hardening/tasks/main.yml.
+# Manual run on a test VM:
+#   ansible-playbook -i <inventory> playbooks/harden.yml --tags ssh,fail2ban -e lp_site_name=<site> --check --diff
+
+- name: Launchpad security hardening
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - role: hardening

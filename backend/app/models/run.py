@@ -41,6 +41,8 @@ class Run(UUIDPk, Timestamps, Base):
     error_summary: Mapped[str | None] = mapped_column(Text)
     # Structured outcome, e.g. preflight: {"servers": [{"hostname", "checks": [...]}], "summary": {...}}
     result: Mapped[dict | None] = mapped_column(JSON)
+    # Inputs of a security plan/run (Phase 19): hardening tags, patch scope and packages, downtime window.
+    params: Mapped[dict | None] = mapped_column(JSON)
 
     deployment: Mapped["Deployment"] = relationship(back_populates="runs")  # noqa: F821
     steps: Mapped[list["RunStep"]] = relationship(

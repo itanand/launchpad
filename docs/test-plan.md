@@ -472,3 +472,41 @@ Manual (on a throwaway VM, then on one real server):
 5. Run the scan on an existing (not Launchpad-built) setup. **Expect** the same checks, and nothing changed on
    the server (`find / -newer <timestamp file> -xdev` shows only logs and Ansible's temp folder).
 
+## Phase 19B-D — Hardening, patches, continuous security monitoring
+
+Automated (`backend/tests/test_phase19_ops.py`):
+- [x] Every scan fix has a tag in the hardening role; the Frappe settings block carries no tags (so one fix runs alone)
+- [x] SSH lock-out safety present (authorized key, sshd -t, revert timer, fresh login, disarm); installs use profile `install`
+- [x] Hardening: plan in check mode with only the picked tags, diffs and notices; approval recorded; run with the
+      same tags; re-scan queued; approving twice refused; production needs an admin; failures reported
+- [x] Existing setups refuse firewall/redis/mariadb; suggested fixes come from the latest scan
+- [x] Patch plan: security-only vs all, expected reboot, estimate; non-production runs now with backup first and
+      queues verification
+- [x] Production patch: admin only, window required, too short / ended / over 14 days ahead refused, queued for
+      the window's start, refused before it opens and after it ends, runs inside it
+- [x] Patch order (database last), never alongside an install; patch playbook serial with health checks
+- [x] Agent facts: fail2ban and failed-login parsing, sent only when the file changes, stored and evaluated,
+      "pending since" kept until cleared, bad facts recorded on the agent
+- [x] Alerts: updates pending 9 days (warning), public MariaDB (critical), failed logins, certificate 10 days
+      (warning) / 2 days (critical) / failed check, stale facts = unknown, regression between scans
+- [x] Daily job: certificates and due scans; interval 0 turns scans off; SECURITY_AUTO_UPDATES reaches scan and role
+- [x] Monthly report: Security section, recommendations, hardening listed under Changes
+
+Manual (throwaway VM first; the phase "Done when"):
+1. Weaken a VM (see 19A step 2) and scan. On the scan page open **SSH password login off → Plan fix**. **Expect** a
+   plan with the sshd drop-in diff and "Password logins stop working". Approve. **Expect** the run to finish, a new
+   scan queued, and the finding gone. `ssh -o PreferredAuthentications=password` to the VM must now be refused, and
+   Launchpad must still connect (run preflight).
+2. Lock-out test: on the VM, before approving an SSH fix, break key login for Launchpad's user (move
+   authorized_keys away). **Expect** the run to stop at "must have an authorized key" with nothing changed.
+3. Deployment → **Fix** → tick every suggested fix → plan → approve. **Expect** the re-scan near 100.
+4. **Patches** → security only → plan. Compare the list with `apt list --upgradable` on the VM. Approve now
+   (staging). **Expect** backup, updates, reboot if a kernel was in the list, health checks, verification queued.
+5. Mark a server production. Plan patches; as an engineer the approval is refused; as an admin without a window it
+   is refused; with a window 10 minutes ahead it waits (status Approved, "Waiting for the window") and starts then.
+6. Install agent 1.3 (plan with scope monitoring). After an hour (or `systemctl start launchpad-security-facts`),
+   **Expect** live data on the Security card. Bind MariaDB to 0.0.0.0 with ufw off: a critical "Database or Redis
+   public" incident within the hour, resolved after the firewall fix.
+7. **Security** in the dashboard and the monthly report: the card lists the weakest sites; the report has a
+   Security section.
+

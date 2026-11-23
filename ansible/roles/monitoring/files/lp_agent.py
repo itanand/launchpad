@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 CONFIG = os.environ.get("LP_AGENT_CONFIG", "/etc/launchpad/agent.json")
 MAX_QUEUE = 60
 TIMEOUT = 15
@@ -35,6 +35,22 @@ COMMON_SITE_CONFIG = f"{DEFAULT_BENCH_PATH}/sites/common_site_config.json"
 # Frappe probe (primary app server only): the one command the agent may run as the bench user (sudoers).
 PROBE = ["sudo", "-n", "-u", DEFAULT_BENCH_USER, f"{DEFAULT_BENCH_PATH}/env/bin/python", PROBE_SCRIPT]
 PROBE_TIMEOUT = 120
+# Written hourly by the root timer launchpad-security-facts (Phase 19D); sent once each time it changes.
+SECURITY_FACTS = "/var/lib/launchpad/security.json"
+MAX_SECURITY_BYTES = 512 * 1024
+
+
+def read_security_facts(path: str, last_mtime: float) -> tuple[dict | None, float]:
+    """(facts, mtime) when the file changed since last_mtime, else (None, last_mtime)."""
+    try:
+        st = os.stat(path)
+        if st.st_mtime <= last_mtime or st.st_size > MAX_SECURITY_BYTES:
+            return None, last_mtime
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return (data if isinstance(data, dict) else None), st.st_mtime
+    except (OSError, ValueError):
+        return None, last_mtime
 
 
 # --------------------------------------------------------------------------- parsing (pure)
@@ -295,6 +311,7 @@ def main() -> int:
     frappe_probe = bool(cfg.get("frappe_probe"))
     frappe_interval = int(cfg.get("frappe_interval", 300))
     next_probe = 0.0
+    security_mtime = 0.0
     collector = Collector(cfg.get("roles", []))
     queue: list[dict] = []
     time.sleep(1)  # first CPU/network delta
@@ -303,12 +320,16 @@ def main() -> int:
         sample, errors = collector.collect()
         queue = (queue + [sample])[-MAX_QUEUE:]
         body = {"agent_version": VERSION, "hostname": socket.gethostname(), "samples": queue, "errors": errors}
+        security, new_mtime = read_security_facts(SECURITY_FACTS, security_mtime)
+        if security is not None:
+            body["security"] = security
         if frappe_probe and time.monotonic() >= next_probe:
             body["frappe"] = run_frappe_probe()
             next_probe = time.monotonic() + frappe_interval
         try:
             reply = post(url, cfg["token"], body)
             queue = []
+            security_mtime = new_mtime
             interval = max(15, min(3600, int(reply.get("interval_seconds", interval))))
             frappe_interval = max(60, min(3600, int(reply.get("frappe_interval_seconds", frappe_interval))))
         except urllib.error.HTTPError as exc:

@@ -89,6 +89,63 @@
               nice -n 19 ionice -c3 /usr/bin/python3 /usr/local/lib/launchpad/lp_backup_check.py
               > {{ lp_agent_bench_path | dirname }}/.launchpad/backup_check.log 2>&1
 
+    # Phase 19D: some security facts need root (sshd -T, ufw, /etc/shadow, listening processes), so a root
+    # timer writes them hourly to a file the unprivileged agent may read. No secrets in it.
+    - name: Install the security fact collector
+      ansible.builtin.copy:
+        src: ../../../playbooks/files/lp_security_facts.py
+        dest: /usr/local/lib/launchpad/lp_security_facts.py
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the security facts directory
+      ansible.builtin.file:
+        path: /var/lib/launchpad
+        state: directory
+        owner: root
+        group: lp-agent
+        mode: "0750"
+      when: not ansible_check_mode or lp_agent_user is not changed
+
+    - name: Install the hourly security facts service and timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: launchpad-security-facts.service
+          content: |
+            # Managed by Launchpad (role: monitoring, agent). Read-only; writes only its own output file.
+            [Unit]
+            Description=Launchpad security facts for the monitoring agent
+            [Service]
+            Type=oneshot
+            Nice=19
+            IOSchedulingClass=idle
+            ExecStart=/bin/sh -c '/usr/bin/python3 /usr/local/lib/launchpad/lp_security_facts.py --agent > /var/lib/launchpad/security.json.tmp && chgrp lp-agent /var/lib/launchpad/security.json.tmp && chmod 0640 /var/lib/launchpad/security.json.tmp && mv /var/lib/launchpad/security.json.tmp /var/lib/launchpad/security.json'
+        - name: launchpad-security-facts.timer
+          content: |
+            # Managed by Launchpad (role: monitoring, agent)
+            [Unit]
+            Description=Hourly Launchpad security facts
+            [Timer]
+            OnBootSec=5min
+            OnUnitActiveSec=1h
+            RandomizedDelaySec=5min
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Start the security facts timer
+      ansible.builtin.systemd_service:
+        name: launchpad-security-facts.timer
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode
+
     - name: Write the agent configuration (contains its token; readable by lp-agent only)
       ansible.builtin.copy:
         dest: /etc/launchpad/agent.json

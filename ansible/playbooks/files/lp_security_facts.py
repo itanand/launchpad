@@ -9,6 +9,7 @@ Never prints secrets: from site_config.json only booleans and version strings le
 the database password is passed to the mysql client through its environment, not its command line.
 
 Usage: lp_security_facts.py [bench_path] [site_name]
+       lp_security_facts.py --agent   (hourly for the monitoring agent: system facts and failed logins)
 Standard library only, Python 3.8+.
 """
 
@@ -311,7 +312,37 @@ def bench_facts(preferred: str, site_name: str) -> dict:
     return out
 
 
+def parse_fail2ban(text: str) -> dict:
+    """`fail2ban-client status sshd`: currently banned and total failed."""
+    out = {}
+    for key, name in (("Currently banned", "banned"), ("Total failed", "failed_total"), ("Currently failed", "failed_now")):
+        m = re.search(rf"{key}:\s*(\d+)", text)
+        if m:
+            out[name] = int(m.group(1))
+    return out
+
+
+FAILED_LOGIN = re.compile(r"Failed password|Invalid user|authentication failure|Failed publickey|maximum authentication attempts")
+
+
+def count_failed_logins(text: str) -> int:
+    return sum(1 for line in text.splitlines() if FAILED_LOGIN.search(line))
+
+
+def login_facts() -> dict:
+    """Failed SSH logins in the last hour (journal), and fail2ban's sshd jail."""
+    _, out = _run(["journalctl", "-u", "ssh", "-u", "sshd", "--since", "-1h", "-o", "cat", "--no-pager"], timeout=30)
+    f2b = parse_fail2ban(_run(["fail2ban-client", "status", "sshd"])[1])
+    return {"failed_logins_1h": count_failed_logins(out), "fail2ban": f2b}
+
+
 def main() -> None:
+    # --agent: the hourly timer for the monitoring agent (system facts only: quick, no database or pip).
+    if len(sys.argv) > 1 and sys.argv[1] == "--agent":
+        facts = {"system": system_facts(), "logins": login_facts(), "bench": {"found": False}, "is_root": os.geteuid() == 0,
+                 "collected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        print(json.dumps(facts))
+        return
     preferred = sys.argv[1] if len(sys.argv) > 1 else ""
     site_name = sys.argv[2] if len(sys.argv) > 2 else ""
     facts = {"system": system_facts(), "bench": bench_facts(preferred, site_name), "is_root": os.geteuid() == 0}

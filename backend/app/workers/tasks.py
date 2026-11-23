@@ -214,3 +214,30 @@ def security_scan_run(run_id: str) -> str:
 def enqueue_security_scan(run_id: uuid.UUID) -> str:
     """Queue a security scan. Patched in tests."""
     return security_scan_run.apply_async(args=[str(run_id)], retry=False).id
+
+
+@celery_app.task(name="launchpad.security_op", acks_late=False)
+def security_op(run_id: str) -> str:
+    """Hardening or patch plan/run (Phase 19B/C). Not acks_late: never apply a change twice unasked."""
+    from app.services import security_ops as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_security_op(run_id: uuid.UUID, eta=None) -> str:
+    """Queue a hardening/patch run; an approved patch waits for its downtime window (eta). Patched in tests."""
+    return security_op.apply_async(args=[str(run_id)], eta=eta, retry=False).id
+
+
+@celery_app.task(name="launchpad.security_daily")
+def security_daily() -> dict:
+    """Daily (Phase 19D): check every site's certificate, and start the scheduled security scans that are due."""
+    from app.services import security_monitor  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        return security_monitor.daily(db)

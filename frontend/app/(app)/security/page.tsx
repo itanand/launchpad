@@ -72,6 +72,11 @@ export default function SecurityPage() {
                       {r.production && <EnvBadge env="production" />}
                       {r.kind === "existing" && <Badge tone="violet">Existing setup</Badge>}
                       <span>{r.servers} server{r.servers === 1 ? "" : "s"}</span>
+                      {r.live?.security_updates > 0 && <Badge tone="amber">{r.live.security_updates} security updates waiting</Badge>}
+                      {r.live?.reboot_required > 0 && <Badge tone="amber">reboot pending</Badge>}
+                      {r.live?.cert_days_left !== null && r.live?.cert_days_left !== undefined && r.live.cert_days_left <= 14 && (
+                        <Badge tone="red">certificate: {Math.round(r.live.cert_days_left)} days</Badge>
+                      )}
                     </div>
                   </div>
                   {r.last_scan ? (

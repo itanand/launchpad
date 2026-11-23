@@ -1,0 +1,165 @@
+# Launchpad patch management (Phase 19C, docs/decisions.md D27).
+#
+# lp_patch_mode=plan : refresh the package lists (apt update; installed software doesn't change) and report
+#                      the updates per server. backend/app/services/security_ops.py decides what goes in the plan.
+# lp_patch_mode=apply: only after a recorded approval (and, on production, inside the downtime window).
+#                      One server at a time, stopping at the first failure: pre-checks, a site backup on the
+#                      primary app server, install exactly the approved package set, reboot if needed and
+#                      allowed, then health checks before the next server.
+#
+# Extra vars (apply): lp_patch_packages {hostname: [package names]}, lp_allow_reboot, lp_backup_first,
+#   lp_site_name, lp_bench_user, lp_bench_path, lp_ssl_enabled, lp_tier
+#
+# Manual plan on a test VM:  ansible-playbook -i <inventory> playbooks/patch.yml -e lp_patch_mode=plan
+
+- name: Launchpad patch plan
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Plan - refresh package lists (apt update)
+      when: lp_patch_mode == 'plan'
+      ansible.builtin.apt:
+        update_cache: true
+      changed_when: false
+
+    - name: Plan - list available updates
+      when: lp_patch_mode == 'plan'
+      ansible.builtin.command: apt list --upgradable
+      environment:
+        LC_ALL: C
+      register: lp_upgradable
+      changed_when: false
+
+    - name: Plan - reboot already pending?
+      when: lp_patch_mode == 'plan'
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: lp_reboot_pending
+
+    - name: Launchpad patch plan
+      when: lp_patch_mode == 'plan'
+      ansible.builtin.debug:
+        msg:
+          upgradable: "{{ lp_upgradable.stdout_lines | default([]) }}"
+          reboot_required: "{{ lp_reboot_pending.stat.exists | default(false) }}"
+
+- name: Launchpad patch run
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  vars:
+    lp_my_packages: "{{ (lp_patch_packages | default({})).get(inventory_hostname, []) }}"
+    lp_is_app: "{{ 'app' in (lp_roles | default([])) }}"
+    lp_is_web: "{{ 'web' in (lp_roles | default([])) or ('app' in (lp_roles | default([]))) }}"
+  tasks:
+    - name: Apply
+      when: lp_patch_mode == 'apply'
+      block:
+        - name: Pre-check - free disk space on /
+          ansible.builtin.command: df --output=avail -B1M /
+          register: lp_df
+          changed_when: false
+
+        - name: Pre-check - at least 1 GB free for the updates
+          ansible.builtin.assert:
+            that: (lp_df.stdout_lines | last | trim | int) >= 1024
+            fail_msg: "Only {{ lp_df.stdout_lines | last | trim }} MB free on /. Free some space before patching."
+            quiet: true
+
+        - name: Backup - site database and files before updating (primary app server)
+          when:
+            - lp_backup_first | default(true) | bool
+            - lp_is_app | bool
+            - lp_primary_app | default(true) | bool
+            - lp_my_packages | length > 0
+          become_user: "{{ lp_bench_user }}"
+          ansible.builtin.command:
+            argv: [bench, --site, "{{ lp_site_name }}", backup, --with-files]
+            chdir: "{{ lp_bench_path }}"
+          register: lp_backup
+          changed_when: true
+
+        - name: Update - refresh package lists
+          when: lp_my_packages | length > 0
+          ansible.builtin.apt:
+            update_cache: true
+          changed_when: false
+
+        - name: Update - install the approved updates
+          when: lp_my_packages | length > 0
+          ansible.builtin.apt:
+            name: "{{ lp_my_packages }}"
+            state: latest
+            only_upgrade: true
+            dpkg_options: force-confdef,force-confold
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+            NEEDRESTART_MODE: a
+          register: lp_updated
+
+        - name: Reboot - needed after the updates?
+          ansible.builtin.stat:
+            path: /var/run/reboot-required
+          register: lp_reboot_needed
+
+        - name: Reboot - restart the server (inside the approved window)
+          when: lp_reboot_needed.stat.exists and (lp_allow_reboot | default(true) | bool)
+          ansible.builtin.reboot:
+            msg: Launchpad patch run (approved)
+            reboot_timeout: 900
+          register: lp_rebooted
+
+        - name: Health - services running
+          ansible.builtin.command: systemctl is-active {{ item }}
+          loop: >-
+            {{ (['nginx'] if lp_is_web | bool else [])
+               + (['supervisor'] if lp_is_app | bool else [])
+               + (['mariadb'] if 'db' in (lp_roles | default([])) else []) }}
+          register: lp_svc
+          changed_when: false
+          retries: 12
+          delay: 10
+          until: lp_svc.stdout | trim == 'active'
+
+        - name: Health - bench processes running (app servers)
+          when: lp_is_app | bool
+          ansible.builtin.command: supervisorctl status
+          register: lp_sup
+          changed_when: false
+          failed_when: false
+          retries: 12
+          delay: 10
+          until: lp_sup.stdout_lines | length > 0 and (lp_sup.stdout_lines | reject('search', 'RUNNING') | list | length == 0)
+
+        - name: Health - fail if a bench process isn't running
+          when: lp_is_app | bool and (lp_sup.stdout_lines | default([]) | reject('search', 'RUNNING') | list | length > 0)
+          ansible.builtin.fail:
+            msg: "Not running after the update: {{ lp_sup.stdout_lines | reject('search', 'RUNNING') | join('; ') }}"
+
+        - name: Health - the site answers on this server
+          when: lp_is_web | bool and lp_site_name | default('') | length > 0
+          ansible.builtin.uri:
+            # Tier 3 app servers sit behind the web proxy and serve plain HTTP on the private network.
+            url: >-
+              {{ 'https' if (lp_ssl_enabled | default(true) | bool and ('web' in (lp_roles | default([])) or lp_tier | default(1) | int < 3))
+                 else 'http' }}://127.0.0.1/api/method/ping
+            headers:
+              Host: "{{ lp_site_name }}"
+            validate_certs: false
+            status_code: [200]
+          register: lp_ping
+          retries: 12
+          delay: 10
+          until: lp_ping.status == 200
+
+        - name: Launchpad patch result
+          ansible.builtin.debug:
+            msg:
+              updated: "{{ lp_my_packages }}"
+              changed: "{{ lp_updated is changed }}"
+              rebooted: "{{ lp_rebooted is defined and lp_rebooted is changed }}"
+              reboot_still_needed: "{{ lp_reboot_needed.stat.exists and not (lp_allow_reboot | default(true) | bool) }}"
+              backup: "{{ (lp_backup.stdout_lines | default([]) | select('search', 'Database') | list | first) | default('') }}"

@@ -18,7 +18,8 @@ from app.models.base import utcnow
 from app.services import alerts, optimize, report, trends
 
 RUN_LABELS = {RunKind.execute: "Install / change", RunKind.verify: "Verification", RunKind.restore_test: "Restore test",
-              RunKind.usage: "Usage collection"}
+              RunKind.usage: "Usage collection", RunKind.harden: "Security hardening", RunKind.patch: "Security patches",
+              RunKind.security_scan: "Security scan"}
 FLAG_TEXT = {"oversized_cpu": "more CPU than it uses", "oversized_ram": "more memory than it uses", "idle": "idle",
              "undersized_cpu": "short of CPU", "undersized_ram": "short of memory", "oversized_disk": "a larger disk than it uses"}
 
@@ -127,6 +128,9 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
                  "result": "updated"} for v in versions]
     changes.sort(key=lambda c: _aware(c["at"]))
 
+    # -------- security (Phase 19D): the month's last scan per site, the live agent state, patches and hardening
+    sec_rows = security_section(db, deps, start, end, runs, incs)
+
     # -------- costs and right-sizing (as of the report date, from the last 30 days)
     opt = optimize.client_report(db, client.id, now=period_end)
     opt_servers = [s for d in opt["deployments"] for s in d["servers"]]
@@ -153,6 +157,13 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
         if n >= 3:
             recs.append(f"'{alerts.BY_KEY[rule].label if rule in alerts.BY_KEY else rule}' fired {n} times this month: "
                         "worth a root-cause review rather than another restart.")
+    for sr in sec_rows["sites"]:
+        if sr["critical"]:
+            recs.append(f"{sr['site']}: {sr['critical']} critical security finding(s) in the last scan. Fix them first "
+                        "(Security: Fix, through an approved run).")
+        if sr["security_updates"]:
+            recs.append(f"{sr['site']}: {sr['security_updates']} security update(s) waiting. Plan a patch run"
+                        + (" in a downtime window." if sr["production"] else "."))
     for b in bk_rows:
         if b["database_backups"] == 0:
             recs.append(f"{b['site']}: no database backup was seen this month. Check the backup schedule.")
@@ -175,7 +186,7 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
             "monthly_cost": current_cost, "saving_same_provider": opt["totals"]["same_provider"],
             "saving_best_provider": opt["totals"]["cheapest"],
         },
-        "servers": srv_rows, "incidents": inc_rows, "backups": bk_rows, "changes": changes,
+        "servers": srv_rows, "incidents": inc_rows, "backups": bk_rows, "changes": changes, "security": sec_rows,
         "optimization": {"servers": [{"hostname": s["hostname"], "flags": s["analysis"]["flags"], "confidence": s["analysis"]["confidence"],
                                       "current": s["analysis"]["current"], "recommended": s["analysis"].get("recommended"),
                                       "current_monthly": s["savings"]["current_monthly"], "same_provider": s["savings"]["same_provider"],
@@ -183,6 +194,38 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
                                       "notes": s["analysis"]["notes"]} for s in opt_servers],
                          "providers": opt["providers"], "prices_from": opt["prices_from"]},
         "recommendations": recs,
+    }
+
+
+def security_section(db: Session, deps: list[Deployment], start: datetime, end: datetime, runs: list[Run], incs: list) -> dict:
+    from app.models.security import ServerSecurityState  # noqa: PLC0415
+    from app.services import security  # noqa: PLC0415
+
+    sites = []
+    for d in deps:
+        scans = list(db.scalars(select(Run).where(Run.deployment_id == d.id, Run.kind == RunKind.security_scan,
+                                                  Run.status == RunStatus.succeeded, Run.created_at < end)
+                                .order_by(Run.created_at.desc()).limit(2)))
+        last = scans[0] if scans else None
+        s = ((last.result or {}).get("summary") or {}) if last else {}
+        prev = ((scans[1].result or {}).get("summary") or {}) if len(scans) > 1 else {}
+        ids = [x.id for x in d.servers]
+        states = list(db.scalars(select(ServerSecurityState).where(ServerSecurityState.server_id.in_(ids)))) if ids else []
+        sites.append({
+            "site": d.site_name, "production": security.is_production(d),
+            "scanned_at": last.finished_at if last else None, "score": s.get("score"), "grade": s.get("grade"),
+            "previous_score": prev.get("score"),
+            "critical": (s.get("failed_by_severity") or {}).get("critical", 0),
+            "high": (s.get("failed_by_severity") or {}).get("high", 0),
+            "security_updates": sum(x.security_updates for x in states),
+        })
+    month_runs = [r for r in runs if r.kind in (RunKind.harden, RunKind.patch) and r.status == RunStatus.succeeded]
+    sec_rules = {r.key for r in alerts.RULES if r.group == "Security"}
+    return {
+        "sites": sites,
+        "hardening_runs": sum(1 for r in month_runs if r.kind == RunKind.harden),
+        "patch_runs": sum(1 for r in month_runs if r.kind == RunKind.patch),
+        "security_incidents": sum(1 for i in incs if i.rule in sec_rules),
     }
 
 
@@ -246,6 +289,15 @@ def sections(r: dict) -> list[dict]:
                                                 _dt(b["latest"]), ("passed" if b["restore_test"]["ok"] else "failed") if b["restore_test"] else "-"]
                                                for b in r["backups"]]) if r["backups"] else None,
                 "text": None if r["backups"] else "No backup data from the monitoring agent this month."})
+    sec = r.get("security") or {"sites": []}
+    if sec["sites"]:
+        out.append({"title": "Security",
+                    "text": f"{sec['patch_runs']} patch run(s) and {sec['hardening_runs']} hardening run(s) this month, each approved; "
+                            f"{sec['security_incidents']} security incident(s). Score from the last security scan (0-100).",
+                    "table": (["Site", "Last scan", "Score", "Change", "Critical", "High", "Security updates waiting"],
+                              [[x["site"], _dt(x["scanned_at"]), f"{_n(x['score'])} ({x['grade'] or '-'})",
+                                _change(None if x["score"] is None or x["previous_score"] is None else x["score"] - x["previous_score"]).strip() or "-",
+                                x["critical"], x["high"], x["security_updates"]] for x in sec["sites"]])})
     out.append({"title": "Changes", "text": "No changes this month." if not r["changes"] else None,
                 "table": (["When", "Site", "What", "Result"], [[_dt(c["at"]), c["site"], c["what"], c["result"]] for c in r["changes"]])
                 if r["changes"] else None})

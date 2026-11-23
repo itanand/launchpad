@@ -25,5 +25,7 @@ celery_app.conf.update(
         "monitoring-maintenance-hourly": {"task": "launchpad.monitoring_maintenance", "schedule": 3600},
         # Phase 10 alerts: evaluate every rule, open/update/resolve incidents, queue notifications.
         "evaluate-alerts-minutely": {"task": "launchpad.evaluate_alerts", "schedule": 60, "options": {"expires": 55}},
+        # Phase 19D: certificate checks and scheduled security scans.
+        "security-daily": {"task": "launchpad.security_daily", "schedule": 24 * 3600},
     },
 )

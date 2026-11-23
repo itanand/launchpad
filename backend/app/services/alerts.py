@@ -81,6 +81,17 @@ RULES: list[Rule] = [
     Rule("backups", "Backups", "Backups", "",
          "A failing backup check (age, empty file, integrity, offsite copy, last run, restore test) is critical; "
          "a warning check opens a warning only when warnings are on.", thresholds=False, warn_enabled=False),
+    # Phase 19D: from the agent's hourly security facts, the daily certificate check and the security scans.
+    Rule("security_updates", "Security updates pending", "Security", "days",
+         "Days since the server first had security updates waiting. Patch through an approved patch run.", 7, 30),
+    Rule("db_public", "Database or Redis public", "Security", "",
+         "MariaDB or Redis reachable from the internet (agent facts). Always critical.", thresholds=False),
+    Rule("cert_expiry", "Certificate expiring", "Security", "",
+         "Site certificate checked daily: warning at 14 days or fewer, critical at 3 or fewer or when the check fails.",
+         thresholds=False),
+    Rule("failed_logins", "Failed SSH logins", "Security", "attempts", "Failed SSH logins in the last hour.", 100, 1000),
+    Rule("security_regression", "Security check regressed", "Security", "",
+         "A check that passed in an earlier scan fails in the latest one.", thresholds=False),
 ]
 BY_KEY = {r.key: r for r in RULES}
 
@@ -456,10 +467,96 @@ def _frappe_findings(db: Session, st: Settings, now: datetime) -> list[Finding]:
     return out
 
 
+def _security_findings(db: Session, st: Settings, now: datetime) -> list[Finding]:
+    from app.models.security import ServerSecurityState, SiteCertificate  # noqa: PLC0415
+    from app.services import security_monitor  # noqa: PLC0415
+
+    out: list[Finding] = []
+    active = {a.server_id for a in db.scalars(select(MonitoringAgent).where(MonitoringAgent.status == "active"))}
+    states = db.scalars(select(ServerSecurityState).options(
+        selectinload(ServerSecurityState.server).selectinload(Server.deployment))).all() if active else []
+    for state in states:
+        s = state.server
+        if s is None or s.id not in active:
+            continue
+        cid = s.deployment.client_id
+        base = {"target": s.hostname, "client_id": cid, "deployment_id": s.deployment_id, "server_id": s.id}
+        fresh = now - _aware(state.received_at) <= security_monitor.STALE_AFTER
+
+        cfg = st.get("security_updates", cid)
+        if cfg["enabled"]:
+            rule = BY_KEY["security_updates"]
+            since = _aware(state.security_updates_since)
+            days = None if not fresh else (0.0 if since is None else (now - since).total_seconds() / 86400)
+            pkgs = [p.get("name") for p in ((state.facts.get("system") or {}).get("upgradable") or {}).get("packages", [])
+                    if p.get("security")][:15]
+            prod = " (production: in a downtime window)." if s.environment.value == "production" else "."
+            out.append(_threshold_finding(
+                {"fingerprint": f"security_updates:server:{s.id}", "rule": rule.key, **base}, rule, cfg, days,
+                f"{state.security_updates} security update(s) pending for {{v}} on {s.hostname}",
+                "Plan a patch run from the deployment's Security card" + prod,
+                {"packages": pkgs, "since": since.isoformat() if since else None, "reboot_required": state.reboot_required}))
+
+        cfg = st.get("db_public", cid)
+        if cfg["enabled"]:
+            chk = next((c for c in state.checks if c["id"] == "db_exposure"), None)
+            fp = {"fingerprint": f"db_public:server:{s.id}", "rule": "db_public", **base}
+            if not fresh or chk is None:
+                out.append(Finding(state="unknown", **fp))
+            else:
+                firing = chk["status"] == "fail"
+                out.append(Finding(state="firing" if firing else "ok", severity=CRITICAL if firing else None,
+                                   title=f"Database/Redis reachable from the internet on {s.hostname}",
+                                   detail=chk["detail"], evidence={"check": chk}, **fp))
+
+        cfg = st.get("failed_logins", cid)
+        if cfg["enabled"]:
+            rule = BY_KEY["failed_logins"]
+            f2b = (state.facts.get("logins") or {}).get("fail2ban") or {}
+            out.append(_threshold_finding(
+                {"fingerprint": f"failed_logins:server:{s.id}", "rule": rule.key, **base}, rule, cfg,
+                float(state.failed_logins_1h) if fresh and state.failed_logins_1h is not None else None,
+                f"{{v}} failed SSH logins in an hour on {s.hostname}",
+                "Usually internet-wide password guessing. Make sure password login is off (Security: SSH fix) and fail2ban runs.",
+                {"fail2ban": f2b}))
+
+    deps = db.scalars(select(Deployment)).all()
+    certs = {c.deployment_id: c for c in db.scalars(select(SiteCertificate))}
+    for dep in deps:
+        cid = dep.client_id
+        base = {"target": dep.site_name, "client_id": cid, "deployment_id": dep.id}
+        cfg = st.get("cert_expiry", cid)
+        cert = certs.get(dep.id)
+        if cfg["enabled"] and dep.ssl_enabled and cert is not None:
+            fp = {"fingerprint": f"cert_expiry:deployment:{dep.id}", "rule": "cert_expiry", **base}
+            if now - _aware(cert.checked_at) > timedelta(days=2):
+                out.append(Finding(state="unknown", **fp))
+            elif cert.days_left is None:
+                out.append(Finding(state="firing", severity=CRITICAL, title=f"Certificate check failed for {dep.site_name}",
+                                   detail=cert.error or "", evidence={"error": cert.error}, **fp))
+            else:
+                sev = CRITICAL if cert.days_left <= 3 else WARNING if cert.days_left <= 14 else None
+                out.append(Finding(state="firing" if sev else "ok", severity=sev, value=cert.days_left,
+                                   title=f"Certificate for {dep.site_name} expires in {cert.days_left:.0f} days",
+                                   detail="certbot should renew it 30 days before expiry. Check the certbot timer and "
+                                          "run certbot renew --dry-run on the web server.", evidence={"days_left": cert.days_left}, **fp))
+        cfg = st.get("security_regression", cid)
+        if cfg["enabled"]:
+            found, latest = security_monitor.regressions(db, dep)
+            if latest is not None:
+                fp = {"fingerprint": f"security_regression:deployment:{dep.id}", "rule": "security_regression", **base}
+                sev = (CRITICAL if any(f["severity"] == "critical" for f in found) else WARNING) if found else None
+                out.append(Finding(state="firing" if found else "ok", severity=sev,
+                                   title=f"{len(found)} security check(s) regressed on {dep.site_name}" if found else "",
+                                   detail="; ".join(f"{f['where']}: {f['label']}" for f in found)[:900],
+                                   evidence={"scan_run_id": str(latest.id), "regressions": found}, **fp))
+    return out
+
+
 def findings(db: Session, now: datetime | None = None) -> list[Finding]:
     now = now or utcnow()
     st = Settings(db)
-    return _server_findings(db, st, now) + _frappe_findings(db, st, now)
+    return _server_findings(db, st, now) + _frappe_findings(db, st, now) + _security_findings(db, st, now)
 
 
 # --------------------------------------------------------------------------- incident lifecycle

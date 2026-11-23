@@ -47,7 +47,8 @@ def _summary(db, run: Run) -> dict:
 
 
 def _out(db, run: Run) -> RunOut:
-    return RunOut(**_summary(db, run), result=run.result, steps=[RunStepOut.model_validate(s) for s in run.steps])
+    return RunOut(**_summary(db, run), result=run.result, params=run.params,
+                  steps=[RunStepOut.model_validate(s) for s in run.steps])
 
 
 @router.post("/deployments/{deployment_id}/preflight", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)

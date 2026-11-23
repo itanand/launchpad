@@ -46,6 +46,10 @@ class RunKind(str, enum.Enum):
     usage = "usage"  # Phase 9: read-only usage collection
     restore_test = "restore_test"  # Phase 10: approved test restore into a scratch database
     security_scan = "security_scan"  # Phase 19: read-only security scan
+    harden_plan = "harden_plan"  # Phase 19B: hardening in check mode (what would change)
+    harden = "harden"  # Phase 19B: approved hardening
+    patch_plan = "patch_plan"  # Phase 19C: list the updates to install
+    patch = "patch"  # Phase 19C: approved patch run, inside its downtime window on production
 
 
 class RunStatus(str, enum.Enum):

@@ -1,0 +1,475 @@
+# Security hardening (Phase 19B, docs/decisions.md D27). One tag per fix; Launchpad runs only the tags an
+# engineer approved (plan -> approval -> execute). Every task is idempotent: running it twice is safe.
+#
+# Host vars (from Launchpad): lp_roles, lp_private_ip, lp_peers, lp_primary_app, lp_mariadb_config
+# Extra vars: lp_ssh_user, lp_production, lp_auto_updates (on/off, non-production only), lp_tier,
+#   lp_app_private_ips, lp_web_private_ips, lp_monitoring_allow_from, lp_site_name, lp_bench_user,
+#   lp_bench_path, lp_ssl_enabled
+#
+# Existing (not Launchpad-built) setups never get the firewall, redis or mariadb tags: those change the
+# client's network layout. Launchpad refuses to plan them there.
+
+# --------------------------------------------------------------------------- ssh
+# Lock-out safety: (1) Launchpad's own login must have a key, (2) the new config must pass `sshd -t`,
+# (3) a revert timer is armed before the reload and undoes the change after 3 minutes unless (4) a
+# fresh SSH login succeeds and disarms it.
+- name: SSH hardening
+  tags: [ssh]
+  block:
+    - name: SSH - Launchpad's login user must have an authorized key (or the change could lock us out)
+      ansible.builtin.stat:
+        path: "~{{ lp_ssh_user }}/.ssh/authorized_keys"
+      register: lp_ak
+      failed_when: not lp_ak.stat.exists or lp_ak.stat.size == 0
+
+    - name: SSH - write the hardening settings (sshd_config.d, read before other drop-ins)
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-launchpad-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: false
+        content: |
+          # Managed by Launchpad (role: hardening, tag: ssh). sshd uses the first value it reads,
+          # and this file is read before the others in sshd_config.d.
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitEmptyPasswords no
+          PermitRootLogin no
+          PubkeyAuthentication yes
+          MaxAuthTries 4
+          X11Forwarding no
+      register: lp_sshd_conf
+
+    - name: SSH - apply safely
+      when: lp_sshd_conf is changed and not ansible_check_mode
+      block:
+        - name: SSH - check the configuration (sshd -t)
+          ansible.builtin.command: sshd -t
+          changed_when: false
+
+        - name: SSH - clear an old revert timer
+          ansible.builtin.command: systemctl stop lp-ssh-revert.timer lp-ssh-revert.service
+          changed_when: false
+          failed_when: false
+
+        - name: SSH - arm the revert timer (undoes the change in 3 minutes unless confirmed)
+          ansible.builtin.command: >-
+            systemd-run --unit=lp-ssh-revert --on-active=180
+            /bin/sh -c 'rm -f /etc/ssh/sshd_config.d/00-launchpad-hardening.conf && systemctl reload ssh'
+          changed_when: true
+
+        - name: SSH - reload sshd (open sessions stay connected)
+          ansible.builtin.systemd_service:
+            name: ssh
+            state: reloaded
+
+        - name: SSH - drop the current connection so the next task logs in fresh
+          ansible.builtin.meta: reset_connection
+
+        - name: SSH - confirm a fresh key login works
+          ansible.builtin.ping:
+          retries: 3
+          delay: 5
+
+        - name: SSH - disarm the revert timer
+          ansible.builtin.command: systemctl stop lp-ssh-revert.timer
+          changed_when: true
+      rescue:
+        - name: SSH - the new settings failed, put the old ones back
+          ansible.builtin.file:
+            path: /etc/ssh/sshd_config.d/00-launchpad-hardening.conf
+            state: absent
+          ignore_unreachable: true
+
+        - name: SSH - reload with the old settings
+          ansible.builtin.systemd_service:
+            name: ssh
+            state: reloaded
+          ignore_unreachable: true
+
+        - name: SSH - stop here
+          ansible.builtin.fail:
+            msg: >-
+              The SSH change was rolled back: sshd -t failed or a fresh login didn't work. If Launchpad can't
+              connect at all, the revert timer restores the old settings within 3 minutes.
+
+# --------------------------------------------------------------------------- accounts
+- name: Accounts
+  tags: [accounts]
+  block:
+    - name: Accounts - find accounts with an empty password
+      ansible.builtin.shell: set -o pipefail && awk -F':' '$2 == "" {print $1}' /etc/shadow
+      args:
+        executable: /bin/bash
+      register: lp_empty_pw
+      changed_when: false
+      check_mode: false
+
+    - name: Accounts - lock them (passwd -l)
+      ansible.builtin.user:
+        name: "{{ item }}"
+        password_lock: true
+      loop: "{{ lp_empty_pw.stdout_lines }}"
+
+# --------------------------------------------------------------------------- firewall
+- name: Firewall
+  tags: [firewall]
+  block:
+    - name: Firewall - allow SSH first (port {{ ansible_port | default(22) }})
+      community.general.ufw:
+        rule: allow
+        port: "{{ ansible_port | default(22) | string }}"
+        proto: tcp
+
+    - name: Firewall - allow HTTP and HTTPS on the web server
+      when: "'web' in lp_roles or (lp_tier | int < 3 and 'app' in lp_roles)"
+      community.general.ufw:
+        rule: allow
+        name: Nginx Full
+
+    - name: Firewall - allow MariaDB from the app servers only
+      when: "'db' in lp_roles and lp_tier | int > 1"
+      community.general.ufw:
+        rule: allow
+        port: "3306"
+        proto: tcp
+        from_ip: "{{ item }}"
+      loop: "{{ lp_app_private_ips | default([]) }}"
+
+    - name: Firewall - allow node_exporter from the scrape IPs only
+      community.general.ufw:
+        rule: allow
+        port: "9100"
+        proto: tcp
+        from_ip: "{{ item }}"
+      loop: "{{ lp_monitoring_allow_from | default([]) }}"
+
+    - name: Firewall - remove rules that open database and Redis ports to everyone
+      community.general.ufw:
+        rule: allow
+        port: "{{ item.0 }}"
+        proto: "{{ item.1 }}"
+        delete: true
+      loop: "{{ ['3306', '6379', '11000', '12000', '13000'] | product(['any', 'tcp']) | list }}"
+
+    - name: Firewall - deny incoming by default
+      community.general.ufw:
+        direction: incoming
+        default: deny
+
+    - name: Firewall - enable
+      community.general.ufw:
+        state: enabled
+
+# --------------------------------------------------------------------------- redis (system redis-server)
+- name: Redis
+  tags: [redis]
+  block:
+    - name: Redis - is the system redis-server installed?
+      ansible.builtin.stat:
+        path: /etc/redis/redis.conf
+      register: lp_redis_conf
+
+    - name: Redis - listen on loopback only, protected mode on (bench runs its own Redis)
+      when: lp_redis_conf.stat.exists
+      ansible.builtin.lineinfile:
+        path: /etc/redis/redis.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - { regexp: "^#?\\s*bind ", line: "bind 127.0.0.1 -::1" }
+        - { regexp: "^#?\\s*protected-mode ", line: "protected-mode yes" }
+      register: lp_redis_changed
+
+    - name: Redis - restart to apply
+      when: lp_redis_changed is changed and not ansible_check_mode
+      ansible.builtin.systemd_service:
+        name: redis-server
+        state: restarted
+
+# --------------------------------------------------------------------------- mariadb
+- name: MariaDB
+  tags: [mariadb]
+  when: "'db' in lp_roles"
+  block:
+    - name: MariaDB - remove anonymous users
+      community.mysql.mysql_user:
+        login_unix_socket: /run/mysqld/mysqld.sock
+        name: ""
+        host_all: true
+        state: absent
+
+    - name: MariaDB - disallow remote root (except the app servers in Tier 2/3)
+      community.mysql.mysql_query:
+        login_unix_socket: /run/mysqld/mysqld.sock
+        query: >-
+          DELETE FROM mysql.global_priv WHERE User = 'root'
+          AND Host NOT IN ('localhost', '127.0.0.1', '::1'
+          {%- for ip in (lp_app_private_ips | default([]) if lp_tier | int > 1 else []) %}, '{{ ip }}'{% endfor %})
+      register: lp_hard_root
+      changed_when: (lp_hard_root.rowcount | default([0]) | sum) > 0
+
+    - name: MariaDB - reload privileges
+      when: lp_hard_root is changed
+      community.mysql.mysql_query:
+        login_unix_socket: /run/mysqld/mysqld.sock
+        query: FLUSH PRIVILEGES
+
+    - name: MariaDB - bind to {{ '127.0.0.1' if lp_tier | int == 1 else 'the private IP' }}
+      when: lp_mariadb_config | default('') | length > 0
+      community.general.ini_file:
+        path: "{{ lp_mariadb_config }}"
+        section: mysqld
+        option: bind-address
+        value: "{{ '127.0.0.1' if lp_tier | int == 1 else lp_private_ip }}"
+        mode: "0644"
+      register: lp_hard_bind
+
+    - name: MariaDB - restart to apply the new binding
+      when: lp_hard_bind is changed and not ansible_check_mode
+      ansible.builtin.systemd_service:
+        name: mariadb
+        state: restarted
+
+# --------------------------------------------------------------------------- fail2ban
+- name: fail2ban
+  tags: [fail2ban]
+  block:
+    - name: fail2ban - install
+      ansible.builtin.apt:
+        name: fail2ban
+        state: present
+
+    - name: fail2ban - sshd jail
+      ansible.builtin.copy:
+        dest: /etc/fail2ban/jail.d/launchpad.conf
+        mode: "0644"
+        content: |
+          # Managed by Launchpad (role: hardening, tag: fail2ban)
+          [sshd]
+          enabled = true
+          maxretry = 5
+          findtime = 10m
+          bantime = 1h
+      register: lp_f2b_conf
+
+    - name: fail2ban - running and enabled
+      when: not ansible_check_mode
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: "{{ 'restarted' if lp_f2b_conf is changed else 'started' }}"
+        enabled: true
+
+# --------------------------------------------------------------------------- time
+- name: Time sync
+  tags: [time]
+  block:
+    - name: Time - check NTP
+      ansible.builtin.command: timedatectl show -p NTP --value
+      register: lp_ntp
+      changed_when: false
+      check_mode: false
+
+    - name: Time - turn on NTP (systemd-timesyncd)
+      when: lp_ntp.stdout | trim != 'yes'
+      ansible.builtin.command: timedatectl set-ntp true
+      changed_when: true
+
+# --------------------------------------------------------------------------- automatic updates (D27)
+- name: Automatic updates
+  tags: [auto_updates]
+  block:
+    - name: Automatic updates - install unattended-upgrades (non-production)
+      when: not (lp_production | bool) and lp_auto_updates | default('on') == 'on'
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: present
+
+    - name: Automatic updates - schedule (production off; elsewhere per client setting)
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: "0644"
+        content: |
+          // Managed by Launchpad (role: hardening, tag: auto_updates).
+          // {{ 'Production: patched through approved runs in a downtime window (D27).' if lp_production | bool else 'Non-production: security updates install automatically.' }}
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "{{ '1' if (not (lp_production | bool) and lp_auto_updates | default('on') == 'on') else '0' }}";
+
+    - name: Automatic updates - never reboot automatically
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/52launchpad-unattended
+        mode: "0644"
+        content: |
+          // Managed by Launchpad (role: hardening, tag: auto_updates). Reboots happen in a downtime window only.
+          Unattended-Upgrade::Automatic-Reboot "false";
+
+# --------------------------------------------------------------------------- file permissions
+- name: File permissions
+  tags: [files]
+  when: "'app' in lp_roles"
+  block:
+    - name: Files - find the sites' config files and private folders
+      ansible.builtin.find:
+        paths: "{{ lp_bench_path }}/sites"
+        patterns: ["site_config.json"]
+        recurse: true
+        depth: 2
+      register: lp_site_configs
+
+    - name: Files - site_config.json readable by the bench user only (it holds the database password)
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        mode: "0600"
+      loop: "{{ lp_site_configs.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Files - private files not readable by other users
+      ansible.builtin.file:
+        path: "{{ item.path | dirname }}/private"
+        mode: "o-rwx"
+        state: directory
+      loop: "{{ lp_site_configs.files }}"
+      loop_control:
+        label: "{{ item.path | dirname }}/private"
+
+# --------------------------------------------------------------------------- Frappe settings
+# Through bench as the bench user, on the primary app server only (one database per site). Tags sit on each
+# task, not the block: a block's tags are inherited by every task in it.
+- name: Frappe - developer mode and tests off
+  tags: [frappe_dev]
+  when: "'app' in lp_roles and lp_primary_app | default(true) | bool and not ansible_check_mode"
+  become: true
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: "{{ ['bench'] + item }}"
+    chdir: "{{ lp_bench_path }}"
+  loop:
+    - [set-config, -g, developer_mode, "0"]
+    - [--site, "{{ lp_site_name }}", set-config, developer_mode, "0"]
+    - [--site, "{{ lp_site_name }}", set-config, allow_tests, "false"]
+  changed_when: true
+
+- name: Frappe - System Settings
+  when: "'app' in lp_roles and lp_primary_app | default(true) | bool and not ansible_check_mode"
+  become: true
+  become_user: "{{ lp_bench_user }}"
+  block:
+    - name: Frappe - login lockout, password policy, session expiry
+      tags: [frappe_login]
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", execute, frappe.db.set_single_value, --args, "{{ item }}"]
+        chdir: "{{ lp_bench_path }}"
+      loop:
+        - "['System Settings', 'allow_consecutive_login_attempts', 5]"
+        - "['System Settings', 'allow_login_after_fail', 300]"
+        - "['System Settings', 'enable_password_policy', 1]"
+        - "['System Settings', 'minimum_password_score', '2']"
+        - "['System Settings', 'session_expiry', '12:00']"
+      changed_when: true
+
+    - name: Frappe - two-factor login for System Managers (they set it up at their next login)
+      tags: [frappe_2fa]
+      when: lp_hardening_profile != 'install'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", execute, "{{ item.method }}", --args, "{{ item.args }}"]
+        chdir: "{{ lp_bench_path }}"
+      loop:
+        - { method: frappe.db.set_single_value, args: "['System Settings', 'enable_two_factor_auth', 1]" }
+        - { method: frappe.db.set_value, args: "['Role', 'System Manager', 'two_factor_auth', 1]" }
+      changed_when: true
+
+    - name: Frappe - disable public signup
+      tags: [frappe_signup]
+      when: lp_hardening_profile != 'install'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", execute, frappe.db.set_single_value, --args, "['Website Settings', 'disable_signup', 1]"]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Frappe - encrypt backups (the key stays in site_config.json; keep it with the credentials)
+      tags: [frappe_backup_encryption]
+      when: lp_hardening_profile != 'install'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", execute, frappe.db.set_single_value, --args, "['System Settings', 'encrypt_backup', 1]"]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Frappe - clear the cache so the settings apply
+      tags: [frappe_login, frappe_2fa, frappe_signup, frappe_backup_encryption]
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", clear-cache]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: false
+
+# --------------------------------------------------------------------------- nginx
+# server_tokens and ssl_protocols live in nginx.conf's http block on Ubuntu, so they are edited there (a
+# second copy in conf.d would be a duplicate directive). Headers go in conf.d (add_header may repeat).
+- name: Nginx
+  tags: [nginx]
+  block:
+    - name: Nginx - installed?
+      ansible.builtin.stat:
+        path: /etc/nginx/nginx.conf
+      register: lp_nginx
+
+    - name: Nginx - hide the version and refuse TLS 1.0/1.1 (nginx.conf)
+      when: lp_nginx.stat.exists
+      ansible.builtin.lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        insertafter: "^http \\{"
+        backup: true
+      loop:
+        - { regexp: "^\\s*#?\\s*server_tokens\\s", line: "\tserver_tokens off;" }
+        - { regexp: "^\\s*ssl_protocols\\s", line: "\tssl_protocols TLSv1.2 TLSv1.3;" }
+      register: lp_nginx_main
+
+    - name: Nginx - security headers (http level; used where a server block sets none of its own)
+      when: lp_nginx.stat.exists
+      ansible.builtin.copy:
+        dest: /etc/nginx/conf.d/launchpad-hardening.conf
+        mode: "0644"
+        content: |
+          # Managed by Launchpad (role: hardening, tag: nginx)
+          add_header X-Content-Type-Options "nosniff" always;
+          add_header X-Frame-Options "SAMEORIGIN" always;
+          add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+          {% if lp_ssl_enabled | default(true) | bool %}
+          add_header Strict-Transport-Security "max-age=31536000" always;
+          {% endif %}
+      register: lp_nginx_conf
+
+    - name: Nginx - test and reload
+      when: (lp_nginx_main is changed or lp_nginx_conf is changed) and not ansible_check_mode
+      block:
+        - name: Nginx - test the configuration (nginx -t)
+          ansible.builtin.command: nginx -t
+          changed_when: false
+
+        - name: Nginx - reload
+          ansible.builtin.systemd_service:
+            name: nginx
+            state: reloaded
+      rescue:
+        - name: Nginx - the test failed, put nginx.conf back
+          when: item.backup is defined
+          ansible.builtin.copy:
+            src: "{{ item.backup }}"
+            dest: /etc/nginx/nginx.conf
+            remote_src: true
+            mode: "0644"
+          loop: "{{ lp_nginx_main.results | default([]) }}"
+          loop_control:
+            label: "{{ item.backup | default('-') }}"
+
+        - name: Nginx - and remove the headers file
+          ansible.builtin.file:
+            path: /etc/nginx/conf.d/launchpad-hardening.conf
+            state: absent
+
+        - name: Nginx - stop here
+          ansible.builtin.fail:
+            msg: nginx -t failed with the hardening settings, so they were taken out again. Check the site's nginx config for a conflicting directive.

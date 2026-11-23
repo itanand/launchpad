@@ -69,6 +69,8 @@
   vars:
     lp_tier: 2
   roles:
+    # Phase 19B: baseline hardening. The Frappe changes users notice (2FA, signup, backup encryption) are left out.
+    - { role: hardening, tags: [hardening], vars: { lp_hardening_profile: install } }
     - { role: monitoring, tags: [monitoring] }
   post_tasks:
     - name: Installed versions

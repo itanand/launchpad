@@ -1,0 +1,19 @@
+# Defaults for the hardening role. Launchpad passes the real values (see tasks/main.yml).
+lp_ssh_user: "{{ ansible_user | default('ubuntu') }}"
+lp_roles: []
+lp_private_ip: ""
+lp_tier: 1
+lp_production: false
+# Non-production servers only: on = unattended security upgrades (no automatic reboot), off = none.
+lp_auto_updates: "on"
+lp_app_private_ips: []
+lp_monitoring_allow_from: []
+lp_site_name: ""
+lp_ssl_enabled: true
+lp_bench_user: frappe
+lp_bench_path: /home/frappe/frappe-bench
+# The MariaDB config file holding bind-address (from versions.yml for this Ubuntu release).
+lp_mariadb_config: "{{ lp_v.mariadb.config_file | default('') }}"
+# fix: every tag Launchpad was asked for. install: part of a new install, so the Frappe changes that users
+# notice (two-factor login, signup, backup encryption) are left for the engineer to choose.
+lp_hardening_profile: fix

@@ -43,3 +43,5 @@ class RunSummary(BaseModel):
 class RunOut(RunSummary):
     result: dict | None
     steps: list[RunStepOut]
+    # Security plans/runs (Phase 19): hardening tags, patch scope, downtime window. Never holds secrets.
+    params: dict | None = None

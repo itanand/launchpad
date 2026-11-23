@@ -187,6 +187,7 @@ class Report(BaseModel):
     samples: list[dict] = Field(default_factory=list, max_length=100)
     errors: list[str] = Field(default_factory=list, max_length=50)
     frappe: dict | None = None  # Frappe probe result (primary app server, every probe interval)
+    security: dict | None = None  # Phase 19D: hourly security facts (root timer), sent when they change
 
 
 def _clean_services(raw: dict) -> dict:
@@ -228,11 +229,19 @@ def ingest(db: Session, agent: MonitoringAgent, body: dict, ip: str | None = Non
             frappe_monitoring.ingest(db, agent, report.frappe)
         except ValueError as exc:
             frappe_note = str(exc)[:300]
+    security_note = None
+    if report.security is not None:
+        from app.services import security_monitor  # noqa: PLC0415
+
+        try:
+            security_monitor.ingest(db, agent, report.security, now)
+        except (ValueError, TypeError, KeyError) as exc:
+            security_note = f"security facts rejected: {str(exc)[:200]}"
     agent.last_heartbeat_at = now
     agent.agent_version = report.agent_version or agent.agent_version
     agent.reported_hostname = report.hostname or agent.reported_hostname
     agent.last_ip = ip
-    notes = list(report.errors) + ([f"{rejected} sample(s) rejected"] if rejected else []) + ([frappe_note] if frappe_note else [])
+    notes = list(report.errors) + ([f"{rejected} sample(s) rejected"] if rejected else []) + ([frappe_note] if frappe_note else []) + ([security_note] if security_note else [])
     agent.last_error = "; ".join(notes)[:1000] or None
     cid = _client_id(agent.server)
     return {"accepted": accepted, "rejected": rejected, "interval_seconds": config(db, cid)["interval_seconds"],

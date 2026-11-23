@@ -39,6 +39,7 @@ import type {
   OptimizationReport,
   ReportListItem,
   SecurityOverviewRow,
+  DeploymentSecurity,
   Run,
   RunSummary,
   ServerFrappe,
@@ -126,6 +127,12 @@ export const securityApi = {
   startScan: (deploymentId: string) => api<Run>(`/deployments/${deploymentId}/security-scan`, { method: "POST" }),
   reportUrl: (runId: string, format: "md" | "pdf", customer = false) =>
     `/api/runs/${runId}/security-report.${format}${customer ? "?customer=true" : ""}`,
+  forDeployment: (deploymentId: string) => api<DeploymentSecurity>(`/deployments/${deploymentId}/security`),
+  hardenPlan: (deploymentId: string, tags: string[]) => api<Run>(`/deployments/${deploymentId}/harden-plan`, json("POST", { tags })),
+  patchPlan: (deploymentId: string, scope: "security" | "all", allowReboot = true) =>
+    api<Run>(`/deployments/${deploymentId}/patch-plan`, json("POST", { scope, allow_reboot: allowReboot })),
+  approve: (planRunId: string, window?: { window_start: string; window_minutes: number }) =>
+    api<Run>(`/security/runs/${planRunId}/approve`, json("POST", window ?? {})),
 };
 
 export const reportsApi = {
