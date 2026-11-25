@@ -556,3 +556,73 @@ Manual (throwaway Ubuntu 24.04 VM with a public IP and a few DNS names pointing 
    the incident resolves. The Monitoring page shows the Hosted apps card; the monthly report has "Hosted apps".
 9. Remove an app with "also delete add-on data": containers, images, volumes, Caddy file and certificates gone.
 
+
+## Phase 14 — Field sign-off record
+
+Phase 14 adds no code. It runs the "Done when" checks above on real, throwaway servers, in the rounds of
+[launch-testing.md](launch-testing.md), and records the result here. Fixes go in as small commits, one role or
+file at a time, and the round is run again.
+
+How to record a result: tick the box, then add a line `YYYY-MM-DD, <who>: <what was run> → <result>; run <id>`.
+Failures get a line too, with the fix commit once there is one.
+
+### 14.1 Terraform (rounds 2, 11, 12)
+- [ ] `terraform validate` for aws, azure and gcp
+  - 2026-11-17, Claude: `docker compose exec worker sh /terraform/validate.sh` on the Launchpad host → passed
+    for aws, azure and gcp, fmt clean (commit 796b99f). Run it again after any change under `terraform/`.
+- [ ] Tier 1 stack applied, used for an install, destroyed (AWS)
+- [ ] Tier 2 stack applied, used for an install, destroyed (AWS)
+- [ ] Tier 1 stack applied and destroyed on Azure and on GCP
+- [ ] After every destroy, the cloud console shows no instances, disks, IPs or networks left behind
+
+Steps: Phase 13 manual steps 2–9 above. Record the stack name, the plan and apply run IDs, and the time
+the console was checked.
+
+### 14.2 Tier 1 three times, second run a no-op (rounds 3, 4)
+- [ ] Install 1 on a fresh VM (verification all green)
+  - 2026-11-19: erplaunchpadtesting.8848digital.com Tier 1 install succeeded and verified, after the
+    nginx_ssl fixes 511cf55, e858891 and 6632358. It counts as install 1 only if it ran from the UI on a fresh VM;
+    otherwise repeat it.
+- [ ] Install 2 on a fresh VM
+- [ ] Install 3 on a fresh VM
+- [ ] Second install on the same server: "Already up to date" (`noop`)
+
+Steps: Phase 4 "Still to do" 1–4. Destroy and re-apply the stack between installs so each VM is fresh.
+
+### 14.3 Backup to S3 and a restore test (round 6)
+- [ ] The install's Backups step leaves files under `s3://<bucket>/<client>/<site>/<date>/`
+- [ ] The Backup health card shows the backup as offsite and verified
+- [ ] A restore test passes (all `rt_*` checks green) and the live site is unchanged afterwards
+
+Steps: Phase 5 manual 1, then Phase 10 backup intelligence manual steps. Record the bucket and prefix,
+not the keys.
+
+### 14.4 A deliberately broken run, fixed and resumed (round 5)
+- [ ] Break one step on purpose (for example stop MariaDB, or point a custom app at a branch that doesn't exist)
+- [ ] The run stops at that step and shows the log excerpt and a suggested fix
+- [ ] After the fix, **Resume** continues from the failed step; earlier steps show as skipped
+
+Steps: Phase 5 manual "broken run". Record both run IDs.
+
+### 14.5 Tier 2 and Tier 3 (rounds 8, 9)
+- [ ] Tier 2: installed, verified (MariaDB on the private IP only, 3306 closed to the world), report downloaded
+- [ ] Tier 3 with two app servers: installed, verified (NFS sites directory, one scheduler, sticky socket.io),
+      report downloaded
+
+Steps: Phase 6 manual steps.
+
+### 14.6 Monitoring and alerts on three servers (round 7)
+- [ ] Three servers report to one dashboard with correct CPU, RAM and disk figures (compare with `top`/`df`)
+- [ ] An email alert and a Slack alert arrive for a real incident (for example fill the disk past the threshold)
+- [ ] The incident resolves when the condition clears
+
+Needs launch-testing step 0.4 first: SMTP details and a Slack webhook for a test channel in **Settings**.
+
+### 14.7 Existing setup (round 10)
+- [ ] A Frappe bench installed by hand (not by Launchpad) is registered as an existing setup
+- [ ] The read-only scan finds the bench, sites, versions and ports
+- [ ] The agent-only install (plan → approval → execute) reports from that server
+
+Steps: docs/existing-setups.md.
+
+When every box in 14.1–14.7 is ticked, tick the Phase 14 items in CLAUDE.md.
