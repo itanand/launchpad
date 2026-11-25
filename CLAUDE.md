@@ -119,6 +119,28 @@ resuming from the failed step.
 
 ## Phase plan
 
+### Status (updated 2026-11-25)
+
+| Phase | Built | Live on launchpad.8848digital.com | Real-server "Done when" |
+|---|---|---|---|
+| 1–3 Foundation, wizard, preflight | done | yes | done |
+| 4 Tier 1 end to end | done | yes | partly: one Tier 1 install 2026-11-19; three in a row still to do (Phase 14) |
+| 5 Verification, history, reports | done | yes | test backup to S3 still to do (Phase 14) |
+| 6 Tier 2 and Tier 3 | done | yes | to do (Phase 14) |
+| 7–9 Sizing, cloud costs, optimisation | done | yes | done |
+| 10 Operations intelligence | done (second bench on client-built servers: not yet) | yes | to do (Phase 14) |
+| 11 AI investigation | done | yes | real API run still to do |
+| 12 Multi-cloud operations | done | yes | report for a real environment still to do |
+| 13 Terraform | done | yes | `terraform validate` passed 2026-11-17; applies still to do (Phase 14) |
+| 14 Field sign-off | runbook and record in docs/test-plan.md | n/a | not started: needs throwaway VMs, accounts, S3, SMTP and Slack |
+| 15 Site migration | done | yes, 2026-11-25 (d1807c9) | to do |
+| 16 Day-2 operations | done | yes, 2026-11-25 (d1807c9) | to do |
+| 17 Access and accounts | not started | | |
+| 18 App hosting | done | yes, 2026-11-23 | to do |
+| 19 Security | done (npm and GitHub advisories, Frappe patches via Phase 16: still to do) | yes, 2026-11-23 | to do |
+
+Phases 15 and 16 are on branch `feat/phase-14-16` (from `vercel-clone`), not merged yet.
+
 ### Phase 1 — Foundation
 - [x] Monorepo skeleton matching the folder structure above
 - [x] Docker Compose: frontend, backend, postgres, redis, celery worker
@@ -386,7 +408,8 @@ Launchpad built (or an existing setup Launchpad scanned).
 - [x] Cutover checklist: maintenance mode on the source, final delta backup, DNS switch, SSL; rollback steps.
 - [x] Migration report in the handover report.
 
-(Built 2026-11-25 and unit-tested with a fake Ansible run, see docs/decisions.md D28. Not yet run against real VMs:
+(Built 2026-11-25 and unit-tested with a fake Ansible run, see docs/decisions.md D28. Deployed to the Launchpad host
+2026-11-25 (d1807c9, ddea940). Not yet run against real VMs:
 the "Done when" below is still to do. See docs/test-plan.md.)
 
 **Done when:** a test site with real-sized data on one VM is migrated to a Launchpad Tier 1 setup on
@@ -407,7 +430,8 @@ Goal: routine changes after go-live, through the same plan -> approval -> execut
 
 (Built 2026-11-25 and unit-tested with fake Ansible runs, see docs/decisions.md D29. Major upgrades are blue/green
 migrations onto a bench of the new version, with a trial on a non-production copy first; second benches are for Launchpad
-Tier 1 hosts. Not yet run against a real VM: the "Done when" below is still to do. See docs/test-plan.md.)
+Tier 1 hosts. Deployed to the Launchpad host 2026-11-25 (d1807c9). Not yet run against a real VM: the "Done when" below is
+still to do. See docs/test-plan.md.)
 
 **Done when:** on a test VM, an app is added, a minor update and a major upgrade complete (each with a
 backup and a working rollback), and a second bench runs next to the first.
@@ -521,7 +545,7 @@ branch `vercel-clone`.)
 - [x] Non-production: automatic security updates (unattended-upgrades) allowed, per client setting.
 - [x] Tier 3 with several app servers: patch one app server at a time and verify before the next.
 - [ ] Frappe/ERPNext patch releases use Phase 16's update flow (backup first, rollback on failure).
-      (Waits for Phase 16.)
+      (Phase 16's update flow exists since 2026-11-25; wiring patch runs to it is still to do.)
 
 ### 19D — Continuous security monitoring
 - [x] Agent reports security facts hourly: pending security updates, reboot required, listening ports,
