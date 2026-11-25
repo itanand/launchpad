@@ -1,0 +1,20 @@
+# Install the migration scripts and what they need (root). Idempotent.
+- name: "{{ lp_mig_prefix }} - install rsync and boto3"
+  ansible.builtin.apt:
+    name: [rsync, python3-boto3]
+    state: present
+
+- name: "{{ lp_mig_prefix }} - create the Launchpad scripts directory"
+  ansible.builtin.file:
+    path: /usr/local/lib/launchpad
+    state: directory
+    mode: "0755"
+
+- name: "{{ lp_mig_prefix }} - install the migration scripts"
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/lib/launchpad/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [lp_migrate.py, lp_site_facts.py]

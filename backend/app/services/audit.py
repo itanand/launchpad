@@ -68,6 +68,9 @@ class AuditAction:
     HOSTING_ACTION = "hosting.action"
     HOSTING_WEBHOOK = "hosting.webhook"
     HOSTING_KEY_CREATED = "hosting.deploy_key_created"
+    MIGRATION_CREATED = "migration.created"
+    MIGRATION_UPDATED = "migration.updated"
+    MIGRATION_DELETED = "migration.deleted"
 
 
 def record(

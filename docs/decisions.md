@@ -812,3 +812,44 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
 - Dashboard card (weakest five), score history on the deployment, Security section in the monthly report
   (last scan per site and change, critical/high findings, updates waiting, patch and hardening runs, security
   incidents) with recommendations.
+
+### D28. Site migration onto Launchpad (Phase 15, 2026-11-25)
+
+- **Record**: `SiteMigration` per site (table `site_migrations`): target deployment + site, source (`setup`: another
+  setup of the same client, Launchpad-built or existing; `s3`: backup files the client put in their own bucket),
+  transfer (`direct` or `s3`), status, the last check, cutover ticks. Its runs are Runs on the target deployment with
+  `params.migration_id`: `migration_check`, `migration`, `migration_rollback`. They are exclusive with installs, restore
+  tests, hardening and patches on the source and the target.
+- **The check is the plan**: a dry run of a restore proves nothing (same reasoning as the restore test, D20), so the
+  plan is a read-only compatibility check: `lp_site_facts.py` runs inside each bench (installed apps and versions,
+  bench apps, record counts of key DocTypes, file counts, database size, free disk, scheduler/maintenance state).
+  Approval refers to a successful check under 24 hours old with no blockers, the newest one of the migration.
+- **Blockers**: target site missing or not opening; a downgrade of Frappe or an app's major version; more than one
+  major version up; an app on the source site that the target bench doesn't have; not enough disk (dump x 2.5 + 2 GB
+  on the bench disk, x 1.5 + 1 GB for MariaDB). One major version up is a warning here (Phase 16 adds the trial rule).
+- **Trial, then final**: from a running setup, the first approved migration is a trial (the source keeps running).
+  The final migration (only after a successful trial) puts the source in maintenance mode and pauses its scheduler
+  before the backup, so record counts must then match exactly; in a trial a difference is a warning.
+- **Transfer never touches Launchpad's disk**. `direct`: Launchpad generates a fresh ed25519 key per run; the source's
+  bench user authorises it with `from="<target IPs>",restrict`; the target pulls with rsync over SSH; the key line and
+  the staged copies are removed at the end (also when the run fails). `s3`: the source uploads to
+  `s3://<bucket>/<client>/migrations/<id>/` (or the given prefix); the target downloads. Keys are the migration's own
+  (Secrets of kind `other`, client-wide, named `migration:<id>:...`, so they never collide with a deployment's backup
+  keys) or the target's backup keys.
+- **Integrity**: sizes and SHA-256 of every file are recorded on the source and verified on the target before
+  anything changes there; archive member counts are compared with the files present after the restore.
+- **Restore**: the target site is backed up first (rollback point), set to maintenance mode, the source's
+  `encryption_key` and `backup_encryption_key` are copied from the site config backup (so encrypted fields and
+  encrypted backups stay readable), then `bench restore --force` with public and private files, `bench migrate`,
+  `bench build`, clear cache, scheduler on, maintenance off, `bench restart`. The root password and keys are only in
+  `no_log` tasks. The target's own `site_config.json` (database name and password) stays.
+- **Post-migration checks**: checksums, restore, versions, record counts per key DocType, public/private file
+  counts, scheduler on, maintenance off, all bench processes RUNNING; a verification run (site, HTTPS, login)
+  is queued for Launchpad-built targets.
+- **Rollback** (approved like a restore test: starting it records the approval; admin on production): source out of
+  maintenance mode with its scheduler resumed, target into maintenance mode. DNS is the engineer's step, with a DNS
+  check on the migration page. The source keeps all data up to the final backup.
+- **Cutover checklist**: trial, users told, final migration, checks (automatic, from the runs), sign-in test, DNS,
+  SSL, handover note (ticked by people, audited). The migration and its checks are in the handover report.
+- **Existing setups as target**: allowed once scanned, if the engineer enters the MariaDB root password (stored
+  encrypted as the deployment's `mariadb_root_password`).

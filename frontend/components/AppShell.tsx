@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Building2, CalendarRange, ChevronRight, Cloud, Globe, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, Users, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, ShieldHalf, X } from "lucide-react";
+import { ArrowRightLeft, Bell, Building2, CalendarRange, ChevronRight, Cloud, Globe, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, Users, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, ShieldHalf, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -26,6 +26,7 @@ const GROUPS: { label: string | null; items: NavItem[]; admin?: boolean }[] = [
   { label: "Deploy", items: [
     { href: "/deployments", label: "Deployments", icon: Rocket },
     { href: "/existing", label: "Existing setups", icon: Eye },
+    { href: "/migrations", label: "Migrations", icon: ArrowRightLeft },
     { href: "/hosting", label: "App hosting", icon: Globe },
     { href: "/runs", label: "Runs", icon: PlayCircle },
   ] },

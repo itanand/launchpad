@@ -33,7 +33,8 @@ PLAN_KINDS = {"harden": RunKind.harden_plan, "patch": RunKind.patch_plan}
 RUN_FOR_PLAN = {RunKind.harden_plan: RunKind.harden, RunKind.patch_plan: RunKind.patch}
 OP_KINDS = (RunKind.harden_plan, RunKind.harden, RunKind.patch_plan, RunKind.patch)
 # Changes that restart services or the server: never at the same time as an install or another change.
-CHANGING = (RunKind.plan, RunKind.execute, RunKind.restore_test, RunKind.harden, RunKind.patch)
+CHANGING = (RunKind.plan, RunKind.execute, RunKind.restore_test, RunKind.harden, RunKind.patch, RunKind.migration,
+            RunKind.migration_rollback)
 
 PLAN_TASK = "Launchpad patch plan"
 RESULT_TASK = "Launchpad patch result"

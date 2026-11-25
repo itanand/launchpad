@@ -376,14 +376,17 @@ docs/test-plan.md.
 Goal: move a client's existing site, with all its data, from wherever it runs now onto a setup
 Launchpad built (or an existing setup Launchpad scanned).
 
-- [ ] Migration record per site: source (an existing setup or uploaded backup files), target deployment.
-- [ ] Compatibility check: Frappe/ERPNext/app versions and custom apps on source vs target, with clear blockers.
-- [ ] Take a fresh backup on the source (database + public/private files) through a tested role; checksums.
-- [ ] Transfer to the target (direct between servers, or through the client's S3), never through Launchpad's own disk.
-- [ ] Restore on the target, run `bench migrate`, rebuild assets; plan -> recorded approval -> execute.
-- [ ] Post-migration checks: record counts on key doctypes, files present, login, scheduler, workers.
-- [ ] Cutover checklist: maintenance mode on the source, final delta backup, DNS switch, SSL; rollback steps.
-- [ ] Migration report in the handover report.
+- [x] Migration record per site: source (an existing setup or uploaded backup files), target deployment.
+- [x] Compatibility check: Frappe/ERPNext/app versions and custom apps on source vs target, with clear blockers.
+- [x] Take a fresh backup on the source (database + public/private files) through a tested role; checksums.
+- [x] Transfer to the target (direct between servers, or through the client's S3), never through Launchpad's own disk.
+- [x] Restore on the target, run `bench migrate`, rebuild assets; plan -> recorded approval -> execute.
+- [x] Post-migration checks: record counts on key doctypes, files present, login, scheduler, workers.
+- [x] Cutover checklist: maintenance mode on the source, final delta backup, DNS switch, SSL; rollback steps.
+- [x] Migration report in the handover report.
+
+(Built 2026-11-25 and unit-tested with a fake Ansible run, see docs/decisions.md D28. Not yet run against real VMs:
+the "Done when" below is still to do. See docs/test-plan.md.)
 
 **Done when:** a test site with real-sized data on one VM is migrated to a Launchpad Tier 1 setup on
 another VM, the checks match, and a rollback to the source works.

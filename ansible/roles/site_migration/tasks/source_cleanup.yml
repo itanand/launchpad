@@ -1,0 +1,14 @@
+# Always runs after a migration on the source: remove the temporary key and the staged copies.
+# (The backup files themselves stay in the site's private/backups, pruned by the normal retention.)
+- name: Cleanup - remove the temporary transfer key on the source
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.lineinfile:
+    path: "{{ lp_bench_path | dirname }}/.ssh/authorized_keys"
+    regexp: "launchpad-migration-{{ lp_mig_token }}$"
+    state: absent
+  failed_when: false
+
+- name: Cleanup - remove the staged backup on the source
+  ansible.builtin.file:
+    path: "{{ lp_mig_staging }}"
+    state: absent

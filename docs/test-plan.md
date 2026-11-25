@@ -626,3 +626,40 @@ Needs launch-testing step 0.4 first: SMTP details and a Slack webhook for a test
 Steps: docs/existing-setups.md.
 
 When every box in 14.1–14.7 is ticked, tick the Phase 14 items in CLAUDE.md.
+
+## Phase 15 — Site migration onto Launchpad
+
+Automated (`backend/tests/test_phase15_migration.py`, fake Ansible runs of `migration.yml`):
+- [x] Playbook order (source backup, target, source cleanup), abort on a failed source backup, role files present;
+      root password and keys only in `no_log` tasks; staged dump removed in `always`; key restricted to target IPs
+- [x] `lp_migrate.py`: backup file kinds, checksum and missing-file verification
+- [x] Create: same client only, not the same site, target installed, target site exists; S3 source needs the
+      declared version, a prefix and keys; root password needed when Launchpad doesn't hold it
+- [x] Check: downgrade, missing app, two majors up and disk are blockers; one major up is a warning; blocked checks
+      can't be approved
+- [x] Trial -> final: final refused before a trial; trial with direct transfer (fresh key, target IPs, source
+      address), secrets masked in every log, all checks pass, verification queued; final with a count mismatch
+      fails; final with matching counts -> migrated, checklist auto items ticked; handover report section
+- [x] Failure stops at the failing step (later steps skipped); checksum mismatch fails the transfer step
+- [x] Approval: newer check wins, production needs an admin, checks older than 24 h refused, approval audited
+      with the plan and production flag; execute refuses without an approval
+- [x] Rollback: refused before any migration; source out of maintenance, target in maintenance, status rolled_back
+- [x] S3 source with the migration's own keys: stored client-wide (no clash with backup keys), never returned or
+      logged; counts check skipped; no final/rollback for S3 sources
+- [x] Cutover ticks (manual only, audited), DNS check; exclusive with a running install; delete removes own keys
+
+Manual (two throwaway VMs; the phase "Done when"):
+1. VM A: a Frappe v15 site with real-sized data (for example restore a large demo backup, or generate a few
+   thousand invoices with a script), installed by hand. Add it as an existing setup and scan it.
+2. VM B: a Launchpad Tier 1 v15 install for the same client.
+3. **Migrations -> New migration**: target VM B, source VM A, server to server. Run the check: no blockers;
+   both sides' versions, apps and counts shown.
+4. Approve the trial. Watch the steps. Expect all checks to pass and the verification run green. Sign in on VM B
+   with a user from VM A (passwords came with the data). Open a document with an attachment (private file).
+5. Check again, approve the final migration. Expect VM A in maintenance mode, counts equal.
+6. Tick the manual cutover items; point DNS to VM B, then use **Check DNS**.
+7. Rollback: point DNS back, **Roll back to the source**. Expect VM A serving again (maintenance off,
+   scheduler resumed) and VM B in maintenance mode.
+8. Repeat 3-4 with transfer through S3 (a test bucket), then with an S3 source (upload a backup set by hand).
+9. On VM A: `grep launchpad-migration ~frappe/.ssh/authorized_keys` finds nothing; no `lp-migration-*`
+   directories remain on either VM.

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, AlertTriangle, ArrowRight, BadgeCheck, Building2, Calculator, CheckCircle2, DatabaseBackup, DollarSign, FileText, GitBranch, HeartPulse, PlayCircle, Plus, Radar, Rocket, RotateCw, Server, Settings, ShieldCheck, TrendingDown, XCircle } from "lucide-react";
+import { Activity, ArrowRightLeft, AlertTriangle, ArrowRight, BadgeCheck, Building2, Calculator, CheckCircle2, DatabaseBackup, DollarSign, FileText, GitBranch, HeartPulse, PlayCircle, Plus, Radar, Rocket, RotateCw, Server, Settings, ShieldCheck, TrendingDown, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -30,6 +30,9 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   patch: { label: "Patches", icon: ShieldCheck },
   app_deploy: { label: "App deploy", icon: Rocket },
   app_action: { label: "App action", icon: Rocket },
+  migration_check: { label: "Migration check", icon: ArrowRightLeft },
+  migration: { label: "Migration", icon: ArrowRightLeft },
+  migration_rollback: { label: "Migration rollback", icon: ArrowRightLeft },
 };
 
 const ATTENTION = {

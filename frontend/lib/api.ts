@@ -52,6 +52,10 @@ import type {
   HostedAppSummary,
   HostingMeta,
   HostingSetup,
+  MigrationChecklistItem,
+  MigrationDetail,
+  MigrationDns,
+  MigrationSummary,
 } from "./types";
 
 export const SESSION_COOKIE = "launchpad_session";
@@ -343,4 +347,21 @@ export const iacApi = {
   logUrl: (runId: string) => `/api/infra/runs/${runId}/log`,
   zipUrl: (id: string) => `/api/infra/stacks/${id}/terraform.zip`,
   deploymentPrefill: (id: string) => api<{ client_id: string; name: string; infra_stack_id: string; data: Record<string, unknown> }>(`/infra/stacks/${id}/deployment-prefill`),
+};
+
+export const migrationsApi = {
+  list: (params?: { client_id?: string; deployment_id?: string }) => {
+    const q = new URLSearchParams(Object.entries(params ?? {}).filter(([, v]) => v) as [string, string][]);
+    return api<MigrationSummary[]>(`/migrations${q.size ? `?${q}` : ""}`);
+  },
+  get: (id: string) => api<MigrationDetail>(`/migrations/${id}`),
+  create: (data: unknown) => api<MigrationDetail>("/migrations", json("POST", data)),
+  remove: (id: string) => api<void>(`/migrations/${id}`, { method: "DELETE" }),
+  check: (id: string) => api<Run>(`/migrations/${id}/check`, { method: "POST" }),
+  approve: (id: string, checkRunId: string, final: boolean) =>
+    api<Run>(`/migrations/${id}/approve`, json("POST", { check_run_id: checkRunId, final })),
+  rollback: (id: string, lockTarget = true) => api<Run>(`/migrations/${id}/rollback`, json("POST", { lock_target: lockTarget })),
+  tick: (id: string, item: string, done: boolean, note?: string) =>
+    api<MigrationChecklistItem[]>(`/migrations/${id}/cutover`, json("POST", { item, done, note: note ?? null })),
+  dns: (id: string) => api<MigrationDns>(`/migrations/${id}/dns`),
 };

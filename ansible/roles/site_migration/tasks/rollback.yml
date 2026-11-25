@@ -1,0 +1,31 @@
+# Roll a cut-over back to the source (runs only after a recorded approval).
+# Source: maintenance mode off and scheduler resumed, so it serves users again once DNS points back to it.
+# Target: maintenance mode on (when lp_mig_lock_target), so nobody keeps writing to the copy by mistake.
+- name: Rollback - bring the source back (maintenance off, scheduler resumed)
+  when: lp_mig_side == 'source'
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: "{{ ['bench', '--site', lp_site] + item }}"
+    chdir: "{{ lp_bench_path }}"
+  environment:
+    PATH: "{{ lp_bench_path | dirname }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  loop:
+    - [set-maintenance-mode, "off"]
+    - [scheduler, resume]
+  changed_when: true
+
+- name: Rollback - put the target in maintenance mode
+  when: lp_mig_side == 'target' and lp_mig_lock_target | default(true) | bool
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: [bench, --site, "{{ lp_site }}", set-maintenance-mode, "on"]
+    chdir: "{{ lp_bench_path }}"
+  environment:
+    PATH: "{{ lp_bench_path | dirname }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  changed_when: true
+
+- name: Rollback - site facts after the rollback
+  ansible.builtin.include_tasks: facts.yml
+  vars:
+    lp_mig_prefix: Rollback
+    lp_mig_stage: rolled_back

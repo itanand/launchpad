@@ -1,0 +1,85 @@
+# Source side of a migration: optional maintenance mode (final migration), a fresh backup with files and
+# checksums, the site facts at that moment, then hand-off: upload to the client's S3 bucket, or allow the target
+# to pull the files over SSH with a temporary key that only works from the target's IPs.
+#
+# Vars: lp_site, lp_bench_user, lp_bench_path, lp_mig_staging, lp_mig_final, lp_mig_transfer (direct|s3),
+#       lp_mig_s3* (s3), lp_mig_key_public, lp_mig_target_ips (direct).
+- name: Source - maintenance mode on and scheduler paused (final migration)
+  when: lp_mig_final | bool
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: [bench, --site, "{{ lp_site }}", "{{ item.0 }}", "{{ item.1 }}"]
+    chdir: "{{ lp_bench_path }}"
+  environment:
+    PATH: "{{ lp_bench_path | dirname }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  loop:
+    - [set-maintenance-mode, "on"]
+    - [scheduler, pause]
+  changed_when: true
+
+- name: Source - fresh backup with files and checksums
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_migrate.py]
+    stdin: "{{ {'action': 'backup', 'site': lp_site, 'bench_path': lp_bench_path, 'staging': lp_mig_staging} | to_json }}"
+  environment:
+    PATH: "{{ lp_bench_path | dirname }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  register: lp_mig_backup
+  changed_when: true
+  failed_when: false
+
+- name: Source - note the backup
+  ansible.builtin.set_fact:
+    lp_mig_manifest: "{{ (lp_mig_backup.stdout_lines | default([]) | select('match', '^\{') | list | last | default('{}')) | from_json }}"
+
+- name: Launchpad migration report
+  ansible.builtin.debug:
+    msg:
+      side: source
+      stage: backup
+      result: "{{ lp_mig_manifest }}"
+      err: "{{ (lp_mig_backup.stderr | default(''))[-400:] }}"
+
+- name: Source - stop if the backup failed
+  ansible.builtin.fail:
+    msg: "The backup on the source failed: {{ lp_mig_manifest.error | default(lp_mig_backup.stderr | default('no details')) }}"
+  when: not (lp_mig_manifest.ok | default(false) | bool)
+
+- name: Source - record counts at the moment of the backup
+  ansible.builtin.include_tasks: facts.yml
+  vars:
+    lp_mig_prefix: Source
+    lp_mig_stage: at_backup
+
+- name: Source - upload the backup to the client's S3 bucket
+  when: lp_mig_transfer == 's3'
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_migrate.py]
+    stdin: "{{ {'action': 's3_upload', 'staging': lp_mig_staging, 'files': lp_mig_manifest.files} | combine(lp_mig_s3) | to_json }}"
+  register: lp_mig_upload
+  changed_when: true
+  no_log: true
+
+- name: Source - S3 upload result
+  when: lp_mig_transfer == 's3'
+  ansible.builtin.debug:
+    msg: "{{ (lp_mig_upload.stdout_lines | default([]) | last) | default('') }}"
+
+- name: Source - let the target pull the backup (temporary key, target IPs only)
+  when: lp_mig_transfer == 'direct'
+  become_user: "{{ lp_bench_user }}"
+  block:
+    - name: Source - create ~/.ssh
+      ansible.builtin.file:
+        path: "{{ lp_bench_path | dirname }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: Source - authorize the temporary transfer key
+      ansible.builtin.lineinfile:
+        path: "{{ lp_bench_path | dirname }}/.ssh/authorized_keys"
+        line: 'from="{{ lp_mig_target_ips | join(",") }}",restrict {{ lp_mig_key_public }}'
+        regexp: "launchpad-migration-{{ lp_mig_token }}$"
+        create: true
+        mode: "0600"

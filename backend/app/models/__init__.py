@@ -9,6 +9,7 @@ from app.models.intake import Intake
 from app.models.iac import CloudAccount, InfraRun, InfraStack
 from app.models.integration import IntegrationSetting
 from app.models.frappe_monitoring import FrappeBackup, FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
+from app.models.migration import SiteMigration
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent, ServerMonthlyUsage
 from app.models.pricing import PriceCatalog
 from app.models.project import DEFAULT_STAGES, Project, ProjectStage
@@ -34,6 +35,7 @@ __all__ = [
     "HostingAppState",
     "HostingRelease",
     "ServerSecurityState",
+    "SiteMigration",
     "SiteCertificate",
     "AIFeedback",
     "AIInvestigation",

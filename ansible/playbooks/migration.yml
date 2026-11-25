@@ -1,0 +1,110 @@
+# Launchpad site migration (Phase 15, docs/decisions.md D28). backend/app/services/migration.py builds the
+# inventory and judges the results from the "Launchpad migration report" tasks.
+#
+# Inventory groups: source (the source's primary app server; absent when the backup comes from S3) and target
+# (the target's primary app server). Host vars: lp_mig_side, lp_site, lp_bench_user, lp_bench_path.
+#
+# lp_mig_mode=check    read-only: facts of both sites (versions, apps, counts, disk), or the S3 file list.
+# lp_mig_mode=migrate  only after a recorded approval: backup on the source (maintenance mode first when
+#                      lp_mig_final), transfer (direct: the target pulls with a temporary key; s3: through the
+#                      client's bucket), verify checksums, back up the target, restore, migrate, rebuild, checks.
+# lp_mig_mode=rollback only after a recorded approval: source back in service, target in maintenance mode.
+#
+# Extra vars (secrets marked *): lp_mig_mode, lp_mig_token, lp_mig_final, lp_mig_transfer, lp_mig_s3* (bucket,
+#   region, endpoint_url, prefix, access_key_id*, secret_access_key*), lp_mig_s3_names, lp_mig_key_private*,
+#   lp_mig_key_public, lp_mig_target_ips, lp_mig_source_address, lp_mig_source_port, lp_db_root_password*.
+
+- name: Launchpad migration - scripts
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install the migration scripts
+      ansible.builtin.include_role:
+        name: site_migration
+        tasks_from: scripts.yml
+      vars:
+        lp_mig_prefix: "{{ 'Check' if lp_mig_mode == 'check' else ('Rollback' if lp_mig_mode == 'rollback' else 'Source') }}"
+    - name: Staging directory for this run
+      ansible.builtin.set_fact:
+        lp_mig_staging: "{{ lp_bench_path | dirname }}/lp-migration-{{ lp_mig_token }}"
+
+- name: Launchpad migration - compatibility check (read-only)
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check - facts
+      when: lp_mig_mode == 'check'
+      ansible.builtin.include_role:
+        name: site_migration
+        tasks_from: facts.yml
+      vars:
+        lp_mig_prefix: Check
+        lp_mig_stage: check
+
+    - name: Check - backup files in S3
+      when: lp_mig_mode == 'check' and lp_mig_side == 'target' and lp_mig_transfer == 's3' and groups['source'] | default([]) | length == 0
+      ansible.builtin.include_role:
+        name: site_migration
+        tasks_from: s3_list.yml
+
+- name: Launchpad migration - source backup
+  hosts: source
+  become: true
+  gather_facts: false
+  any_errors_fatal: true   # no backup: nothing else runs
+  tasks:
+    - name: Source
+      when: lp_mig_mode == 'migrate'
+      block:
+        - name: Source
+          ansible.builtin.include_role:
+            name: site_migration
+            tasks_from: source.yml
+      rescue:
+        # The abort skips the cleanup play below, so clean up here before failing.
+        - name: Cleanup
+          ansible.builtin.include_role:
+            name: site_migration
+            tasks_from: source_cleanup.yml
+        - name: Source - failed
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('The source step failed') }}"
+
+- name: Launchpad migration - target
+  hosts: target
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Target
+      when: lp_mig_mode == 'migrate'
+      ansible.builtin.include_role:
+        name: site_migration
+        tasks_from: target.yml
+      vars:
+        lp_mig_manifest: "{{ hostvars[groups['source'][0]].lp_mig_manifest if groups['source'] | default([]) | length else {} }}"
+        lp_mig_source_staging: "{{ hostvars[groups['source'][0]].lp_mig_staging if groups['source'] | default([]) | length else '' }}"
+        lp_mig_source_user: "{{ hostvars[groups['source'][0]].lp_bench_user if groups['source'] | default([]) | length else '' }}"
+
+- name: Launchpad migration - source cleanup
+  hosts: source
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Cleanup
+      when: lp_mig_mode == 'migrate'
+      ansible.builtin.include_role:
+        name: site_migration
+        tasks_from: source_cleanup.yml
+
+- name: Launchpad migration - rollback
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Rollback
+      when: lp_mig_mode == 'rollback'
+      ansible.builtin.include_role:
+        name: site_migration
+        tasks_from: rollback.yml

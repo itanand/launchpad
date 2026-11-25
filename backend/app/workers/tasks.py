@@ -259,3 +259,21 @@ def hosting_run(run_id: str) -> str:
 def enqueue_hosting(run_id: uuid.UUID) -> str:
     """Queue an approved app run. Patched in tests."""
     return hosting_run.apply_async(args=[str(run_id)], retry=False).id
+
+
+@celery_app.task(name="launchpad.migration", acks_late=False)
+def migration_run(run_id: str) -> str:
+    """Site migration check, migration or rollback (Phase 15). Not acks_late: never restore twice unasked."""
+    from app.services import migration as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_migration(run_id: uuid.UUID, eta=None) -> str:
+    """Queue a migration run (an approved one may wait for a maintenance window: eta). Patched in tests."""
+    return migration_run.apply_async(args=[str(run_id)], eta=eta, retry=False).id

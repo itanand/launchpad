@@ -1,0 +1,31 @@
+# Read-only facts of the site and its bench (lp_site_facts.py), reported as "Launchpad migration report".
+# Vars: lp_mig_prefix (task name prefix), lp_mig_stage (report label), lp_site, lp_bench_user, lp_bench_path.
+- name: "{{ lp_mig_prefix }} - read the site facts ({{ lp_site }})"
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: ["{{ lp_bench_path }}/env/bin/python", /usr/local/lib/launchpad/lp_site_facts.py, "{{ lp_site }}"]
+    chdir: "{{ lp_bench_path }}/sites"
+  environment:
+    PATH: "{{ lp_bench_path | dirname }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  register: lp_mig_facts_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ lp_mig_prefix }} - free space where MariaDB keeps its data"
+  ansible.builtin.command:
+    argv: [df, --output=avail, -B1, /var/lib/mysql]
+  register: lp_mig_db_df
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Launchpad migration report
+  ansible.builtin.debug:
+    msg:
+      side: "{{ lp_mig_side }}"
+      stage: "{{ lp_mig_stage }}"
+      rc: "{{ lp_mig_facts_raw.rc | default(-1) }}"
+      facts: "{{ (lp_mig_facts_raw.stdout_lines | default([]) | select('match', '^\{') | list | last) | default('{}') }}"
+      err: "{{ (lp_mig_facts_raw.stderr | default(''))[-400:] }}"
+      db_free_bytes: "{{ (lp_mig_db_df.stdout_lines | default(['', '']) | last | trim) if lp_mig_db_df.rc | default(1) == 0 else '' }}"

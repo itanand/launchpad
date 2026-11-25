@@ -210,7 +210,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch" | "app_deploy" | "app_action";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch" | "app_deploy" | "app_action" | "migration_check" | "migration" | "migration_rollback";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -1401,4 +1401,95 @@ export interface AppInput {
   auto_deploy: boolean;
   previews_enabled: boolean;
   preview_domain: string | null;
+}
+
+/* ------------------------------------------------------------------ site migration (Phase 15) */
+
+export interface MigrationIssue { code: string; text: string }
+
+export interface MigrationSideBrief {
+  frappe_version: string | null;
+  apps: { app: string; version: string | null }[];
+  bench_apps: { app: string; version: string | null; branch?: string | null }[];
+  counts: Record<string, number>;
+  files: { public?: number; private?: number };
+  db_bytes: number | null;
+  disk_free_bytes: number | null;
+  scheduler_enabled: boolean | null;
+}
+
+export interface MigrationCheckResult {
+  blockers: MigrationIssue[];
+  warnings: MigrationIssue[];
+  notes: MigrationIssue[];
+  source: MigrationSideBrief;
+  target: MigrationSideBrief;
+  summary: { blockers: number; warnings: number; ok: boolean };
+  run_id?: string;
+  at?: string;
+}
+
+export interface MigrationSummary {
+  id: string;
+  name: string;
+  client_id: string;
+  client_name: string;
+  status: string;
+  status_label: string;
+  purpose: "migration" | "upgrade";
+  source_kind: "setup" | "s3";
+  transfer: "direct" | "s3";
+  source_deployment_id: string | null;
+  source_name: string;
+  source_site: string | null;
+  target_deployment_id: string;
+  target_name: string;
+  target_site: string;
+  target_frappe_version: string;
+  created_at: string;
+  updated_at: string;
+  production: boolean;
+}
+
+export interface MigrationChecklistItem {
+  id: string;
+  label: string;
+  automatic: boolean;
+  done: boolean;
+  by: string | null;
+  at: string | null;
+  note: string | null;
+}
+
+export interface MigrationRunRow {
+  id: string;
+  kind: "migration_check" | "migration" | "migration_rollback";
+  status: RunStatus;
+  created_at: string;
+  finished_at: string | null;
+  final: boolean;
+  summary: { blockers?: number; warnings?: number; ok?: boolean; pass?: number; fail?: number; warn?: number; passed?: boolean } | null;
+  error_summary: string | null;
+  approved_at: string | null;
+}
+
+export interface MigrationDetail extends MigrationSummary {
+  notes: string | null;
+  settings: { s3?: { bucket: string; region: string; endpoint_url: string; prefix: string; names: string[] } | null; declared?: { frappe_version: string; apps: string[] }; source_address?: string };
+  has_own_s3_keys: boolean;
+  check: MigrationCheckResult | null;
+  checklist: MigrationChecklistItem[];
+  rollback_plan: string[];
+  can_final: boolean;
+  can_rollback: boolean;
+  runs: MigrationRunRow[];
+}
+
+export interface MigrationDns {
+  site: string;
+  resolved: string[];
+  target_ips: string[];
+  source_ips: string[];
+  points_to_target: boolean;
+  points_to_source: boolean;
 }

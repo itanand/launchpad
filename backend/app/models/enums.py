@@ -53,6 +53,9 @@ class RunKind(str, enum.Enum):
     patch = "patch"  # Phase 19C: approved patch run, inside its downtime window on production
     app_deploy = "app_deploy"  # Phase 18: build and release (or roll back) a hosted app
     app_action = "app_action"  # Phase 18: restart / stop / start / logs / remove / add-ons of a hosted app
+    migration_check = "migration_check"  # Phase 15: read-only compatibility check of a site migration (its plan)
+    migration = "migration"  # Phase 15: approved migration: backup, transfer, restore, migrate, checks
+    migration_rollback = "migration_rollback"  # Phase 15: approved rollback: source back in service
 
 
 class RunStatus(str, enum.Enum):

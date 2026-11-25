@@ -1,0 +1,18 @@
+# Compatibility check of a backup in S3: list the files (read-only). Vars: lp_mig_s3*, lp_mig_s3_names.
+- name: Check - list the backup files in S3
+  become_user: "{{ lp_bench_user }}"
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_migrate.py]
+    stdin: "{{ {'action': 's3_list', 'names': lp_mig_s3_names | default([])} | combine(lp_mig_s3) | to_json }}"
+  register: lp_mig_s3_list
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Launchpad migration report
+  ansible.builtin.debug:
+    msg:
+      side: s3
+      stage: listed
+      result: "{{ (lp_mig_s3_list.stdout_lines | default([]) | last) | default('{}') }}"
+      err: "{{ (lp_mig_s3_list.stderr | default(''))[-400:] }}"

@@ -14,6 +14,7 @@ from app.api import (
     iac,
     intakes,
     integrations,
+    migrations,
     monitoring,
     projects,
     inventory,
@@ -66,4 +67,5 @@ api.include_router(iac.router)
 api.include_router(ai.router)
 api.include_router(security.router)
 api.include_router(hosting.router)
+api.include_router(migrations.router)
 app.include_router(api)

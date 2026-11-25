@@ -324,6 +324,27 @@ with a Dockerfile. They run on separate **hosting servers**, never on a Frappe s
 11. Health and memory alerts for apps appear under **Incidents** (group Hosting in Alert rules), and on the
     Monitoring page. The monthly report has a Hosted apps section, and hosting server costs count in it.
 
+## 15c. Move a client's site onto Launchpad (migration)
+
+Use this when a client already runs a site somewhere else and wants it on a setup Launchpad built.
+
+1. Install the target first (sections 4-7), with the same apps as the client's site. If the client's current
+   server is reachable, add it as an existing setup and scan it (section 12). Otherwise ask the client to put a
+   backup set (database, files, private files, site config) in their S3 bucket.
+2. **Migrations -> New migration**: pick the target, then the source. "Server to server" lets the target pull the
+   backup over SSH with a temporary key (port 22 on the source must accept the target). "Through S3" uses the
+   client's bucket. Backups never pass through Launchpad.
+3. **Run check**. Fix any blocker it lists (for example add a missing app to the target), then check again.
+4. **Approve trial migration**. The client keeps working on the old server. When it finishes, sign in on the target
+   and test the key workflows. Record counts of the main document types are compared for you.
+5. Agree a downtime window with the client, tick "Users told", then **Approve final migration**: the old site
+   goes into maintenance mode, a final backup is restored, and the counts must match exactly.
+6. Switch DNS to the target, use **Check DNS**, confirm SSL, and tick the rest of the checklist.
+7. If something is wrong: point DNS back and use **Roll back to the source**. The old site comes back with all
+   data up to the final backup.
+
+Production on either side needs an admin to approve. The migration and its checks appear in the handover report.
+
 ## 16. Audit log (admin)
 
 **Audit log** in the sidebar. **Expect** entries for: logins (including failed ones), users created and

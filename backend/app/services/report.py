@@ -151,11 +151,18 @@ def build(db: Session, dep: Deployment) -> dict:
             ("Renew SSL (normally automatic)", "sudo certbot renew"),
             ("Bench console", f"cd {bench_path} && sudo -u frappe bench --site {dep.site_name} console"),
         ],
+        "migrations": _migrations(db, dep),
         "history": [
             {"kind": r.kind.value, "status": r.status.value, "created_at": _fmt(r.created_at), "by": _name(db, r.approved_by_id or r.requested_by_id)}
             for r in history
         ],
     }
+
+
+def _migrations(db: Session, dep: Deployment) -> list[dict]:
+    from app.services import migration  # noqa: PLC0415 — migration imports deploy, like this module
+
+    return migration.report_rows(db, dep)
 
 
 # --------------------------------------------------------------------------- rendering
@@ -216,6 +223,12 @@ def sections(r: dict) -> list[dict]:
                         "shell access to the Launchpad host can retrieve a deployment credential; every retrieval is audited.",
                 "table": (["Credential", "Secret name", "Stored", "Since", "How to retrieve"],
                           [[c["label"], c["name"], c["stored"], c["since"], c["retrieve"]] for c in r["credentials"]])})
+    for m in r.get("migrations") or []:
+        out.append({"title": f"Site migration: {m['name']}",
+                    "text": f"From {m['source']} to {m['target_site']}, {m['transfer']}. Status: {m['status']}. "
+                            f"Last successful {'final ' if m['final'] else ''}migration: {m['finished_at']}.",
+                    "table": (["Check / cutover item", "Result", "Detail"],
+                              [[c, s, d] for c, s, d in m["checks"]] + [[i, s, ""] for i, s in m["cutover"]])})
     out.append({"title": "Operations", "table": (["Task", "Command / location"], [list(o) for o in r["operations"]])})
     out.append({"title": "Run history", "table": (["Run", "Status", "When", "By"],
                                                   [[h["kind"], h["status"], h["created_at"], h["by"] or "-"] for h in r["history"]])})

@@ -69,7 +69,8 @@ PLANNABLE = {
 }
 ACTIVE = (RunStatus.pending, RunStatus.approved, RunStatus.running)
 # An install can restart MariaDB or nginx, so it never overlaps a plan, another install or a restore test.
-EXCLUSIVE_KINDS = (RunKind.plan, RunKind.execute, RunKind.restore_test, RunKind.harden, RunKind.patch)
+EXCLUSIVE_KINDS = (RunKind.plan, RunKind.execute, RunKind.restore_test, RunKind.harden, RunKind.patch,
+                   RunKind.migration, RunKind.migration_rollback)
 PLAN_MAX_AGE = timedelta(hours=24)
 
 CREDENTIALS = [

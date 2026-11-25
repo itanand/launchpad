@@ -1,0 +1,240 @@
+# Target side of a migration (runs only after a recorded approval):
+#   receive the backup (pull from the source over SSH, or download from the client's S3) and verify checksums;
+#   back up the target site first (the rollback point); copy the source's encryption keys; restore; migrate;
+#   rebuild assets; scheduler on, maintenance off, restart; then read the facts again for the post-checks.
+# The staged files hold the database dump, so they are removed at the end whatever happens.
+#
+# Vars: lp_site, lp_bench_user, lp_bench_path, lp_mig_staging, lp_mig_transfer, lp_mig_manifest (from the source),
+#   lp_mig_s3* + lp_mig_s3_names (s3), lp_mig_key_private*, lp_mig_source_* (direct), lp_db_root_password*.
+- name: Migration on the target
+  become_user: "{{ lp_bench_user }}"
+  environment:
+    PATH: "{{ lp_bench_path | dirname }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  block:
+    - name: Transfer - create the private staging directory
+      ansible.builtin.file:
+        path: "{{ lp_mig_staging }}"
+        state: directory
+        mode: "0700"
+
+    - name: Transfer - pull the backup from the source (rsync over SSH, temporary key)
+      when: lp_mig_transfer == 'direct'
+      block:
+        - name: Transfer - write the temporary key
+          ansible.builtin.copy:
+            dest: "{{ lp_mig_staging }}/.transfer_key"
+            content: "{{ lp_mig_key_private }}"
+            mode: "0600"
+          no_log: true
+
+        - name: Transfer - rsync from the source
+          ansible.builtin.command:
+            argv:
+              - rsync
+              - -a
+              - --partial
+              - --exclude=.transfer_key
+              - --exclude=.known_hosts
+              - -e
+              - >-
+                ssh -i {{ lp_mig_staging }}/.transfer_key -p {{ lp_mig_source_port }}
+                -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new
+                -o UserKnownHostsFile={{ lp_mig_staging }}/.known_hosts -o ConnectTimeout=20
+              - "{{ lp_mig_source_user }}@{{ lp_mig_source_address }}:{{ lp_mig_source_staging }}/"
+              - "{{ lp_mig_staging }}/"
+          register: lp_mig_rsync
+          changed_when: true
+      always:
+        - name: Transfer - remove the temporary key
+          ansible.builtin.file:
+            path: "{{ lp_mig_staging }}/.transfer_key"
+            state: absent
+
+    - name: Transfer - download the backup from S3
+      when: lp_mig_transfer == 's3'
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_migrate.py]
+        stdin: >-
+          {{ {'action': 's3_download', 'staging': lp_mig_staging, 'files': (lp_mig_manifest | default({})).files | default([]),
+              'names': lp_mig_s3_names | default([])} | combine(lp_mig_s3) | to_json }}
+      register: lp_mig_download
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Transfer - note what was downloaded
+      when: lp_mig_transfer == 's3'
+      ansible.builtin.set_fact:
+        lp_mig_downloaded: "{{ (lp_mig_download.stdout_lines | default([]) | select('match', '^\\{') | list | last | default('{}')) | from_json }}"
+
+    - name: Transfer - stop if the download failed
+      when: lp_mig_transfer == 's3' and not (lp_mig_downloaded.ok | default(false) | bool)
+      ansible.builtin.fail:
+        msg: "Downloading the backup from S3 failed: {{ lp_mig_downloaded.error | default('no details') }}"
+
+    - name: Transfer - verify sizes and checksums against the source
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_migrate.py]
+        stdin: >-
+          {{ {'action': 'verify', 'staging': lp_mig_staging,
+              'files': (lp_mig_manifest | default({})).files | default(lp_mig_downloaded.files | default([]))} | to_json }}
+      register: lp_mig_verify
+      changed_when: false
+      failed_when: false
+
+    - name: Transfer - note the verification
+      ansible.builtin.set_fact:
+        lp_mig_verified: "{{ (lp_mig_verify.stdout_lines | default([]) | select('match', '^\\{') | list | last | default('{}')) | from_json }}"
+
+    - name: Launchpad migration report
+      ansible.builtin.debug:
+        msg:
+          side: target
+          stage: received
+          result: "{{ lp_mig_verified }}"
+
+    - name: Transfer - stop if a file is missing or differs
+      ansible.builtin.fail:
+        msg: "The backup on the target doesn't match the source: {{ lp_mig_verified.problems | default(['no details']) | join('; ') }}"
+      when: not (lp_mig_verified.ok | default(false) | bool)
+
+    - name: Transfer - note the backup files on the target
+      ansible.builtin.set_fact:
+        lp_mig_db_file: "{{ lp_mig_verified.files | selectattr('kind', 'equalto', 'database') | map(attribute='name') | first }}"
+        lp_mig_public_file: "{{ lp_mig_verified.files | selectattr('kind', 'equalto', 'public') | map(attribute='name') | first | default('') }}"
+        lp_mig_private_file: "{{ lp_mig_verified.files | selectattr('kind', 'equalto', 'private') | map(attribute='name') | first | default('') }}"
+        lp_mig_config_file: "{{ lp_mig_verified.files | selectattr('kind', 'equalto', 'config') | map(attribute='name') | first | default('') }}"
+
+    # ------------------------------------------------------------------ rollback point
+    - name: Target backup - back up the target site before it is replaced
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site }}", backup, --with-files]
+        chdir: "{{ lp_bench_path }}"
+      register: lp_mig_target_backup
+      changed_when: true
+
+    - name: Launchpad migration report
+      ansible.builtin.debug:
+        msg:
+          side: target
+          stage: target_backup
+          summary: "{{ lp_mig_target_backup.stdout_lines | default([]) | select('search', '^\\s*(Database|Public|Private|Config)\\s*:') | list }}"
+
+    # ------------------------------------------------------------------ restore
+    - name: Restore - maintenance mode on the target
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site }}", set-maintenance-mode, "on"]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Restore - read the source's site config backup
+      when: lp_mig_config_file | length > 0
+      ansible.builtin.slurp:
+        src: "{{ lp_mig_staging }}/{{ lp_mig_config_file }}"
+      register: lp_mig_src_config_raw
+      no_log: true   # holds the source's database password and encryption keys
+
+    - name: Restore - note the source's encryption keys
+      when: lp_mig_config_file | length > 0
+      ansible.builtin.set_fact:
+        lp_mig_src_keys: >-
+          {{ (((lp_mig_src_config_raw.content | b64decode | from_json).site_config
+               | default(lp_mig_src_config_raw.content | b64decode | from_json)) | dict2items
+             | selectattr('key', 'in', ['encryption_key', 'backup_encryption_key'])
+             | selectattr('value') | list) }}
+      no_log: true
+
+    - name: Restore - copy the source's encryption keys (encrypted fields and backups stay readable)
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site }}", set-config, "{{ item.key }}", "{{ item.value }}"]
+        chdir: "{{ lp_bench_path }}"
+      loop: "{{ lp_mig_src_keys | default([]) }}"
+      changed_when: true
+      no_log: true
+
+    - name: Restore - restore the database and files (bench restore)
+      ansible.builtin.command:
+        argv: >-
+          {{ ['bench', '--site', lp_site, 'restore', lp_mig_staging ~ '/' ~ lp_mig_db_file,
+              '--db-root-password', lp_db_root_password, '--force']
+             + (['--with-public-files', lp_mig_staging ~ '/' ~ lp_mig_public_file] if lp_mig_public_file else [])
+             + (['--with-private-files', lp_mig_staging ~ '/' ~ lp_mig_private_file] if lp_mig_private_file else []) }}
+        chdir: "{{ lp_bench_path }}"
+      register: lp_mig_restore
+      changed_when: true
+      failed_when: false
+      no_log: true   # the command line holds the MariaDB root password
+
+    - name: Restore - result
+      ansible.builtin.debug:
+        msg: "{{ (lp_mig_restore.stdout_lines | default([]))[-15:] + (lp_mig_restore.stderr_lines | default([]))[-10:] }}"
+
+    - name: Restore - stop if the restore failed
+      ansible.builtin.fail:
+        msg: "bench restore exited {{ lp_mig_restore.rc }}. The target site is in maintenance mode; its previous state is in the target backup above."
+      when: lp_mig_restore.rc != 0
+
+    # ------------------------------------------------------------------ migrate and rebuild
+    - name: Migrate - run the database migrations (bench migrate)
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site }}", migrate]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Migrate - rebuild assets (bench build)
+      ansible.builtin.command:
+        argv: [bench, build]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Migrate - clear the cache, scheduler on, maintenance off
+      ansible.builtin.command:
+        argv: "{{ ['bench', '--site', lp_site] + item }}"
+        chdir: "{{ lp_bench_path }}"
+      loop:
+        - [clear-cache]
+        - [scheduler, resume]
+        - [enable-scheduler]
+        - [set-maintenance-mode, "off"]
+      changed_when: true
+
+    - name: Migrate - restart the bench processes (bench restart)
+      ansible.builtin.command:
+        argv: [bench, restart]
+        chdir: "{{ lp_bench_path }}"
+      register: lp_mig_restart
+      changed_when: true
+      retries: 3
+      delay: 5
+      until: lp_mig_restart.rc == 0
+
+    # ------------------------------------------------------------------ post-migration facts
+    - name: Check - wait for the bench processes
+      become_user: root
+      ansible.builtin.command: supervisorctl status
+      register: lp_mig_sup
+      changed_when: false
+      failed_when: false
+      retries: 12
+      delay: 5
+      until: lp_mig_sup.stdout_lines | length > 0 and (lp_mig_sup.stdout_lines | reject('search', 'RUNNING') | list | length == 0)
+
+    - name: Launchpad migration report
+      ansible.builtin.debug:
+        msg:
+          side: target
+          stage: processes
+          not_running: "{{ lp_mig_sup.stdout_lines | default([]) | reject('search', 'RUNNING') | list }}"
+          total: "{{ lp_mig_sup.stdout_lines | default([]) | length }}"
+
+    - name: Check - site facts after the migration
+      ansible.builtin.include_tasks: facts.yml
+      vars:
+        lp_mig_prefix: Check
+        lp_mig_stage: after
+  always:
+    - name: Cleanup - remove the staged backup on the target
+      become_user: root
+      ansible.builtin.file:
+        path: "{{ lp_mig_staging }}"
+        state: absent
