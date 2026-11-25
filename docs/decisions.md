@@ -853,3 +853,47 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   SSL, handover note (ticked by people, audited). The migration and its checks are in the handover report.
 - **Existing setups as target**: allowed once scanned, if the engineer enters the MariaDB root password (stored
   encrypted as the deployment's `mariadb_root_password`).
+
+### D29. Day-2 operations (Phase 16, 2026-11-25)
+
+- **One flow for every change**: run kinds `day2_plan` (read-only) and `day2` (approved), with `params.op`:
+  `app_install` (official app or custom repo + branch), `app_update` (one app, fast-forward on its branch),
+  `app_remove` (from a site; optionally from the bench), `site_add` (another site on the bench), `update` (minor:
+  `bench update --no-backup` on the same branches). Playbook `day2.yml`, role `day2`; Launchpad installs only (existing
+  setups move onto one with a migration first). Exclusive with installs, migrations, hardening and patches.
+- **Plan**: site facts (`lp_site_facts.py`), and what comes in: `git ls-remote` for a new app, `git fetch` + commits
+  behind + the one-line log per app (remote-tracking refs only; the working tree doesn't change). Blockers: app already
+  installed / not installed, unreadable branch, local changes in an app, another site still using an app that would
+  leave the bench, DNS for a new SSL site, under 3 GB free. Approval: the newest plan, under 24 hours, no blockers,
+  something to change.
+- **Backup first, automatic rollback** (CLAUDE.md Phase 16: "with a backup first and automatic rollback on failure"):
+  before changing anything the run records every app's commit and backs up the affected sites with files (`update`:
+  every site of the bench). Any failure runs the role's `rescue`: apps back to their commits (apps new to the bench are
+  taken off it), `bench setup requirements`, databases restored from that backup, a site created by the run dropped,
+  `bench build`, maintenance off, nginx reload, restart; then the run still fails, showing the failing step and
+  "Rolled back". If the rollback itself fails, the run says so.
+- **Major upgrade = blue/green migration** (decided with the user 2026-11-25): never an in-place branch switch (v16 needs
+  Python 3.14, Node 24 and MariaDB 11.8; a MariaDB upgrade can't be undone cleanly). Build a bench of the new version
+  (a new server, or a second bench on this one), then migrate the site (D28). A migration whose target is on a newer
+  major version is marked `purpose=upgrade`; into a production target it needs a successful migration of the same
+  source site into a non-production setup on that version within 14 days (the trial on a restored copy). Rollback is
+  the migration rollback: the old bench never changed.
+- **Second bench (shared-server mode)**: a new install deployment with `host_deployment_id`, the host's server,
+  the same bench user and its own directory (`frappe-bench-v16` by default), created from the host's page. Hosts:
+  Launchpad Tier 1 installs (client-built servers: not yet). The install roles take `lp_shared_server` +
+  `lp_bench_dir`: MariaDB role skipped (the server's MariaDB is reused as it is, with the host's root password copied
+  to the new deployment; a version mismatch with the runbook is a warning, never an upgrade), nvm default and the
+  `/usr/local/bin` Node links stay the first bench's (this bench's commands use its own Node by PATH), backup config,
+  status file, log and cron job get a `-<bench dir>` suffix. bench itself gives the new bench free Redis/web ports
+  (it shifts them when another bench sits in the same parent directory). Preflight passes the port check on a shared
+  server. The agent isn't installed twice (the second bench's server record has no agent).
+- **Maintenance windows per client**: weekly windows `{days, start, minutes}` in the client's time zone, admin-only
+  to edit (audited). On production, approved installs/resumes, day-2 changes, migrations and hardening record
+  `mw_start/mw_end`; approved outside a window the run is queued for the next window's start (`mw_waits`) and refuses
+  to start if that window has closed by then. An admin can override (`mw_override`, recorded and audited). No windows =
+  no restriction. Patches keep their own downtime window (D27); migration rollbacks are exempt (the way out of a
+  failed cutover).
+- **SSL renewal status**: the daily certificate check now covers sites added later (`extra_sites[].cert`). The
+  dashboard lists every site with days left and a renewal state: ok (over 30 days: certbot renews at 30), due (30-15:
+  should renew within a day or two), failing (14 or fewer: renewal hasn't happened), check failed, or expiring for
+  client-managed sites. The existing `cert_expiry` alert rule (D27) still raises incidents.

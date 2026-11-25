@@ -106,7 +106,7 @@
 
         - name: Last backup status
           ansible.builtin.slurp:
-            src: "/home/{{ common.frappe_user }}/{{ common.backups.status_file }}"
+            src: "/home/{{ common.frappe_user }}/{{ lp_backup_status_file | default(common.backups.status_file, true) }}"
           register: lp_backup_status
           failed_when: false
 

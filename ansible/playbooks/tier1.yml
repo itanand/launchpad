@@ -27,7 +27,8 @@
       tags: [always]
   roles:
     - { role: common, tags: [common] }
-    - { role: mariadb, tags: [mariadb] }
+    # A second bench on a shared server (Phase 16) uses the server's MariaDB as it is: never reconfigured or upgraded.
+    - { role: mariadb, tags: [mariadb], when: not (lp_shared_server | default(false) | bool) }
     - { role: redis, tags: [redis] }
     - { role: bench, tags: [bench] }
     - { role: supervisor, tags: [supervisor] }

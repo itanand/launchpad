@@ -5,6 +5,11 @@
 #       retention_days, s3_bucket, s3_region, s3_endpoint_url, s3_prefix},
 #       lp_backup_access_key_id*, lp_backup_secret_access_key* (empty when not configured).
 
+# A second bench on a shared server (Phase 16) has its own config, status file, log and cron job.
+- name: Note the backup job's name suffix
+  ansible.builtin.set_fact:
+    lp_backup_suffix: "{{ '' if lp_c.bench_dir == common.bench_dir else '-' ~ lp_c.bench_dir }}"
+
 - name: Backups
   when: lp_backup.enabled | default(false) | bool
   block:
@@ -60,14 +65,16 @@
     - name: Schedule the backup ({{ lp_backup.frequency }}, {{ '%02d:%02d' | format(lp_backup.hour | int, lp_backup.minute | int) }} server time)
       when: lp_user_ready | bool
       ansible.builtin.cron:
-        name: launchpad-backup
+        name: "launchpad-backup{{ lp_backup_suffix }}"
         user: "{{ lp_c.frappe_user }}"
         minute: "{{ lp_backup.minute | string }}"
         hour: >-
           {{ (lp_backup.hour | string) ~ ',' ~ ((lp_backup.hour | int + 12) % 24 | string)
              if lp_backup.frequency == 'twice_daily' else lp_backup.hour | string }}
         weekday: "{{ '0' if lp_backup.frequency == 'weekly' else '*' }}"
-        job: "{{ lp_c.backups.script }} > {{ lp_frappe_home }}/{{ lp_c.backups.status_file | dirname }}/backup.log 2>&1"
+        job: >-
+          {{ ('LP_BACKUP_CONFIG=' ~ lp_c.backups.config_file ~ ' ') if lp_backup_suffix else '' }}{{ lp_c.backups.script }}
+          > {{ lp_frappe_home }}/{{ lp_c.backups.status_file | dirname }}/backup{{ lp_backup_suffix }}.log 2>&1
 
     # One test backup on the first install (or when the last one failed). Later runs see a
     # successful status file and skip it, so a re-run stays a no-op.
@@ -81,6 +88,8 @@
       become_user: "{{ lp_c.frappe_user }}"
       ansible.builtin.command:
         cmd: "{{ lp_c.backups.script }}"
+      environment:
+        LP_BACKUP_CONFIG: "{{ lp_c.backups.config_file }}"
       register: lp_backup_run
       when:
         - not ansible_check_mode
@@ -93,6 +102,6 @@
 - name: Remove the backup schedule (backups are off for this deployment)
   when: not (lp_backup.enabled | default(false) | bool) and lp_user_ready | bool
   ansible.builtin.cron:
-    name: launchpad-backup
+    name: "launchpad-backup{{ lp_backup_suffix }}"
     user: "{{ lp_c.frappe_user }}"
     state: absent

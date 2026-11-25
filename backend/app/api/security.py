@@ -133,6 +133,7 @@ class PatchPlanIn(BaseModel):
 class ApproveIn(BaseModel):
     window_start: datetime | None = None
     window_minutes: int | None = None
+    override_window: bool = False
 
 
 def _plan(db, request, user, dep, what: str, **kw):
@@ -174,7 +175,7 @@ def approve(run_id: uuid.UUID, body: ApproveIn, user: CurrentUser, request: Requ
     if not plan:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Run not found")
     try:
-        run = security_ops.approve(db, plan, user, body.window_start, body.window_minutes)
+        run = security_ops.approve(db, plan, user, body.window_start, body.window_minutes, override_window=body.override_window)
     except security_ops.OpError as exc:
         code = status.HTTP_403_FORBIDDEN if "admin" in str(exc) else status.HTTP_409_CONFLICT
         raise HTTPException(code, detail=str(exc)) from None

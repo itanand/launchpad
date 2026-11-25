@@ -1,0 +1,42 @@
+# Launchpad day-2 operations (Phase 16, docs/decisions.md D29). backend/app/services/day2.py builds the variables
+# and judges the results from the "Launchpad day2 plan" / "Launchpad day2 result" tasks.
+#
+# Runs on the primary app server (the bench that owns the site).
+# lp_day2_mode=plan   read-only: site facts, apps, and what the change would bring in (git fetch / ls-remote only).
+# lp_day2_mode=apply  only after a recorded approval: backup first, change, migrate/rebuild, checks; automatic rollback.
+#
+# Extra vars (secrets marked *): lp_day2_mode, lp_day2 {op, site, app, repo, branch, remove_from_bench, site_name,
+#   apps, ssl}, lp_day2_token, lp_site_name, lp_sites, lp_tier, lp_db_host, lp_db_login_scope, lp_frappe_version,
+#   lp_ssl_email, lp_db_root_password*, lp_new_site_admin_password*; shared server: lp_shared_server, lp_bench_dir.
+
+- name: Launchpad day-2 change
+  hosts: app
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../versions.yml
+  pre_tasks:
+    - name: Prepare
+      ansible.builtin.import_tasks: ../tasks/resolve_versions.yml
+  tasks:
+    - name: Day-2
+      when: lp_primary_app | default(true) | bool
+      block:
+        - name: Scripts and environment
+          ansible.builtin.include_role:
+            name: day2
+            tasks_from: common.yml
+          vars:
+            lp_day2_prefix: "{{ 'Plan' if lp_day2_mode == 'plan' else 'Backup' }}"
+
+        - name: Plan
+          when: lp_day2_mode == 'plan'
+          ansible.builtin.include_role:
+            name: day2
+            tasks_from: plan.yml
+
+        - name: Apply
+          when: lp_day2_mode == 'apply'
+          ansible.builtin.include_role:
+            name: day2
+            tasks_from: apply.yml

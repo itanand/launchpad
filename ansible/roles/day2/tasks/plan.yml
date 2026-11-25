@@ -1,0 +1,60 @@
+# Day-2 plan: read-only. What's on the bench and the site, and what the change would bring in.
+# `git fetch` updates the remote-tracking refs only; the working tree and the site don't change.
+- name: Plan - site facts ({{ lp_site_name }})
+  become_user: "{{ lp_c.frappe_user }}"
+  ansible.builtin.command:
+    argv: ["{{ lp_bench_path }}/env/bin/python", /usr/local/lib/launchpad/lp_site_facts.py, "{{ lp_site_name }}"]
+    chdir: "{{ lp_bench_path }}/sites"
+  environment: "{{ lp_day2_env }}"
+  register: lp_day2_facts
+  changed_when: false
+  failed_when: false
+
+- name: Plan - apps on every site of the bench (removing an app from the bench)
+  when: lp_day2.op == 'app_remove' and lp_day2.remove_from_bench | default(false) | bool
+  become_user: "{{ lp_c.frappe_user }}"
+  ansible.builtin.command:
+    argv: [bench, --site, "{{ item }}", list-apps, --format, json]
+    chdir: "{{ lp_bench_path }}"
+  environment: "{{ lp_day2_env }}"
+  loop: "{{ lp_sites }}"
+  register: lp_day2_site_apps
+  changed_when: false
+  failed_when: false
+
+- name: Plan - is the new app's branch there?
+  when: lp_day2.op == 'app_install'
+  become_user: "{{ lp_c.frappe_user }}"
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_day2_git.py]
+    stdin: "{{ {'action': 'ls_remote', 'url': lp_day2_repo_url, 'branch': lp_day2.branch} | to_json }}"
+  register: lp_day2_ls
+  changed_when: false
+  failed_when: false
+
+- name: Plan - fetch and compare (git fetch only)
+  when: lp_day2.op in ['app_update', 'update']
+  become_user: "{{ lp_c.frappe_user }}"
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_day2_git.py]
+    stdin: >-
+      {{ {'action': 'status', 'fetch': true, 'bench_path': lp_bench_path,
+          'apps': [lp_day2.app] if lp_day2.op == 'app_update' else [],
+          'branches': {lp_day2.app: lp_day2.branch} if lp_day2.op == 'app_update' else {}} | to_json }}
+  register: lp_day2_status
+  changed_when: false
+  failed_when: false
+
+- name: Launchpad day2 plan
+  ansible.builtin.debug:
+    msg:
+      facts: "{{ (lp_day2_facts.stdout_lines | default([]) | select('match', '^\\{') | list | last) | default('{}') }}"
+      remotes: >-
+        {{ ({lp_day2.app: ((lp_day2_ls.stdout_lines | default(['{}']) | last | default('{}')) | from_json)} | to_json)
+           if lp_day2.op == 'app_install'
+           else (((lp_day2_status.stdout_lines | default(['{}']) | last | default('{}')) | from_json).apps | default({}) | to_json)
+           if lp_day2.op in ['app_update', 'update'] else '{}' }}
+      site_apps: >-
+        {{ (lp_day2_site_apps.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0)
+            | map(attribute='stdout') | map('from_json') | list) | combine | to_json
+           if (lp_day2_site_apps.results | default([]) | length) else '{}' }}

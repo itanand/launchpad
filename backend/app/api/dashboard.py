@@ -87,3 +87,11 @@ def summary(_: CurrentUser, db: DbSession):
         ],
         "pricing": cats,
     }
+
+
+@router.get("/certificates")
+def certificates(_: CurrentUser, db: DbSession):
+    """SSL certificates of every site: days left and renewal status (Phase 16). Checked daily from Launchpad."""
+    from app.services import security_monitor  # noqa: PLC0415
+
+    return security_monitor.certificates(db)

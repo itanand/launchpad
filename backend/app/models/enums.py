@@ -56,6 +56,8 @@ class RunKind(str, enum.Enum):
     migration_check = "migration_check"  # Phase 15: read-only compatibility check of a site migration (its plan)
     migration = "migration"  # Phase 15: approved migration: backup, transfer, restore, migrate, checks
     migration_rollback = "migration_rollback"  # Phase 15: approved rollback: source back in service
+    day2_plan = "day2_plan"  # Phase 16: read-only plan of a change on a running site (app, site, update)
+    day2 = "day2"  # Phase 16: approved change: backup first, apply, automatic rollback on failure
 
 
 class RunStatus(str, enum.Enum):

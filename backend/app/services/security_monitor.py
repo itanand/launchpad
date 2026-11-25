@@ -113,7 +113,60 @@ def check_certificates(db: Session, cert_days=None, now: datetime | None = None)
         except Exception as exc:  # noqa: BLE001 — any TLS failure is recorded
             row.days_left, row.error = None, str(exc)[:500]
         n += 1
+    # Phase 16: sites added to a bench later carry their certificate state on the deployment.
+    for dep in db.scalars(select(Deployment).where(Deployment.kind == "install")):
+        extra = [dict(s) for s in dep.extra_sites or []]
+        if not any(s.get("ssl") for s in extra):
+            continue
+        for s in extra:
+            if not s.get("ssl"):
+                continue
+            try:
+                s["cert"] = {"days_left": round(probe(s["site_name"]), 1), "error": None, "checked_at": now.isoformat()}
+            except Exception as exc:  # noqa: BLE001
+                s["cert"] = {"days_left": None, "error": str(exc)[:500], "checked_at": now.isoformat()}
+            n += 1
+        dep.extra_sites = extra  # reassign: in-place JSON edits aren't tracked
     return n
+
+
+RENEW_AT_DAYS = 30  # certbot renews certificates with 30 days or fewer left
+
+
+def renewal(days_left: float | None, error: str | None, managed: bool) -> tuple[str, str]:
+    """(state, explanation) of a certificate's renewal. Launchpad installs renew through certbot (bench's cron job)."""
+    if days_left is None:
+        return "check_failed", f"The certificate check failed: {error or 'no answer'}"
+    if not managed:
+        return ("ok" if days_left > 14 else "expiring"), "Managed by the client (not a Launchpad install)"
+    if days_left > RENEW_AT_DAYS:
+        return "ok", f"Renews automatically when {RENEW_AT_DAYS} days are left"
+    if days_left > 14:
+        return "due", "Inside the renewal period: certbot should renew it within a day or two"
+    return "failing", "Renewal hasn't happened: run sudo certbot renew on the server and check its log"
+
+
+def certificates(db: Session) -> list[dict]:
+    """Every site with SSL: days left and renewal status (dashboard)."""
+    rows = []
+    certs = {c.deployment_id: c for c in db.scalars(select(SiteCertificate))}
+    for dep in db.scalars(select(Deployment).where(Deployment.ssl_enabled.is_(True), Deployment.kind != "hosting")
+                          .options(selectinload(Deployment.client))):
+        managed = (dep.kind or "install") == "install"
+        c = certs.get(dep.id)
+        if c is not None:
+            state, why = renewal(c.days_left, c.error, managed)
+            rows.append({"deployment_id": str(dep.id), "client_name": dep.client.name, "site_name": dep.site_name,
+                         "days_left": c.days_left, "checked_at": c.checked_at, "error": c.error, "renewal": state, "detail": why})
+        for s in dep.extra_sites or []:
+            cert = s.get("cert")
+            if s.get("ssl") and cert:
+                state, why = renewal(cert.get("days_left"), cert.get("error"), managed)
+                rows.append({"deployment_id": str(dep.id), "client_name": dep.client.name, "site_name": s["site_name"],
+                             "days_left": cert.get("days_left"), "checked_at": cert.get("checked_at"), "error": cert.get("error"),
+                             "renewal": state, "detail": why})
+    order = {"failing": 0, "check_failed": 1, "expiring": 2, "due": 3, "ok": 4}
+    return sorted(rows, key=lambda r: (order[r["renewal"]], r["days_left"] if r["days_left"] is not None else -1))
 
 
 def due_scans(db: Session, now: datetime | None = None) -> list[Deployment]:

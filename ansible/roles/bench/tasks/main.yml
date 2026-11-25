@@ -73,6 +73,7 @@
       check_mode: false
       when: not ansible_check_mode
 
+    # Not on a shared server: the first bench keeps its default; this bench's commands get its Node.js by PATH.
     - name: Make Node.js {{ lp_v.node.version }} the default
       become_user: "{{ lp_c.frappe_user }}"
       ansible.builtin.shell:
@@ -80,6 +81,7 @@
         executable: /bin/bash
       when:
         - not ansible_check_mode
+        - not (lp_shared_server | default(false) | bool)
         - ("default -> " ~ lp_v.node.version ~ " ") not in (lp_nvm_default.stdout | default(''))
 
     - name: Find the Node.js bin directory

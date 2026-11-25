@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, Timestamps, UUIDPk
@@ -24,6 +24,10 @@ class Client(UUIDPk, Timestamps, Base):
     ssh_key_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Phase 18: public half of the client's git deploy key (read-only access to private repos).
     git_deploy_public_key: Mapped[str | None] = mapped_column(Text)
+    # Phase 16: agreed maintenance windows. Changes on production run only inside one, unless an admin overrides.
+    # [{days: [0-6, Monday = 0], start: "HH:MM", minutes}] in `timezone` (IANA name).
+    maintenance_windows: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
 
     deployments: Mapped[list["Deployment"]] = relationship(  # noqa: F821
         back_populates="client", cascade="all, delete-orphan"

@@ -10,14 +10,24 @@
       this server runs {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}.
     quiet: true
 
+# A second bench on a shared server (Phase 16, lp_shared_server + lp_bench_dir) has its own bench directory, backup
+# configuration, status file and cron job; the frappe user, nginx, Redis and MariaDB are the server's.
+- name: Note the bench directory
+  ansible.builtin.set_fact:
+    lp_bench_dir_eff: "{{ lp_bench_dir | default(common.bench_dir, true) }}"
+
 - name: Resolve dependency versions for this host
   ansible.builtin.set_fact:
     lp_v: >-
       {{ frappe_versions[lp_frappe_version]
          | combine(frappe_versions[lp_frappe_version].os_overrides[ansible_facts.distribution_version] | default({})) }}
-    lp_c: "{{ common }}"
+    lp_c: >-
+      {{ common | combine({'bench_dir': lp_bench_dir_eff, 'backups': common.backups | combine(
+           {} if lp_bench_dir_eff == common.bench_dir else
+           {'config_file': '/etc/launchpad/backup-' ~ lp_bench_dir_eff ~ '.json',
+            'status_file': '.launchpad/last_backup-' ~ lp_bench_dir_eff ~ '.json'})}) }}
     lp_frappe_home: "/home/{{ common.frappe_user }}"
-    lp_bench_path: "/home/{{ common.frappe_user }}/{{ common.bench_dir }}"
+    lp_bench_path: "/home/{{ common.frappe_user }}/{{ lp_bench_dir_eff }}"
     lp_mysql_socket: /run/mysqld/mysqld.sock
     lp_deb_arch: "{{ 'arm64' if ansible_facts.architecture in ['aarch64', 'arm64'] else 'amd64' }}"
 

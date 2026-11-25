@@ -26,7 +26,12 @@ export interface Client {
   created_at: string;
   deployment_count: number;
   has_ssh_key: boolean;
+  /** Phase 16: agreed maintenance windows (production changes start only inside one). */
+  timezone: string;
+  maintenance_windows: MaintenanceWindow[];
 }
+
+export interface MaintenanceWindow { days: number[]; start: string; minutes: number }
 
 export interface SshKey {
   exists: boolean;
@@ -114,6 +119,17 @@ export interface Deployment extends DeploymentSummary {
   bench_user: string | null;
   bench_path: string | null;
   discovery: Discovery | null;
+  /** Phase 16: set when this is a second bench on another deployment's server. */
+  host_deployment_id: string | null;
+  extra_sites: ExtraSite[];
+}
+
+export interface ExtraSite {
+  site_name: string;
+  apps: string[];
+  ssl: boolean;
+  created_at: string;
+  cert?: { days_left: number | null; error: string | null; checked_at: string };
 }
 
 export interface ProjectStage {
@@ -210,7 +226,7 @@ export interface VersionPrereq {
   platforms: PlatformPrereq[];
 }
 
-export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch" | "app_deploy" | "app_action" | "migration_check" | "migration" | "migration_rollback";
+export type RunKind = "preflight" | "plan" | "execute" | "verify" | "usage" | "restore_test" | "security_scan" | "harden_plan" | "harden" | "patch_plan" | "patch" | "app_deploy" | "app_action" | "migration_check" | "migration" | "migration_rollback" | "day2_plan" | "day2";
 export type RunStatus = "pending" | "awaiting_approval" | "approved" | "running" | "succeeded" | "failed" | "cancelled";
 export type CheckStatus = "pass" | "fail" | "warn" | "skip";
 
@@ -1492,4 +1508,47 @@ export interface MigrationDns {
   source_ips: string[];
   points_to_target: boolean;
   points_to_source: boolean;
+}
+
+/* ------------------------------------------------------------------ day-2 operations (Phase 16) */
+
+export type Day2Op = "app_install" | "app_update" | "app_remove" | "site_add" | "update";
+
+export interface Day2RunRow {
+  id: string;
+  kind: "day2_plan" | "day2";
+  status: RunStatus;
+  op: Day2Op;
+  label: string;
+  created_at: string;
+  finished_at: string | null;
+  summary: { changes?: number; blockers?: number; changed?: boolean; rolled_back?: boolean } | null;
+  error_summary: string | null;
+  waits_for_window: boolean;
+  window_start: string | null;
+}
+
+export interface Day2Overview {
+  ops: { op: Day2Op; label: string }[];
+  sites: string[];
+  apps: string[];
+  known_apps: string[];
+  version_branch: string;
+  production: boolean;
+  windows: string[];
+  window_applies: boolean;
+  extra_sites: ExtraSite[];
+  host_deployment_id: string | null;
+  runs: Day2RunRow[];
+}
+
+export interface CertificateRow {
+  deployment_id: string;
+  client_name: string;
+  site_name: string;
+  days_left: number | null;
+  checked_at: string | null;
+  error: string | null;
+  renewal: "ok" | "due" | "failing" | "check_failed" | "expiring";
+  detail: string;
 }

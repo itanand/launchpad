@@ -60,4 +60,7 @@ class DeploymentOut(DeploymentSummary):
     servers: list[ServerOut]
     bench_user: str | None = None
     bench_path: str | None = None
+    # Phase 16: the first bench's deployment when this is a second bench on its server; sites added later.
+    host_deployment_id: uuid.UUID | None = None
+    extra_sites: list[dict] = []
     discovery: dict | None = None

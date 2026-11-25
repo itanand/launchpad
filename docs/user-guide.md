@@ -345,6 +345,28 @@ Use this when a client already runs a site somewhere else and wants it on a setu
 
 Production on either side needs an admin to approve. The migration and its checks appear in the handover report.
 
+## 15d. Changes after go-live (day-2)
+
+On an installed deployment, **Changes after go-live** offers: install an app, update an app, remove an app, add a
+site, and a minor update (bench update). Each one:
+
+1. **Plan the change**. Launchpad reads the bench and shows exactly what would change (for an update: the new commits
+   of each app). Nothing changes yet.
+2. **Approve**. Production needs an admin. If the client has maintenance windows (client page), a production change
+   waits for the next window; an admin can tick "Run now" to override (recorded in the audit log).
+3. The change runs with a **backup first**. If anything fails, Launchpad **rolls back by itself** (code, databases,
+   assets) and the run shows where it failed.
+
+**Second bench on this server** (Tier 1): creates a new deployment for another bench on the same server, for
+example a v16 bench next to v15. Run its preflight, plan and install as usual.
+
+**Major upgrade** (for example v15 to v16): build a bench on the new version (a new deployment, or a second bench),
+then use **Migrations** to move the site there. Do it first into a non-production copy: production upgrades are
+refused until that trial has passed.
+
+**Maintenance windows** (client page, admin): weekly windows in the client's time zone, for example Saturday 22:00
+for 4 hours.
+
 ## 16. Audit log (admin)
 
 **Audit log** in the sidebar. **Expect** entries for: logins (including failed ones), users created and

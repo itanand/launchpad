@@ -72,7 +72,7 @@ function Form() {
         <Card className="space-y-4 p-6">
           <h3 className="font-semibold">Target: where the site moves to</h3>
           <Field label="Target setup" hint="A Launchpad install that has finished, or a scanned existing setup.">
-            <Select value={target} onChange={(e) => { setTarget(e.target.value); setSource(""); }}>
+            <Select value={target} onChange={(e) => setTarget(e.target.value)}>
               <option value="">Pick a setup…</option>
               {deps.map((d) => <option key={d.id} value={d.id}>{d.client_name} · {d.site_name} ({d.name})</option>)}
             </Select>

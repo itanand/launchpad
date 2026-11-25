@@ -42,9 +42,9 @@ def deploy_run(run_id: str) -> str:
         return run.status.value
 
 
-def enqueue_deploy(run_id: uuid.UUID) -> str:
-    """Queue a plan/execute run. Returns the Celery task id. Patched in tests."""
-    result = deploy_run.apply_async(args=[str(run_id)], retry=False)
+def enqueue_deploy(run_id: uuid.UUID, eta=None) -> str:
+    """Queue a plan/execute run (an approved install may wait for a maintenance window: eta). Patched in tests."""
+    result = deploy_run.apply_async(args=[str(run_id)], eta=eta, retry=False)
     return result.id
 
 
@@ -277,3 +277,21 @@ def migration_run(run_id: str) -> str:
 def enqueue_migration(run_id: uuid.UUID, eta=None) -> str:
     """Queue a migration run (an approved one may wait for a maintenance window: eta). Patched in tests."""
     return migration_run.apply_async(args=[str(run_id)], eta=eta, retry=False).id
+
+
+@celery_app.task(name="launchpad.day2", acks_late=False)
+def day2_run(run_id: str) -> str:
+    """Day-2 change plan or approved change (Phase 16). Not acks_late: never apply a change twice unasked."""
+    from app.services import day2 as svc  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        run = db.get(Run, uuid.UUID(run_id))
+        if run is None:
+            return "missing"
+        svc.execute(db, run)
+        return run.status.value
+
+
+def enqueue_day2(run_id: uuid.UUID, eta=None) -> str:
+    """Queue a day-2 plan or change; an approved change may wait for the client's maintenance window. Patched in tests."""
+    return day2_run.apply_async(args=[str(run_id)], eta=eta, retry=False).id

@@ -56,6 +56,9 @@ import type {
   MigrationDetail,
   MigrationDns,
   MigrationSummary,
+  CertificateRow,
+  Day2Overview,
+  MaintenanceWindow,
 } from "./types";
 
 export const SESSION_COOKIE = "launchpad_session";
@@ -114,6 +117,8 @@ export const clientsApi = {
   sshKey: (id: string) => api<SshKey>(`/clients/${id}/ssh-key`),
   generateKey: (id: string) => api<SshKey>(`/clients/${id}/ssh-key`, { method: "POST" }),
   rotateKey: (id: string) => api<SshKey>(`/clients/${id}/ssh-key/rotate`, { method: "POST" }),
+  setWindows: (id: string, timezone: string, windows: MaintenanceWindow[]) =>
+    api<Client>(`/clients/${id}/maintenance-windows`, json("PUT", { timezone, windows })),
 };
 
 export const runsApi = {
@@ -278,6 +283,7 @@ export const integrationsApi = {
 
 export const dashboardApi = {
   summary: () => api<DashboardSummary>("/dashboard/summary"),
+  certificates: () => api<CertificateRow[]>("/dashboard/certificates"),
 };
 
 export const monitoringApi = {
@@ -364,4 +370,12 @@ export const migrationsApi = {
   tick: (id: string, item: string, done: boolean, note?: string) =>
     api<MigrationChecklistItem[]>(`/migrations/${id}/cutover`, json("POST", { item, done, note: note ?? null })),
   dns: (id: string) => api<MigrationDns>(`/migrations/${id}/dns`),
+};
+
+export const day2Api = {
+  overview: (deploymentId: string) => api<Day2Overview>(`/deployments/${deploymentId}/day2`),
+  plan: (deploymentId: string, body: Record<string, unknown>) => api<Run>(`/deployments/${deploymentId}/day2-plan`, json("POST", body)),
+  approve: (planRunId: string, overrideWindow = false) => api<Run>(`/day2/runs/${planRunId}/approve`, json("POST", { override_window: overrideWindow })),
+  secondBench: (deploymentId: string, body: Record<string, unknown>) =>
+    api<{ deployment: Deployment; warnings: string[] }>(`/deployments/${deploymentId}/second-bench`, json("POST", body)),
 };

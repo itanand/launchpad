@@ -259,7 +259,8 @@ bench and S3 bucket is still to do.)
 - [x] Register a client's running setup as monitor-only (never runs install playbooks).
 - [x] Read-only scan: benches, sites, versions, ports; suggests a free bench name and ports.
 - [x] Agent-only install (plan -> approval -> execute), bench user/path configurable.
-- [ ] Install a second bench next to a running one (needs a shared-server mode in the install roles).
+- [ ] Install a second bench next to a running one (needs a shared-server mode in the install roles). (Phase 16 built
+      it for Launchpad-built Tier 1 hosts; client-built servers are still to do.)
 
 (Built and unit-tested, see docs/decisions.md D21 and docs/existing-setups.md. Running the scan and the
 agent-only install against a real existing server is still to do.)
@@ -395,14 +396,18 @@ another VM, the checks match, and a rollback to the source works.
 
 Goal: routine changes after go-live, through the same plan -> approval -> execute flow.
 
-- [ ] Install, update or remove an app on a running site (custom repo + branch).
-- [ ] Add another site to an existing bench.
-- [ ] Minor updates (`bench update`) with a backup first and automatic rollback on failure.
-- [ ] Major version upgrade (for example v15 -> v16), with a trial run on a restored copy first.
-- [ ] Install a second bench next to a running one (shared-server mode in the install roles; carried over
+- [x] Install, update or remove an app on a running site (custom repo + branch).
+- [x] Add another site to an existing bench.
+- [x] Minor updates (`bench update`) with a backup first and automatic rollback on failure.
+- [x] Major version upgrade (for example v15 -> v16), with a trial run on a restored copy first.
+- [x] Install a second bench next to a running one (shared-server mode in the install roles; carried over
       from Phase 10).
-- [ ] SSL certificate expiry check and renewal status on the dashboard.
-- [ ] Maintenance windows per client: runs on production only inside an agreed window, unless an admin overrides.
+- [x] SSL certificate expiry check and renewal status on the dashboard.
+- [x] Maintenance windows per client: runs on production only inside an agreed window, unless an admin overrides.
+
+(Built 2026-11-25 and unit-tested with fake Ansible runs, see docs/decisions.md D29. Major upgrades are blue/green
+migrations onto a bench of the new version, with a trial on a non-production copy first; second benches are for Launchpad
+Tier 1 hosts. Not yet run against a real VM: the "Done when" below is still to do. See docs/test-plan.md.)
 
 **Done when:** on a test VM, an app is added, a minor update and a major upgrade complete (each with a
 backup and a working rollback), and a second bench runs next to the first.

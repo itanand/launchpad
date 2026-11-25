@@ -8,6 +8,7 @@ from app.api import (
     auth,
     clients,
     dashboard,
+    day2,
     deployments,
     health,
     hosting,
@@ -68,4 +69,5 @@ api.include_router(ai.router)
 api.include_router(security.router)
 api.include_router(hosting.router)
 api.include_router(migrations.router)
+api.include_router(day2.router)
 app.include_router(api)

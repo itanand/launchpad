@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowRightLeft, DatabaseBackup, BadgeCheck, Download, GitBranch, PlayCircle, Radar, Rocket, RotateCw, ShieldCheck } from "lucide-react";
+import { Activity, ArrowRightLeft, Wrench, DatabaseBackup, BadgeCheck, Download, GitBranch, PlayCircle, Radar, Rocket, RotateCw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -26,6 +26,8 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   migration_check: { label: "Migration check", icon: ArrowRightLeft },
   migration: { label: "Migration", icon: ArrowRightLeft },
   migration_rollback: { label: "Migration rollback", icon: ArrowRightLeft },
+  day2_plan: { label: "Change plan", icon: Wrench },
+  day2: { label: "Change", icon: Wrench },
 };
 
 export default function RunsPage() {

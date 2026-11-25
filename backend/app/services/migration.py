@@ -33,7 +33,7 @@ from app.models import Deployment, Run, RunKind, RunStatus, RunStep, RunStepStat
 from app.models.base import utcnow
 from app.models.frappe_monitoring import FrappeSite
 from app.models.migration import SiteMigration
-from app.services import ansible_run, deploy, existing, hosting, preflight, secrets, ssh_keys, verify
+from app.services import ansible_run, deploy, existing, hosting, maintenance, preflight, secrets, ssh_keys, verify
 from app.services.backups import human_bytes
 from app.services.masking import Masker
 from app.services.security_ops import StepLog
@@ -396,7 +396,8 @@ def evaluate_check(mig: SiteMigration, rep: dict) -> dict:
                 blockers.append(_issue("major_jump", f"Frappe {source_version} → {tv} skips a major version. Upgrade one major version at a time"))
             elif tmaj == smaj + 1:
                 warnings.append(_issue("major_upgrade", f"Major upgrade: Frappe {source_version} → {tv}. bench migrate upgrades the data; "
-                                                        "run a trial migration into a non-production copy first"))
+                                                        "into production it needs a successful trial into a "
+                                                        "non-production copy on the same version first"))
             elif version_tuple(tv) < version_tuple(source_version):
                 warnings.append(_issue("older_patch", f"The target's Frappe {tv} is older than the source's {source_version}. "
                                                       "Update the target bench first if migrate fails"))
@@ -542,7 +543,8 @@ def trials(db: Session, mig: SiteMigration) -> list[Run]:
             and not (r.params or {}).get("final")]
 
 
-def approve(db: Session, mig: SiteMigration, check: Run, user: User, final: bool = False, now: datetime | None = None) -> Run:
+def approve(db: Session, mig: SiteMigration, check: Run, user: User, final: bool = False, now: datetime | None = None,
+            override_window: bool = False) -> Run:
     """The approval gate: records who approved which check, when, and whether this is the final migration."""
     now = now or utcnow()
     if check.kind != RunKind.migration_check or (check.params or {}).get("migration_id") != str(mig.id):
@@ -568,13 +570,60 @@ def approve(db: Session, mig: SiteMigration, check: Run, user: User, final: bool
     extra_check = upgrade_gate(db, mig, check, final)
     if extra_check:
         raise MigrationError(extra_check)
+    # Production on either side waits for the client's maintenance window (unless an admin overrides).
+    window: dict = {}
+    for dep in (mig.target, mig.source if final else None):
+        if dep is not None and not window:
+            try:
+                window = maintenance.gate(dep, user, override_window, now)
+            except maintenance.WindowError as exc:
+                raise MigrationError(str(exc)) from None
     return _new_run(db, mig, RunKind.migration, user, MIGRATE_STEPS, RunStatus.approved, approved_by_id=user.id,
-                    approved_at=now, plan_run_id=check.id, params={"final": bool(final)})
+                    approved_at=now, plan_run_id=check.id, params={"final": bool(final), **window})
+
+
+UPGRADE_TRIAL_MAX_AGE = timedelta(days=14)
+
+
+def is_upgrade(check: Run) -> bool:
+    res = check.result or {}
+    s, t = major((res.get("source") or {}).get("frappe_version")), major((res.get("target") or {}).get("frappe_version"))
+    return bool(s and t and t > s)
+
+
+def upgrade_trials(db: Session, mig: SiteMigration, target_major: int, now: datetime) -> list[Run]:
+    """Successful migrations of the same source site into a non-production setup on the same major version, recently."""
+    q = select(SiteMigration).where(SiteMigration.client_id == mig.client_id, SiteMigration.id != mig.id)
+    if mig.source_kind == "setup":
+        q = q.where(SiteMigration.source_deployment_id == mig.source_deployment_id, SiteMigration.source_site == mig.source_site)
+    else:
+        q = q.where(SiteMigration.source_kind == "s3")
+    out = []
+    for other in db.scalars(q):
+        if is_production(other.target) or major(other.target.frappe_version) != target_major:
+            continue
+        for r in runs_of(db, other):
+            created = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=now.tzinfo)
+            if r.kind == RunKind.migration and r.status == RunStatus.succeeded and now - created <= UPGRADE_TRIAL_MAX_AGE:
+                out.append(r)
+    return out
 
 
 def upgrade_gate(db: Session, mig: SiteMigration, check: Run, final: bool) -> str | None:
-    """Extra rules for a major upgrade (Phase 16). None = allowed."""
-    return None
+    """Major upgrade (Phase 16, D29): into production, only after the same upgrade passed on a non-production copy.
+
+    A major upgrade is a migration onto a bench of the next version (blue/green), never an in-place switch. The trial
+    restores the same source site into a non-production setup on the target's major version and runs bench migrate
+    there, within the last 14 days. None = allowed."""
+    if not is_upgrade(check):
+        return None
+    if not is_production(mig.target):
+        return None
+    tmaj = major((check.result or {}).get("target", {}).get("frappe_version"))
+    if upgrade_trials(db, mig, tmaj, utcnow()):
+        return None
+    return (f"This is a major upgrade to v{tmaj} into production. First migrate the same site into a non-production "
+            f"setup on v{tmaj} (a trial on a restored copy) and check it; then approve this one (within 14 days)")
 
 
 def start_rollback(db: Session, mig: SiteMigration, user: User, lock_target: bool = True) -> Run:
@@ -613,6 +662,9 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         mig = _migration_of(db, run)
         if run.kind != RunKind.migration_check and (run.approved_by_id is None or run.approved_at is None):
             raise RuntimeError("Refusing to run without a recorded approval")
+        window_error = maintenance.check_at_start(run) if run.kind == RunKind.migration else None
+        if window_error:
+            raise RuntimeError(window_error)
         run.status, run.started_at = RunStatus.running, utcnow()
         if run.kind == RunKind.migration:
             mig.status = "migrating"
@@ -683,6 +735,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             else:
                 _finish(db, run, True)
             mig.status = "blocked" if result["blockers"] or bad else "ready"
+            mig.purpose = "upgrade" if is_upgrade(run) else "migration"
         elif run.kind == RunKind.migration:
             final = bool((run.params or {}).get("final"))
             checks = [{**c, "detail": masker(c["detail"])} for c in evaluate_post(mig, rep, final)]
@@ -731,9 +784,10 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
     return run
 
 
-def queue(db: Session, run: Run, eta: datetime | None = None) -> None:
+def queue(db: Session, run: Run) -> None:
     from app.workers import tasks  # noqa: PLC0415
 
+    eta = maintenance.eta_of(run)
     try:
         run.celery_task_id = tasks.enqueue_migration(run.id, eta)
     except Exception:  # noqa: BLE001 — broker down

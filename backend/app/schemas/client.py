@@ -43,6 +43,17 @@ class ClientUpdate(BaseModel):
     notes: str | None = None
 
 
+class MaintenanceWindow(BaseModel):
+    days: list[int] = Field(min_length=1, max_length=7)
+    start: str = Field(max_length=5)
+    minutes: int
+
+
+class MaintenanceWindowsIn(BaseModel):
+    timezone: str = Field(default="UTC", max_length=64)
+    windows: list[MaintenanceWindow] = Field(default_factory=list, max_length=14)
+
+
 class ClientOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -55,6 +66,8 @@ class ClientOut(BaseModel):
     created_at: datetime
     deployment_count: int = 0
     has_ssh_key: bool = False
+    timezone: str = "UTC"
+    maintenance_windows: list[dict] = Field(default_factory=list)
 
 
 class SshKeyOut(BaseModel):

@@ -1,0 +1,37 @@
+# Shared by plan.yml and apply.yml: scripts, and the PATH bench commands need (this bench's Node.js via nvm).
+- name: "{{ lp_day2_prefix }} - create the Launchpad scripts directory"
+  ansible.builtin.file:
+    path: /usr/local/lib/launchpad
+    state: directory
+    mode: "0755"
+
+- name: "{{ lp_day2_prefix }} - install the day-2 scripts"
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/lib/launchpad/{{ item | basename }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - lp_day2_git.py
+    - ../../site_migration/files/lp_site_facts.py
+    - ../../site_migration/files/lp_migrate.py
+
+- name: "{{ lp_day2_prefix }} - find this bench's Node.js"
+  become_user: "{{ lp_c.frappe_user }}"
+  ansible.builtin.shell:
+    cmd: source ~/.nvm/nvm.sh && dirname "$(nvm which {{ lp_v.node.version }})"
+    executable: /bin/bash
+  register: lp_day2_node
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ lp_day2_prefix }} - remember the PATH for bench commands"
+  ansible.builtin.set_fact:
+    lp_day2_env:
+      PATH: >-
+        {{ (lp_day2_node.stdout | trim ~ ':') if lp_day2_node.rc | default(1) == 0 and lp_day2_node.stdout | trim else '' }}/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+    lp_day2_repo_url: >-
+      {{ (lp_day2.repo if (lp_day2.repo | default('')) is match('^(https://|git@)') else 'https://github.com/frappe/' ~ (lp_day2.repo | default(lp_day2.app | default(''))))
+         if lp_day2.op == 'app_install' else '' }}

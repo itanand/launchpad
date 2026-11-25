@@ -90,6 +90,14 @@
     # Bench's supervisor config starts socket.io with `bench socketio`, which looks for node on the
     # PATH. Supervisor's PATH doesn't include nvm, so without these links socket.io exits at once.
     # They also let scripts and cron jobs that have no nvm in their shell run bench commands.
+    # On a shared server the links belong to the first bench and stay; this bench's supervisor config gets the full
+    # path of its own Node.js (bench setup supervisor runs with this bench's PATH).
+    - name: Check the system Node.js links (shared server)
+      ansible.builtin.stat:
+        path: /usr/local/bin/node
+      register: lp_system_node
+      when: lp_shared_server | default(false) | bool
+
     - name: Put Node.js and Yarn on the system PATH
       ansible.builtin.file:
         src: "{{ lp_node_bin.stdout }}/{{ item }}"
@@ -97,7 +105,9 @@
         state: link
         force: true
       loop: [node, npm, npx, yarn]
-      when: lp_node_bin.stdout is defined
+      when:
+        - lp_node_bin.stdout is defined
+        - not (lp_shared_server | default(false) | bool) or not lp_system_node.stat.exists
 
     # Production steps, in order: bench setup nginx, bench setup supervisor, then setup production.
     # This order matters: bench setup production reads restart_supervisor_on_update before it

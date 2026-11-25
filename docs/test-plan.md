@@ -663,3 +663,45 @@ Manual (two throwaway VMs; the phase "Done when"):
 8. Repeat 3-4 with transfer through S3 (a test bucket), then with an S3 source (upload a backup set by hand).
 9. On VM A: `grep launchpad-migration ~frappe/.ssh/authorized_keys` finds nothing; no `lp-migration-*`
    directories remain on either VM.
+
+## Phase 16 — Day-2 operations
+
+Automated (`backend/tests/test_phase16_day2.py`, fake Ansible runs):
+- [x] Role wiring: backup before any change, `rescue` with the rollback and a final fail, cleanup in `always`, every task
+      with the root or admin password `no_log`; shared-server mode in tier1.yml, resolve_versions, backups, bench
+- [x] Git helper on a real repository: records commits, resets moved apps, takes new apps off the bench, strips
+      credentials from messages
+- [x] Inputs: custom app needs repo + branch, frappe protected, repo URL, sites of the bench, apps on the bench,
+      no site_add on Tier 3
+- [x] App install: plan (no root password), approval, change, dep.apps updated, verification queued, secrets masked,
+      plan can't be approved twice
+- [x] Blockers (already installed, local changes) and "Nothing to change" refuse the approval; minor update lists
+      the commits per app
+- [x] Failure -> automatic rollback: run failed with "Rolled back", failing step failed, rollback step succeeded, apps
+      list unchanged; execute refuses without an approval
+- [x] Add a site: DNS blocker for SSL, success adds it to extra_sites with its own admin password (encrypted, never
+      shown), its certificate on the dashboard with renewal state
+- [x] Production needs an admin; maintenance windows: validation, IST math across midnight, admin-only editing (audited),
+      approval outside the window waits (eta = next start), refuses after the window, admin override recorded and audited,
+      engineers can't override; install approval also waits
+- [x] Second bench: host's server and root password, own bench directory, shared-server extravars only on it, preflight
+      ports pass with the first bench's ports busy, duplicate directory and bench-of-a-bench refused
+- [x] Major upgrade into production refused until the same source passed a trial into a non-production setup on the
+      new version; allowed after it
+- [x] Renewal states
+
+Manual (one throwaway Tier 1 VM with a v15 install; the phase "Done when"):
+1. **Install an app**: plan `hrms`, review, approve. Expect HR on the site and in the deployment's apps.
+2. **Minor update**: plan, check the commit list, approve. Expect the site up and `bench version` newer. Then break
+   it on purpose (for example install a custom app whose `after_install` raises) and approve: expect the run to fail,
+   "Rolled back", the site working with the previous commits (`git -C apps/<app> log -1`), and the backup listed.
+3. **Second bench**: on the deployment page, **Second bench on this server**, site `erp16.<domain>`, v16 (on
+   Ubuntu 24.04). Preflight (ports pass), plan, approve. Expect `/home/frappe/frappe-bench-v16`, both sites answering,
+   two supervisor groups, `crontab -l -u frappe` with `launchpad-backup` and `launchpad-backup-frappe-bench-v16`.
+4. **Major upgrade**: migrate the v15 site into the v16 bench (non-production stage) as a trial; then, with a
+   production v16 target, the approval is refused until that trial exists. Roll back: the v15 bench still serves.
+5. **Add a site** with SSL; then remove an app from a site.
+6. **Maintenance window**: mark the stage production, set a window starting in 10 minutes, approve a change: it waits
+   ("waits for ..."), then starts in the window. Approve another as admin with "Run now": it starts at once and the
+   audit log shows the override.
+7. Dashboard: the SSL card lists each site with days left.

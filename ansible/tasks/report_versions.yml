@@ -23,14 +23,14 @@
   check_mode: false
 
 - name: Report - bench user's software versions
-  become_user: "{{ common.frappe_user }}"
+  become_user: "{{ lp_c.frappe_user }}"
   ansible.builtin.shell:
     cmd: |
       v() { "$@" 2>&1 | head -1; }
       [ -s ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh >/dev/null 2>&1
       command -v node >/dev/null && echo "Node.js=$(v node -v)"
       command -v yarn >/dev/null && echo "Yarn=$(v yarn -v)"
-      [ -x ~/{{ common.bench_dir }}/env/bin/python ] && echo "Python (bench)=$(v ~/{{ common.bench_dir }}/env/bin/python --version | sed 's/Python //')"
+      [ -x {{ lp_bench_path }}/env/bin/python ] && echo "Python (bench)=$(v {{ lp_bench_path }}/env/bin/python --version | sed 's/Python //')"
       exit 0
     executable: /bin/bash
   register: lp_ver_user
@@ -39,10 +39,10 @@
   when: lp_frappe_id.rc == 0
 
 - name: Report - Frappe app versions
-  become_user: "{{ common.frappe_user }}"
+  become_user: "{{ lp_c.frappe_user }}"
   ansible.builtin.command:
     cmd: bench version --format json
-    chdir: "/home/{{ common.frappe_user }}/{{ common.bench_dir }}"
+    chdir: "{{ lp_bench_path }}"
   environment: "{{ lp_bench_env | default({}) }}"
   register: lp_ver_apps
   changed_when: false

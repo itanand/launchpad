@@ -1,0 +1,344 @@
+# Day-2 change (only after a recorded approval): backup first, apply, migrate/rebuild, checks.
+# Any failure triggers the automatic rollback in `rescue`: app code back to the recorded commits (apps that weren't on
+# the bench before are taken off it), Python requirements reinstalled, the backed-up databases restored, a site created
+# by this run dropped, assets rebuilt, processes restarted, maintenance mode off. Then the run still fails, so
+# Launchpad shows what broke. Task names start with the step they belong to (backend/app/services/day2.py STEP_OF).
+#
+# Vars: lp_day2 {op, site, app, repo, branch, remove_from_bench, site_name, apps, ssl}, lp_sites, lp_site_name,
+#   lp_day2_token, lp_tier, lp_db_host, lp_db_login_scope, lp_ssl_email,
+#   lp_db_root_password*, lp_new_site_admin_password* (site_add).
+- name: Note this run's staging directory and the sites it backs up
+  ansible.builtin.set_fact:
+    lp_day2_staging: "{{ lp_bench_path | dirname }}/lp-day2-{{ lp_day2_token }}"
+    lp_day2_backup_sites: "{{ lp_sites if lp_day2.op == 'update' else ([] if lp_day2.op == 'site_add' else [lp_site_name]) }}"
+    lp_day2_changed: false
+    lp_day2_rollback_ok: true
+
+- name: Day-2 change
+  become_user: "{{ lp_c.frappe_user }}"
+  environment: "{{ lp_day2_env }}"
+  block:
+    # ---------------------------------------------------------------- backup first
+    - name: Backup - record every app's commit (rollback point)
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_day2_git.py]
+        stdin: "{{ {'action': 'commits', 'bench_path': lp_bench_path} | to_json }}"
+      register: lp_day2_commits_raw
+      changed_when: false
+
+    - name: Backup - note the commits
+      ansible.builtin.set_fact:
+        lp_day2_commits_before: "{{ (lp_day2_commits_raw.stdout_lines | last | from_json).commits }}"
+
+    - name: Backup - back up the site(s) with files
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_migrate.py]
+        stdin: "{{ {'action': 'backup', 'site': item, 'bench_path': lp_bench_path, 'staging': lp_day2_staging ~ '/' ~ item} | to_json }}"
+      loop: "{{ lp_day2_backup_sites }}"
+      register: lp_day2_backups
+      changed_when: true
+
+    - name: Backup - note the backups
+      ansible.builtin.set_fact:
+        lp_day2_backup_files: >-
+          {{ lp_day2_backups.results | default([]) | map(attribute='stdout_lines') | map('last') | map('from_json') | list }}
+
+    - name: Backup - stop if a backup failed
+      ansible.builtin.fail:
+        msg: "A backup failed, so nothing was changed: {{ lp_day2_backup_files | rejectattr('ok') | map(attribute='error') | join('; ') }}"
+      when: lp_day2_backup_files | rejectattr('ok') | list | length > 0
+
+    - name: Change - note that changes start here
+      ansible.builtin.set_fact:
+        lp_day2_changed: true
+
+    # ---------------------------------------------------------------- the change
+    - name: Change - download the app (bench get-app)
+      when: lp_day2.op == 'app_install' and lp_day2.app not in lp_day2_commits_before
+      ansible.builtin.command:
+        argv: [bench, get-app, "{{ lp_day2_repo_url }}", --branch, "{{ lp_day2.branch }}"]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Change - install the app on the site (bench install-app)
+      when: lp_day2.op == 'app_install'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", install-app, "{{ lp_day2.app }}"]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Change - fast-forward the app to its branch head
+      when: lp_day2.op == 'app_update'
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_day2_git.py]
+        stdin: "{{ {'action': 'pull', 'bench_path': lp_bench_path, 'app': lp_day2.app, 'branch': lp_day2.branch} | to_json }}"
+      changed_when: true
+
+    - name: Change - reinstall Python and Node requirements (bench setup requirements)
+      when: lp_day2.op == 'app_update'
+      ansible.builtin.command:
+        argv: [bench, setup, requirements]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Change - uninstall the app from the site (its data was backed up)
+      when: lp_day2.op == 'app_remove'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", uninstall-app, "{{ lp_day2.app }}", --yes, --no-backup]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Change - remove the app from the bench (bench remove-app)
+      when: lp_day2.op == 'app_remove' and lp_day2.remove_from_bench | default(false) | bool
+      ansible.builtin.command:
+        argv: [bench, remove-app, "{{ lp_day2.app }}", --force]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Change - create the new site (bench new-site)
+      when: lp_day2.op == 'site_add'
+      ansible.builtin.command:
+        argv: >-
+          {{ ['bench', 'new-site', lp_site_name, '--db-root-password', lp_db_root_password,
+              '--admin-password', lp_new_site_admin_password]
+             + (['--db-host', lp_db_host, '--mariadb-user-host-login-scope', lp_db_login_scope] if (lp_tier | int > 1) else []) }}
+        chdir: "{{ lp_bench_path }}"
+        creates: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+      no_log: true
+
+    - name: Change - install the apps on the new site (ERPNext first)
+      when: lp_day2.op == 'site_add'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", install-app, "{{ item }}"]
+        chdir: "{{ lp_bench_path }}"
+      loop: "{{ lp_day2.apps | default([]) }}"
+      changed_when: true
+
+    - name: Change - minor update on the same branches (bench update)
+      when: lp_day2.op == 'update'
+      ansible.builtin.command:
+        argv: [bench, update, --no-backup]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    # ---------------------------------------------------------------- migrate and rebuild
+    - name: Migrate - run migrations on every site of the bench
+      when: lp_day2.op == 'app_update'
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ item }}", migrate]
+        chdir: "{{ lp_bench_path }}"
+      loop: "{{ lp_sites }}"
+      changed_when: true
+
+    - name: Migrate - rebuild assets
+      when: lp_day2.op in ['app_install', 'app_update']
+      ansible.builtin.command:
+        argv: [bench, build, --app, "{{ lp_day2.app }}"]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Migrate - scheduler on and maintenance off for the new site
+      when: lp_day2.op == 'site_add'
+      ansible.builtin.command:
+        argv: "{{ ['bench', '--site', lp_site_name] + item }}"
+        chdir: "{{ lp_bench_path }}"
+      loop:
+        - [enable-scheduler]
+        - [set-maintenance-mode, "off"]
+      changed_when: true
+
+    - name: Migrate - nginx for the new site (bench setup nginx)
+      when: lp_day2.op == 'site_add'
+      ansible.builtin.command:
+        argv: [bench, setup, nginx, --yes]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Migrate - check and reload nginx
+      when: lp_day2.op == 'site_add'
+      become_user: root
+      ansible.builtin.shell:
+        cmd: nginx -t && systemctl reload nginx
+      changed_when: true
+
+    - name: Migrate - Let's Encrypt certificate for the new site
+      when: lp_day2.op == 'site_add' and lp_day2.ssl | default(false) | bool and lp_tier | int < 3
+      become_user: root
+      ansible.builtin.command:
+        cmd: bench setup lets-encrypt {{ lp_site_name }} --non-interactive
+        chdir: "{{ lp_bench_path }}"
+        stdin: "y\ny\ny"
+      environment: "{{ lp_day2_env | combine({'HOME': '/root'}) }}"
+      register: lp_day2_le
+      changed_when: true
+      failed_when: >-
+        lp_day2_le.rc != 0 or 'There was a problem trying to setup SSL' in lp_day2_le.stdout
+        or 'You cannot setup SSL' in lp_day2_le.stdout
+
+    - name: Migrate - clear the cache
+      when: lp_day2.op in ['app_install', 'app_remove']
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", clear-cache]
+        chdir: "{{ lp_bench_path }}"
+      changed_when: true
+
+    - name: Migrate - restart the bench processes (bench restart)
+      ansible.builtin.command:
+        argv: [bench, restart]
+        chdir: "{{ lp_bench_path }}"
+      register: lp_day2_restart
+      changed_when: true
+      retries: 3
+      delay: 5
+      until: lp_day2_restart.rc == 0
+
+    # ---------------------------------------------------------------- checks
+    - name: Check - every bench process RUNNING
+      become_user: root
+      ansible.builtin.command: supervisorctl status
+      register: lp_day2_sup
+      changed_when: false
+      retries: 12
+      delay: 5
+      until: lp_day2_sup.stdout_lines | length > 0 and (lp_day2_sup.stdout_lines | reject('search', 'RUNNING') | list | length == 0)
+
+    - name: Check - apps on the site
+      ansible.builtin.command:
+        argv: [bench, --site, "{{ lp_site_name }}", list-apps, --format, json]
+        chdir: "{{ lp_bench_path }}"
+      register: lp_day2_apps_after
+      changed_when: false
+
+    - name: Check - the change is in place
+      ansible.builtin.assert:
+        that:
+          - lp_day2.op != 'app_install' or lp_day2.app in (lp_day2_apps_after.stdout | from_json)[lp_site_name]
+          - lp_day2.op != 'app_remove' or lp_day2.app not in (lp_day2_apps_after.stdout | from_json)[lp_site_name]
+        fail_msg: "{{ lp_day2.app | default('') }} isn't {{ 'installed on' if lp_day2.op == 'app_install' else 'removed from' }} {{ lp_site_name }}"
+        quiet: true
+
+    - name: Check - the site answers
+      become_user: root
+      ansible.builtin.uri:
+        url: "{{ 'https' if lp_day2_site_ssl | default(false) | bool else 'http' }}://127.0.0.1/api/method/ping"
+        headers:
+          Host: "{{ lp_site_name }}"
+        validate_certs: false
+        status_code: [200]
+      register: lp_day2_ping
+      retries: 12
+      delay: 5
+      until: lp_day2_ping.status == 200
+      when: lp_tier | int < 3
+
+    - name: Check - commits after the change
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_day2_git.py]
+        stdin: "{{ {'action': 'commits', 'bench_path': lp_bench_path} | to_json }}"
+      register: lp_day2_commits_after
+      changed_when: false
+
+    - name: Launchpad day2 result
+      ansible.builtin.debug:
+        msg:
+          rolled_back: false
+          backup: "{{ lp_day2_backup_files | map(attribute='files') | flatten | map(attribute='name') | list }}"
+          commits_before: "{{ lp_day2_commits_before }}"
+          commits_after: "{{ (lp_day2_commits_after.stdout_lines | last | from_json).commits }}"
+
+  rescue:
+    - name: Rollback - note what failed
+      ansible.builtin.set_fact:
+        lp_day2_failure: "{{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('failed')) | string }}"
+        lp_day2_failed_task: "{{ ansible_failed_task.name | default('') }}"
+
+    - name: Rollback - undo the change
+      when: lp_day2_changed | bool
+      block:
+        - name: Rollback - app code back to the recorded commits
+          ansible.builtin.command:
+            argv: [/usr/bin/python3, /usr/local/lib/launchpad/lp_day2_git.py]
+            stdin: "{{ {'action': 'reset', 'bench_path': lp_bench_path, 'commits': lp_day2_commits_before} | to_json }}"
+          register: lp_day2_reset
+          changed_when: true
+
+        - name: Rollback - reinstall requirements for the old code
+          when: (lp_day2_reset.stdout_lines | last | from_json).code_changed | default(false)
+          ansible.builtin.command:
+            argv: [bench, setup, requirements]
+            chdir: "{{ lp_bench_path }}"
+          changed_when: true
+
+        - name: Rollback - drop the site this run created
+          when: lp_day2.op == 'site_add'
+          ansible.builtin.command:
+            argv: [bench, drop-site, "{{ lp_site_name }}", --force, --no-backup, --db-root-password, "{{ lp_db_root_password }}"]
+            chdir: "{{ lp_bench_path }}"
+            removes: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+          no_log: true
+
+        - name: Rollback - restore the databases from the backup taken first
+          ansible.builtin.command:
+            argv: [bench, --site, "{{ item.0 }}", restore, "{{ lp_day2_staging }}/{{ item.0 }}/{{ (item.1.files | selectattr('kind', 'equalto', 'database') | first).name }}",
+                   --db-root-password, "{{ lp_db_root_password }}", --force]
+            chdir: "{{ lp_bench_path }}"
+          loop: "{{ lp_day2_backup_sites | zip(lp_day2_backup_files | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0 }}"
+          changed_when: true
+          no_log: true
+
+        - name: Rollback - nginx without the dropped site
+          when: lp_day2.op == 'site_add'
+          ansible.builtin.command:
+            argv: [bench, setup, nginx, --yes]
+            chdir: "{{ lp_bench_path }}"
+          changed_when: true
+
+        - name: Rollback - rebuild assets
+          ansible.builtin.command:
+            argv: [bench, build]
+            chdir: "{{ lp_bench_path }}"
+          changed_when: true
+
+        - name: Rollback - maintenance mode off
+          ansible.builtin.command:
+            argv: [bench, --site, "{{ item }}", set-maintenance-mode, "off"]
+            chdir: "{{ lp_bench_path }}"
+          loop: "{{ lp_sites }}"
+          changed_when: true
+          failed_when: false
+
+        - name: Rollback - reload nginx and restart the bench processes
+          become_user: root
+          ansible.builtin.shell:
+            cmd: nginx -t && systemctl reload nginx && supervisorctl restart all
+          changed_when: true
+      rescue:
+        - name: Rollback - the rollback itself failed
+          ansible.builtin.set_fact:
+            lp_day2_rollback_ok: false
+            lp_day2_rollback_error: "{{ ansible_failed_result.msg | default('failed') | string }}"
+
+    - name: Launchpad day2 result
+      ansible.builtin.debug:
+        msg:
+          rolled_back: "{{ lp_day2_changed | bool }}"
+          rollback_ok: "{{ lp_day2_rollback_ok | bool }}"
+          rollback_error: "{{ lp_day2_rollback_error | default('') }}"
+          failed_task: "{{ lp_day2_failed_task }}"
+          backup: "{{ lp_day2_backup_files | default([]) | map(attribute='files') | flatten | map(attribute='name') | list }}"
+          commits_before: "{{ lp_day2_commits_before | default({}) }}"
+
+    - name: Rollback - report the original failure
+      ansible.builtin.fail:
+        msg: >-
+          {{ lp_day2_failed_task }}: {{ lp_day2_failure[-600:] }}.
+          {{ ('Rolled back.' if lp_day2_rollback_ok | bool else 'The rollback did not finish: ' ~ lp_day2_rollback_error) if lp_day2_changed | bool else 'Nothing was changed.' }}
+
+  always:
+    - name: Cleanup - remove the staged backup copies (the backups stay in each site's private/backups)
+      become_user: root
+      ansible.builtin.file:
+        path: "{{ lp_day2_staging }}"
+        state: absent

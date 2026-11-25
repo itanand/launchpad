@@ -215,7 +215,7 @@ def expected_minutes(plan: Run) -> int:
 
 
 def approve(db: Session, plan: Run, user: User, window_start: datetime | None = None, window_minutes: int | None = None,
-            now: datetime | None = None) -> Run:
+            now: datetime | None = None, override_window: bool = False) -> Run:
     now = now or utcnow()
     dep = plan.deployment
     if plan.kind not in RUN_FOR_PLAN:
@@ -257,6 +257,14 @@ def approve(db: Session, plan: Run, user: User, window_start: datetime | None = 
         params.update(window_start=window_start.isoformat(), window_minutes=window_minutes)
     elif production and plan.kind == RunKind.patch_plan:
         raise OpError("Production patches need a scheduled downtime window (D27)")
+    elif plan.kind == RunKind.harden_plan:
+        # Hardening on production without its own window follows the client's maintenance windows (D29).
+        from app.services import maintenance  # noqa: PLC0415
+
+        try:
+            params.update(maintenance.gate(dep, user, override_window, now))
+        except maintenance.WindowError as exc:
+            raise OpError(str(exc)) from None
 
     kind = RUN_FOR_PLAN[plan.kind]
     if kind == RunKind.patch:
@@ -354,6 +362,12 @@ def execute_harden(db: Session, run: Run, runner: Callable[..., ansible_run.Play
     try:
         if not check and (run.approved_by_id is None or run.approved_at is None):
             raise RuntimeError("Refusing to run without a recorded approval")
+        if not check:
+            from app.services import maintenance  # noqa: PLC0415
+
+            window_error = maintenance.check_at_start(run)
+            if window_error:
+                raise RuntimeError(window_error)
         private_key, masker = _start(db, run)
         log = StepLog(db, run, masker, {} if check else HARDEN_STEP_OF)
         changes: list[dict] = []
@@ -555,7 +569,9 @@ def queue(db: Session, run: Run) -> None:
     """Queue a run. An approved patch with a future window is queued for the window's start."""
     from app.workers import tasks  # noqa: PLC0415
 
-    eta = None
+    from app.services import maintenance  # noqa: PLC0415
+
+    eta = maintenance.eta_of(run)
     if run.kind == RunKind.patch:
         start, _ = parse_window(run.params or {}, utcnow())
         if start and start > utcnow():

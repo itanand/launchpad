@@ -220,7 +220,15 @@ def build_extravars(dep: Deployment, creds: dict[str, str]) -> dict:
         "lp_production": requires_admin(dep),
         "lp_auto_updates": _auto_updates(dep),
         **{var: creds.get(name, "") for _, name, var in BACKUP_CREDENTIALS},
+        **shared_vars(dep),
     }
+
+
+def shared_vars(dep: Deployment) -> dict:
+    """A second bench on a shared server (Phase 16): its own bench directory; MariaDB and Node defaults untouched."""
+    if not dep.host_deployment_id or not dep.bench_path:
+        return {}
+    return {"lp_shared_server": True, "lp_bench_dir": dep.bench_path.rstrip("/").rsplit("/", 1)[-1]}
 
 
 def _auto_updates(dep: Deployment) -> str:
@@ -515,6 +523,12 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
     try:
         if not is_plan and not (run.approved_by_id and run.approved_at and run.plan_run_id):
             raise RuntimeError("Refusing to execute: this run has no recorded approval")
+        if not is_plan:
+            from app.services import maintenance  # noqa: PLC0415 — maintenance imports this module
+
+            window_error = maintenance.check_at_start(run)
+            if window_error:
+                raise RuntimeError(window_error)
         is_existing = existing.is_existing(dep)
         is_hosting = hosting.is_hosting(dep)
         playbook = playbook_path(dep.tier, dep.kind)

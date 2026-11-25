@@ -50,6 +50,7 @@ class MigrationIn(BaseModel):
 class ApproveIn(BaseModel):
     check_run_id: uuid.UUID
     final: bool = False
+    override_window: bool = False
 
 
 class RollbackIn(BaseModel):
@@ -132,7 +133,7 @@ def _queue(db, request, user, mig: SiteMigration, run: Run, approved: bool) -> R
     audit.record(db, AuditAction.RUN_STARTED, actor=user, target_type="run", target_id=str(run.id), details=details, request=request)
     db.commit()
     try:
-        migration.queue(db, run, getattr(run, "_eta", None))
+        migration.queue(db, run)
     except migration.MigrationError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from None
     db.refresh(run)
@@ -158,7 +159,7 @@ def approve(migration_id: uuid.UUID, body: ApproveIn, user: CurrentUser, request
     if check is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Check not found")
     try:
-        run = migration.approve(db, mig, check, user, final=body.final)
+        run = migration.approve(db, mig, check, user, final=body.final, override_window=body.override_window)
     except migration.MigrationError as exc:
         raise _conflict(exc) from None
     return _queue(db, request, user, mig, run, approved=True)

@@ -254,6 +254,11 @@ def evaluate(deployment: Deployment, outcome: PlaybookOutcome, resolver: Callabl
         checks = evaluate_server(
             s, outcome.reports.get(s.hostname), outcome.unreachable.get(s.hostname), deployment.tier, deployment.frappe_version
         )
+        if deployment.host_deployment_id:
+            # A second bench on a shared server (Phase 16): nginx, Redis and MariaDB of the first bench run here on
+            # purpose and are reused; bench gives the new bench its own Redis and web ports.
+            checks = [check("ports", PASS, "Shared server: nginx, Redis and MariaDB are already running and are reused; "
+                                           "the new bench gets its own ports") if c["id"] == "ports" else c for c in checks]
         if "web" in s.roles:
             checks.append(dns_check(deployment, s, resolver))
         servers_out.append({"hostname": s.hostname, "address": ssh_address(s), "roles": list(s.roles), "checks": checks})

@@ -1,12 +1,13 @@
 "use client";
 
-import { Activity, ArrowRightLeft, AlertTriangle, ArrowRight, BadgeCheck, Building2, Calculator, CheckCircle2, DatabaseBackup, DollarSign, FileText, GitBranch, HeartPulse, PlayCircle, Plus, Radar, Rocket, RotateCw, Server, Settings, ShieldCheck, TrendingDown, XCircle } from "lucide-react";
+import { Activity, ArrowRightLeft, Wrench, AlertTriangle, ArrowRight, BadgeCheck, Building2, Calculator, CheckCircle2, DatabaseBackup, DollarSign, FileText, GitBranch, HeartPulse, PlayCircle, Plus, Radar, Rocket, RotateCw, Server, Settings, ShieldCheck, TrendingDown, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { RunStatusBadge } from "@/components/runs";
 import { Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, Spinner, cx, formatDate } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
+import { CertificatesCard } from "@/components/Day2";
 import { SecurityDashboardCard } from "@/components/SecurityDashboardCard";
 import { dashboardApi } from "@/lib/api";
 import type { DashboardSummary, RunKind } from "@/lib/types";
@@ -33,6 +34,8 @@ const KIND: Record<RunKind, { label: string; icon: React.ComponentType<{ classNa
   migration_check: { label: "Migration check", icon: ArrowRightLeft },
   migration: { label: "Migration", icon: ArrowRightLeft },
   migration_rollback: { label: "Migration rollback", icon: ArrowRightLeft },
+  day2_plan: { label: "Change plan", icon: Wrench },
+  day2: { label: "Change", icon: Wrench },
 };
 
 const ATTENTION = {
@@ -177,6 +180,7 @@ export default function DashboardPage() {
       </div>
 
       <SecurityDashboardCard />
+      <div className="mt-6"><CertificatesCard /></div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">

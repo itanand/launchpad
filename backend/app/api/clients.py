@@ -5,8 +5,8 @@ from sqlalchemy import func, select
 
 from app.core.deps import AdminUser, CurrentUser, DbSession
 from app.models import Client, Deployment
-from app.schemas.client import ClientCreate, ClientOut, ClientUpdate, SshKeyOut
-from app.services import audit, ssh_keys
+from app.schemas.client import ClientCreate, ClientOut, ClientUpdate, MaintenanceWindowsIn, SshKeyOut
+from app.services import audit, maintenance, ssh_keys
 from app.services.audit import AuditAction
 
 router = APIRouter(prefix="/clients", tags=["clients"])
@@ -81,6 +81,29 @@ def update_client(client_id: uuid.UUID, body: ClientUpdate, user: CurrentUser, r
         db, AuditAction.CLIENT_UPDATED, actor=user, target_type="client", target_id=str(client.id),
         details={"fields": sorted(changes)}, request=request,
     )
+    db.commit()
+    return _out(client, _count(db, client.id))
+
+
+@router.put("/{client_id}/maintenance-windows", response_model=ClientOut)
+def set_windows(client_id: uuid.UUID, body: MaintenanceWindowsIn, user: CurrentUser, request: Request, db: DbSession):
+    """The client's agreed maintenance windows (Phase 16). Production changes start only inside one, unless an admin
+    overrides. Changing them is admin-only, like approving production runs."""
+    from fastapi import HTTPException as _H  # noqa: PLC0415
+
+    from app.models import UserRole  # noqa: PLC0415
+
+    if user.role != UserRole.admin:
+        raise _H(status.HTTP_403_FORBIDDEN, detail="Only an admin can change a client's maintenance windows")
+    client = get_client_or_404(db, client_id)
+    try:
+        windows = maintenance.validate([w.model_dump() for w in body.windows], body.timezone)
+    except maintenance.WindowError as exc:
+        raise _H(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from None
+    before = {"timezone": client.timezone, "windows": client.maintenance_windows}
+    client.timezone, client.maintenance_windows = body.timezone, windows
+    audit.record(db, AuditAction.CLIENT_UPDATED, actor=user, target_type="client", target_id=str(client.id),
+                 details={"maintenance_windows": windows, "timezone": body.timezone, "before": before}, request=request)
     db.commit()
     return _out(client, _count(db, client.id))
 

@@ -44,6 +44,11 @@ class Deployment(UUIDPk, Timestamps, Base):
     bench_path: Mapped[str | None] = mapped_column(String(255))
     # Existing setups: what the last read-only scan found (benches, sites, ports, free bench name).
     discovery: Mapped[dict | None] = mapped_column(JSON)
+    # Phase 16: a second bench on the same server as `host_deployment_id` (shared-server mode). Its own bench
+    # directory (bench_path) and site; nginx, Redis and MariaDB of the server are shared.
+    host_deployment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("deployments.id", ondelete="SET NULL"), index=True)
+    # Phase 16: more sites added to this bench after the install: [{site_name, apps, ssl, created_at, cert}]
+    extra_sites: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
 
     client: Mapped["Client"] = relationship(back_populates="deployments")  # noqa: F821
     project: Mapped["Project | None"] = relationship()  # noqa: F821

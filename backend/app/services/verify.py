@@ -297,6 +297,14 @@ def create_run(db: Session, dep: Deployment, user: User | None) -> Run:
     return run
 
 
+def _shared_paths(dep: Deployment) -> dict:
+    """A second bench on a shared server (Phase 16) has its own bench directory and backup status file."""
+    shared = deploy.shared_vars(dep)
+    if not shared:
+        return {}
+    return {"lp_bench_path": dep.bench_path, "lp_backup_status_file": f".launchpad/last_backup-{shared['lp_bench_dir']}.json"}
+
+
 def start(db: Session, dep: Deployment, user: User | None, request=None) -> Run:
     """Create and queue a verify run. Raises QueueUnavailable if the broker is down."""
     from app.workers import tasks  # noqa: PLC0415
@@ -354,7 +362,7 @@ def execute(
 
         playbook = str(get_settings().ansible_dir / "playbooks" / "verify.yml")
         outcome = runner(playbook, deploy.build_inventory(dep), private_key,
-                         extravars={"lp_site_name": dep.site_name}, on_event=on_event, timeout=900)
+                         extravars={"lp_site_name": dep.site_name, **_shared_paths(dep)}, on_event=on_event, timeout=900)
         del private_key
         primary = (deploy.app_servers(dep) or [None])[0]
         groups = []

@@ -12,7 +12,7 @@ from app.core.deps import CurrentUser, DbSession
 from app.db import SessionLocal
 from app.models import Deployment, Run, RunKind, RunStatus, User
 from app.schemas.run import RunOut, RunStepOut, RunSummary
-from app.services import audit, deploy, existing, hosting, restore_test, ssh_keys, verify
+from app.services import audit, deploy, existing, hosting, maintenance, restore_test, ssh_keys, verify
 from app.services.audit import AuditAction
 from app.workers import tasks
 
@@ -111,8 +111,9 @@ def get_run(run_id: uuid.UUID, _: CurrentUser, db: DbSession):
 
 
 def _enqueue(db, run: Run) -> None:
+    eta = maintenance.eta_of(run)
     try:
-        run.celery_task_id = tasks.enqueue_deploy(run.id)
+        run.celery_task_id = tasks.enqueue_deploy(run.id) if eta is None else tasks.enqueue_deploy(run.id, eta=eta)
     except Exception:  # noqa: BLE001 — broker down
         run.status = RunStatus.failed
         run.error_summary = "The job queue is unavailable. Is the worker/Redis running?"
@@ -153,20 +154,26 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
 
 
 @router.post("/runs/{run_id}/approve", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
-def approve_plan(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession):
-    """The approval gate: records who approved which plan and when, then starts the install."""
+def approve_plan(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession,
+                 override_window: bool = Body(default=False, embed=True)):
+    """The approval gate: records who approved which plan and when, then starts the install.
+
+    On production with client maintenance windows, the install waits for the next window unless an admin overrides."""
     plan = db.get(Run, run_id)
     if not plan:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Run not found")
     try:
+        window = maintenance.gate(plan.deployment, user, override_window)
         run = deploy.approve(db, plan, user)
-    except deploy.ApprovalError as exc:
+    except (deploy.ApprovalError, maintenance.WindowError) as exc:
         code = status.HTTP_403_FORBIDDEN if "admin" in str(exc) else status.HTTP_409_CONFLICT
         raise HTTPException(code, detail=str(exc)) from None
+    if window:
+        run.params = {**(run.params or {}), **window}
     audit.record(
         db, AuditAction.RUN_APPROVED, actor=user, target_type="run", target_id=str(run.id),
         details={"plan": str(plan.id), "deployment": str(plan.deployment_id), "site_name": plan.deployment.site_name,
-                 "production": deploy.requires_admin(plan.deployment)},
+                 "production": deploy.requires_admin(plan.deployment), **window},
         request=request,
     )
     audit.record(
@@ -181,18 +188,22 @@ def approve_plan(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbS
 
 @router.post("/runs/{run_id}/resume", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
 def resume_run(run_id: uuid.UUID, user: CurrentUser, request: Request, db: DbSession,
-               start_at_step: int | None = Body(default=None, embed=True)):
+               start_at_step: int | None = Body(default=None, embed=True),
+               override_window: bool = Body(default=False, embed=True)):
     """Resume a failed install from its failed step (or an earlier one). Recorded as an approval."""
     failed = db.get(Run, run_id)
     if not failed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Run not found")
     try:
+        window = maintenance.gate(failed.deployment, user, override_window)
         run = deploy.resume(db, failed, user, start_at_step)
-    except deploy.ApprovalError as exc:
+    except (deploy.ApprovalError, maintenance.WindowError) as exc:
         code = status.HTTP_403_FORBIDDEN if "admin" in str(exc) else status.HTTP_409_CONFLICT
         raise HTTPException(code, detail=str(exc)) from None
+    if window:
+        run.params = {**(run.params or {}), **window}
     details = {"resumed_from": str(failed.id), "start_at_step": run.start_at_step, "deployment": str(failed.deployment_id),
-               "site_name": failed.deployment.site_name, "production": deploy.requires_admin(failed.deployment)}
+               "site_name": failed.deployment.site_name, "production": deploy.requires_admin(failed.deployment), **window}
     audit.record(db, AuditAction.RUN_APPROVED, actor=user, target_type="run", target_id=str(run.id), details=details, request=request)
     audit.record(db, AuditAction.RUN_RESUMED, actor=user, target_type="run", target_id=str(run.id), details=details, request=request)
     db.commit()

@@ -59,6 +59,8 @@ def to_out(db, dep: Deployment) -> DeploymentOut:
         bench_user=dep.bench_user,
         bench_path=dep.bench_path,
         discovery=dep.discovery,
+        host_deployment_id=dep.host_deployment_id,
+        extra_sites=dep.extra_sites or [],
     )
 
 

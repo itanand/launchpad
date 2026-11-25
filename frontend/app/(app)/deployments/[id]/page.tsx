@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
+import { Day2Card } from "@/components/Day2";
 import { ExistingSetupView, StageAssign } from "@/components/ExistingSetup";
 import { InstallCard } from "@/components/InstallCard";
 import { PreflightCard } from "@/components/PreflightCard";
@@ -95,7 +96,8 @@ function Detail({ id }: { id: string }) {
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <div className="space-y-6 lg:col-span-2">
+        <Card>
           <CardHeader title="Servers" description={`${dep.servers.length} in this deployment`} />
           <ul className="divide-y divide-slate-100">
             {dep.servers.map((s) => (
@@ -133,6 +135,8 @@ function Detail({ id }: { id: string }) {
             ))}
           </ul>
         </Card>
+        <Day2Card dep={dep} />
+        </div>
 
         <div className="space-y-6">
           <StageAssign dep={dep} onChange={setDep} />

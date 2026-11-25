@@ -9,6 +9,7 @@ import { DeployRunView } from "@/components/DeployRunView";
 import { SecurityRunView } from "@/components/Security";
 import { SecurityOpRunLoader } from "@/components/SecurityOpRunLoader";
 import { HostingRunView } from "@/components/HostingRunView";
+import { Day2RunView } from "@/components/Day2";
 import { OpsRunView } from "@/components/OpsRunView";
 import { UsageRunView } from "@/components/UsageRunView";
 import { CheckIcon, RunStatusBadge, duration, isActive } from "@/components/runs";
@@ -116,6 +117,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   if (run.kind === "app_deploy" || run.kind === "app_action") return <HostingRunView initial={run} />;
   if (["harden_plan", "harden", "patch_plan", "patch"].includes(run.kind)) return <SecurityOpRunLoader run={run} />;
   if (run.kind.startsWith("migration")) return <OpsRunView key={run.id} initial={run} />;
+  if (run.kind === "day2_plan" || run.kind === "day2") return <Day2RunView key={run.id} run={run} />;
   if (run.kind !== "preflight" && run.kind !== "verify" && run.kind !== "restore_test") return <DeployRunView key={run.id} initial={run} />;
   const isVerify = run.kind === "verify";
   const isRestore = run.kind === "restore_test";
