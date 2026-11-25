@@ -30,7 +30,7 @@
 
 - name: Source - note the backup
   ansible.builtin.set_fact:
-    lp_mig_manifest: "{{ (lp_mig_backup.stdout_lines | default([]) | select('match', '^\{') | list | last | default('{}')) | from_json }}"
+    lp_mig_manifest: "{{ (lp_mig_backup.stdout_lines | default([]) | select('match', '^\\{') | list | last | default('{}')) | from_json }}"
 
 - name: Launchpad migration report
   ansible.builtin.debug:

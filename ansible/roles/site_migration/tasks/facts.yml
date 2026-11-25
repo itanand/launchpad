@@ -26,6 +26,6 @@
       side: "{{ lp_mig_side }}"
       stage: "{{ lp_mig_stage }}"
       rc: "{{ lp_mig_facts_raw.rc | default(-1) }}"
-      facts: "{{ (lp_mig_facts_raw.stdout_lines | default([]) | select('match', '^\{') | list | last) | default('{}') }}"
+      facts: "{{ (lp_mig_facts_raw.stdout_lines | default([]) | select('match', '^\\{') | list | last) | default('{}') }}"
       err: "{{ (lp_mig_facts_raw.stderr | default(''))[-400:] }}"
       db_free_bytes: "{{ (lp_mig_db_df.stdout_lines | default(['', '']) | last | trim) if lp_mig_db_df.rc | default(1) == 0 else '' }}"

@@ -487,3 +487,14 @@ def test_delete_removes_own_secrets(client, db, engineer):
                         s3_access_key_id="AKIAEXAMPLEKEY123456", s3_secret_access_key="secret-value-123")
     assert client.delete(f"/api/migrations/{mig['id']}", headers=h).status_code == 204
     assert not db.scalars(select(Secret).where(Secret.kind == SecretKind.other)).all()
+
+
+def test_every_ansible_yaml_file_parses():
+    """Task files loaded with include_role/tasks_from are not covered by ansible-playbook --syntax-check."""
+    bad = []
+    for f in sorted(ANSIBLE.glob("**/*.yml")):
+        try:
+            yaml.safe_load(f.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            bad.append(f"{f.relative_to(ANSIBLE)}: {str(exc).splitlines()[0]}")
+    assert not bad, bad
