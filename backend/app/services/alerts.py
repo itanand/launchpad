@@ -92,6 +92,11 @@ RULES: list[Rule] = [
     Rule("failed_logins", "Failed SSH logins", "Security", "attempts", "Failed SSH logins in the last hour.", 100, 1000),
     Rule("security_regression", "Security check regressed", "Security", "",
          "A check that passed in an earlier scan fails in the latest one.", thresholds=False),
+    # Phase 20B: the latest external exposure scan of each in-scope IP.
+    Rule("exposure", "Unexpected open port", "Security", "",
+         "From the latest external port scan: a database, Redis or similar port open to the internet is critical; any "
+         "other port the server shouldn't expose is a warning. Resolves when a later scan finds it closed.",
+         thresholds=False),
     Rule("app_down", "Hosted app down", "Hosting", "",
          "A live hosted app's container isn't running or its health check fails (checked every 5 minutes on the "
          "hosting server). Always critical.", thresholds=False),
@@ -562,7 +567,36 @@ def findings(db: Session, now: datetime | None = None) -> list[Finding]:
     now = now or utcnow()
     st = Settings(db)
     return (_server_findings(db, st, now) + _frappe_findings(db, st, now) + _security_findings(db, st, now)
-            + _hosting_findings(db, st, now))
+            + _hosting_findings(db, st, now) + _exposure_findings(db, st, now))
+
+
+def _exposure_findings(db: Session, st: Settings, now: datetime) -> list[Finding]:
+    """Phase 20B: one incident per unexpected open port (by client, IP and port), from each IP's latest scan."""
+    from app.services import exposure  # noqa: PLC0415
+
+    out: list[Finding] = []
+    firing: set[str] = set()
+    for scan in exposure.latest_per_ip(db):
+        if not st.get("exposure", scan.client_id)["enabled"]:
+            continue
+        for f in scan.findings or []:
+            if not str(f.get("id", "")).startswith("port:"):
+                continue
+            fp = f"exposure:{scan.client_id}:{scan.ip}:{f['port']}"
+            firing.add(fp)
+            new = f["port"] in ((scan.changes or {}).get("opened") or [])
+            out.append(Finding(fingerprint=fp, rule="exposure", state="firing",
+                               severity=CRITICAL if f["severity"] == "critical" else WARNING,
+                               target=f"{scan.address}:{f['port']}", client_id=scan.client_id, server_id=scan.server_id,
+                               deployment_id=uuid.UUID(f["deployment_id"]) if f.get("deployment_id") else None,
+                               title=(f"Newly open: {f['title']}" if new else f["title"]) + f" ({scan.address})",
+                               detail=f"{f.get('detail', '')} Fix: {f.get('fix', '')} (Shield: exposure scan {scan.id})",
+                               evidence={"scan_id": str(scan.id), "port": f["port"], "ip": scan.ip, "newly_open": new}))
+    for inc in db.scalars(select(Incident).where(Incident.rule == "exposure", Incident.status != "resolved")):
+        if inc.fingerprint not in firing:
+            out.append(Finding(fingerprint=inc.fingerprint, rule="exposure", state="ok", target=inc.target,
+                               client_id=inc.client_id, title="Closed in the latest scan"))
+    return out
 
 
 APP_STALE_AFTER_MIN = 20

@@ -131,6 +131,9 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
     # -------- security (Phase 19D): the month's last scan per site, the live agent state, patches and hardening
     sec_rows = security_section(db, [d for d in deps if d.kind != "hosting"], start, end, runs, incs)
     host_rows = hosting_section(db, deps, start, end, incs)
+    from app.services import shield  # noqa: PLC0415
+
+    shield_row = shield.monthly_section(db, client, start, end)  # Phase 20: Shield score, exposure and code checks
 
     # -------- costs and right-sizing (as of the report date, from the last 30 days)
     opt = optimize.client_report(db, client.id, now=period_end)
@@ -192,7 +195,7 @@ def build(db: Session, client: Client, month: datetime, now: datetime | None = N
             "saving_best_provider": opt["totals"]["cheapest"],
         },
         "servers": srv_rows, "incidents": inc_rows, "backups": bk_rows, "changes": changes, "security": sec_rows,
-        "hosting": host_rows,
+        "hosting": host_rows, "shield": shield_row,
         "optimization": {"servers": [{"hostname": s["hostname"], "flags": s["analysis"]["flags"], "confidence": s["analysis"]["confidence"],
                                       "current": s["analysis"]["current"], "recommended": s["analysis"].get("recommended"),
                                       "current_monthly": s["savings"]["current_monthly"], "same_provider": s["savings"]["same_provider"],
@@ -329,6 +332,14 @@ def sections(r: dict) -> list[dict]:
                               [[x["site"], _dt(x["scanned_at"]), f"{_n(x['score'])} ({x['grade'] or '-'})",
                                 _change(None if x["score"] is None or x["previous_score"] is None else x["score"] - x["previous_score"]).strip() or "-",
                                 x["critical"], x["high"], x["security_updates"]] for x in sec["sites"]])})
+    sh = r.get("shield")
+    if sh:
+        out.append({"title": "Shield: security overview",
+                    "text": f"{sh['exposure_scans_month']} external port scan(s) and {sh['code_checks_month']} code check(s) "
+                            "this month. Scores 0-100 (higher is better), as of the report date.",
+                    "kv": [("Shield score", _n(sh["score"])), ("Servers and sites", _n(sh["servers"])),
+                           ("Exposure to the internet", _n(sh["exposure"])), ("Code checks", _n(sh["code"])),
+                           ("Open critical / high findings", f"{sh['critical']} / {sh['high']}")]})
     host = r.get("hosting") or {"apps": []}
     if host["apps"] or host.get("servers"):
         cost = (f" Hosting servers: {host['servers']}, {_money(host['monthly_cost'])} a month"

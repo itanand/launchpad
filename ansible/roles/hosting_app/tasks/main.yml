@@ -5,11 +5,11 @@
 # Vars: lp_app_action (deploy | restart | stop | start | logs | remove | addons), lp_app (settings, see
 # backend/app/services/hosting.py app_vars), lp_app_env_runtime / lp_app_env_build (dicts, secret),
 # lp_git_key (secret, '' for public repos), lp_addons ([{kind, image, password}], secret), lp_logs_lines,
-# lp_remove_data.
+# lp_remove_data, lp_checks (Phase 20D scanner images and settings), lp_dast_url (dast action).
 
 - name: Check the action
   ansible.builtin.assert:
-    that: lp_app_action in ['deploy', 'restart', 'stop', 'start', 'logs', 'remove', 'addons']
+    that: lp_app_action in ['deploy', 'restart', 'stop', 'start', 'logs', 'remove', 'addons', 'dast']
     fail_msg: "Unknown app action {{ lp_app_action }}"
     quiet: true
 

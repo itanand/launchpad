@@ -295,3 +295,84 @@ def day2_run(run_id: str) -> str:
 def enqueue_day2(run_id: uuid.UUID, eta=None) -> str:
     """Queue a day-2 plan or change; an approved change may wait for the client's maintenance window. Patched in tests."""
     return day2_run.apply_async(args=[str(run_id)], eta=eta, retry=False).id
+
+
+# --------------------------------------------------------------------------- Shield (Phase 20)
+
+
+@celery_app.task(name="launchpad.exposure_scan", acks_late=True)
+def exposure_scan(scan_id: str) -> str:
+    """External port scan of one in-scope IP (nmap on this worker). Read-only, safe to retry."""
+    from app.models import ExposureScan  # noqa: PLC0415
+    from app.services import exposure  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        scan = db.get(ExposureScan, uuid.UUID(scan_id))
+        if scan is None or scan.status not in ("queued", "running"):
+            return "skipped"
+        exposure.execute(db, scan)
+        return scan.status
+
+
+def enqueue_exposure_scan(scan_id: uuid.UUID) -> str:
+    """Queue an exposure scan. Patched in tests."""
+    return exposure_scan.apply_async(args=[str(scan_id)], retry=False).id
+
+
+@celery_app.task(name="launchpad.code_check_repo", acks_late=True)
+def code_check_repo(client_id: str, deployment_id: str, app_name: str, repo: str, branch: str, run_id: str | None = None) -> str:
+    """Code checks of a custom Frappe app in a temporary clone on this worker (deleted afterwards)."""
+    from app.services import codecheck  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        check = codecheck.check_repo(db, client_id=uuid.UUID(client_id), deployment_id=uuid.UUID(deployment_id),
+                                     app_name=app_name, repo=repo, branch=branch,
+                                     run_id=uuid.UUID(run_id) if run_id else None)
+        return check.status
+
+
+def enqueue_code_check_repo(client_id: str, deployment_id: str, app_name: str, repo: str, branch: str,
+                            run_id: str | None = None) -> str:
+    """Queue a custom Frappe app check. Patched in tests."""
+    return code_check_repo.apply_async(args=[client_id, deployment_id, app_name, repo, branch, run_id], retry=False).id
+
+
+@celery_app.task(name="launchpad.new_location_email", acks_late=True)
+def new_location_email(to: list[str], account: str, where: str, ip: str, at: str, agent: str) -> str:
+    from app.services import notify  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        return notify.send_new_location(db, to, account, where, ip, at, agent)
+
+
+def enqueue_new_location_email(to: list[str], account: str, where: str, ip: str, at: str, agent: str) -> str:
+    """Queue the new-location email. Patched in tests."""
+    return new_location_email.apply_async(args=[to, account, where, ip, at, agent], retry=False).id
+
+
+@celery_app.task(name="launchpad.shield_hourly")
+def shield_hourly() -> dict:
+    """Hourly: start the scheduled exposure scans that are due."""
+    from app.services import exposure  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        return exposure.run_schedules(db)
+
+
+@celery_app.task(name="launchpad.shield_daily")
+def shield_daily() -> dict:
+    """Daily: refresh the DB-IP Lite files when a new month's are out, and record every client's Shield score."""
+    from app.services import geoip, shield  # noqa: PLC0415
+
+    out = {"geoip": geoip.refresh()}
+    with SessionLocal() as db:
+        out["scores"] = shield.snapshot_scores(db)
+    return out
+
+
+@celery_app.task(name="launchpad.geoip_refresh")
+def geoip_refresh() -> dict:
+    """Download the DB-IP Lite files when missing or from an earlier month (queued when a worker starts)."""
+    from app.services import geoip  # noqa: PLC0415
+
+    return geoip.refresh()

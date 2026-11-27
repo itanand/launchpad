@@ -1,18 +1,19 @@
 "use client";
 
-import { ArrowLeft, Database, ExternalLink, FileText, GitBranch, Play, Power, RotateCcw, RotateCw, Rocket, Square, Trash2, Webhook } from "lucide-react";
+import { ArrowLeft, Database, ExternalLink, FileText, GitBranch, Play, Power, RotateCcw, RotateCw, Rocket, ShieldCheck, Square, Trash2, Webhook } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useState } from "react";
 
 import { AppForm, AppHealth, EnvEditor, Usage, appToInput } from "@/components/Hosting";
+import { Counts, ShieldScore } from "@/components/Shield";
 import { CodeBlock, CopyButton, RunStatusBadge } from "@/components/runs";
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, PageHeader, Spinner, Toggle, cx, formatDate } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
-import { ApiError, hostingApi } from "@/lib/api";
-import type { HostedApp, Run } from "@/lib/types";
+import { ApiError, hostingApi, shieldApi } from "@/lib/api";
+import type { CodeCheckInfo, HostedApp, Run } from "@/lib/types";
 
-type Tab = "deploys" | "variables" | "settings" | "addons" | "git";
+type Tab = "deploys" | "checks" | "variables" | "settings" | "addons" | "git";
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong");
 
 export default function HostedAppPage({ params }: { params: Promise<{ id: string }> }) {
@@ -52,7 +53,7 @@ export default function HostedAppPage({ params }: { params: Promise<{ id: string
     try { await hostingApi.deployKey(app!.client_id); load(); } catch (e) { setError(msg(e)); } finally { setBusy(null); }
   }
 
-  const tabs: [Tab, string][] = [["deploys", "Deploys"], ["variables", `Variables (${app.env.length})`], ["settings", "Settings"],
+  const tabs: [Tab, string][] = [["deploys", "Deploys"], ["checks", "Checks"], ["variables", `Variables (${app.env.length})`], ["settings", "Settings"],
     ["addons", "Add-ons"], ["git", "Git & previews"]];
 
   return (
@@ -167,6 +168,11 @@ export default function HostedAppPage({ params }: { params: Promise<{ id: string
         </div>
       )}
 
+      {tab === "checks" && (
+        <AppChecks app={app} canDast={deployed && app.domains.length > 0 && (!app.production || user.role === "admin")}
+          onDast={() => go("dast", () => hostingApi.dast(app.id))} busy={busy === "dast"} />
+      )}
+
       {tab === "variables" && (
         <Card><CardHeader title="Environment variables" /><div className="px-6 py-5"><EnvEditor app={app} onSaved={load} /></div></Card>
       )}
@@ -266,5 +272,40 @@ export default function HostedAppPage({ params }: { params: Promise<{ id: string
         </div>
       )}
     </>
+  );
+}
+
+function AppChecks({ app, canDast, onDast, busy }: { app: HostedApp; canDast: boolean; onDast: () => void; busy: boolean }) {
+  const [checks, setChecks] = useState<CodeCheckInfo[] | null>(null);
+  useEffect(() => { shieldApi.codeChecks({ app_id: app.id }).then(setChecks).catch(() => setChecks([])); }, [app.id]);
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader title="Shield checks"
+        description={app.code_checks
+          ? "The latest checks of this app: code before the build, the image after it, and the passive DAST scan. They never block a deploy."
+          : "Code checks are off for this app (Settings). Turn them on to check every deploy."}
+        action={<Button variant="secondary" size="sm" onClick={onDast} loading={busy} disabled={!canDast}
+          title={app.production ? "Production: only an admin can start a DAST scan; starting it is the recorded approval." : "Passive OWASP ZAP baseline of the app's URL"}>
+          <ShieldCheck className="size-4" /> Run DAST scan
+        </Button>} />
+      {!checks ? <Spinner /> : checks.length === 0 ? <div className="px-6 pb-5 text-sm text-slate-500">No checks yet. They run with the next deploy.</div> : (
+        <ul className="divide-y divide-slate-100">
+          {checks.map((c) => (
+            <li key={c.id}>
+              <Link href={`/shield/code/${c.id}`} className="flex flex-wrap items-center gap-4 px-6 py-3 hover:bg-slate-50">
+                <ShieldScore score={c.status === "error" ? null : c.summary.score} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{c.kind_label}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    {formatDate(c.created_at)}{c.commit_sha && <span className="font-mono">{c.commit_sha.slice(0, 10)}</span>}
+                    {c.status === "error" ? <span className="text-red-600">{c.error}</span> : <Counts s={c.summary} />}
+                  </div>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }

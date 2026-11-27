@@ -101,6 +101,9 @@ class AppIn(Strict):
     auto_deploy: bool = False
     previews_enabled: bool = False
     preview_domain: str | None = None
+    # Phase 20D
+    code_checks: bool = True
+    dast_enabled: bool = False
 
     @field_validator("name")
     @classmethod

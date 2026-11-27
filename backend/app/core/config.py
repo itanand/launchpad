@@ -103,6 +103,20 @@ class Settings(BaseSettings):
     # Scheduled scan of every deployment, in days. 0 = off.
     security_scan_interval_days: int = 7
 
+    # Shield (Phase 20, docs/decisions.md D30/D32).
+    # DB-IP Lite GeoIP files (country/city + ASN), refreshed monthly by the worker. Sign-in IPs never leave Launchpad.
+    geoip_dir: Path = Path("/var/lib/launchpad/geoip")
+    geoip_download: bool = True
+    # Exposure scans: nmap on the worker, only against in-scope targets (registered servers or admin-recorded scope).
+    nmap_binary: str = "nmap"
+    shield_scans_per_hour: int = 20          # per client
+    # Code checks on the worker (custom Frappe apps, generated Terraform): pinned binaries in the backend image.
+    trivy_binary: str = "trivy"
+    gitleaks_binary: str = "gitleaks"
+    bandit_binary: str = "bandit"
+    git_binary: str = "git"
+    shield_code_checks: bool = True
+
     # Cloud pricing (Phase 8). Read-only credentials for each provider's pricing API.
     # Region per provider for estimates: "aws=ap-south-1,azure=centralindia,..."
     pricing_regions: str = "aws=ap-south-1,azure=centralindia,gcp=asia-south1,digitalocean=blr1,hetzner=sin"

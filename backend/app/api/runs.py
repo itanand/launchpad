@@ -13,6 +13,7 @@ from app.db import SessionLocal
 from app.models import Deployment, Run, RunKind, RunStatus, User
 from app.schemas.run import RunOut, RunStepOut, RunSummary
 from app.services import audit, deploy, existing, hosting, maintenance, restore_test, ssh_keys, verify
+from app.services import codecheck
 from app.services.audit import AuditAction
 from app.workers import tasks
 
@@ -147,6 +148,9 @@ def start_plan(deployment_id: uuid.UUID, user: CurrentUser, request: Request, db
         db, AuditAction.RUN_STARTED, actor=user, target_type="run", target_id=str(run.id),
         details={"kind": "plan", "deployment": str(dep.id), "site_name": dep.site_name, "scope": scope or "full"}, request=request,
     )
+    if not (existing.is_existing(dep) or hosting.is_hosting(dep)):
+        # Phase 20D: check the custom apps' code on the worker while the plan runs (never blocks the install).
+        codecheck.queue_custom_apps(db, dep, dep.apps, user, run.id, request)
     db.commit()
     _enqueue(db, run)
     db.refresh(run)

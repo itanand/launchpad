@@ -222,6 +222,7 @@ export const blankApp = (serverId = ""): AppInput => ({
   server_id: serverId, name: "", repo_url: "", branch: "main", platform: "nextjs", root_dir: "", install_command: null,
   build_command: null, start_command: null, output_dir: null, runtime_version: null, container_port: null, domains: [],
   cpu_limit: 1, memory_mb: 512, health_path: "/", auto_deploy: false, previews_enabled: false, preview_domain: null,
+  code_checks: true, dast_enabled: false,
 });
 
 export function appToInput(a: HostedApp): AppInput {
@@ -231,6 +232,7 @@ export function appToInput(a: HostedApp): AppInput {
     output_dir: a.output_dir, runtime_version: a.runtime_version, container_port: a.container_port, domains: a.domains,
     cpu_limit: a.cpu_limit, memory_mb: a.memory_mb, health_path: a.health_path, auto_deploy: a.auto_deploy,
     previews_enabled: a.previews_enabled, preview_domain: a.preview_domain,
+    code_checks: a.code_checks, dast_enabled: a.dast_enabled,
   };
 }
 
@@ -335,6 +337,8 @@ export function AppForm({ setup, initial, appId, onSaved, onCancel }: {
       <div className="grid gap-4 sm:grid-cols-2">
         <Toggle checked={f.auto_deploy} onChange={(v) => set("auto_deploy", v)} label="Deploy on push" description="With the webhook set up: a push to the branch deploys (production still waits for an admin)." />
         <Toggle checked={f.previews_enabled} onChange={(v) => set("previews_enabled", v)} label="Preview deployments" description="Pull/merge requests get their own URL. Non-production stages only." />
+        <Toggle checked={f.code_checks} onChange={(v) => set("code_checks", v)} label="Code checks on every deploy" description="Secrets, code, dependencies, Dockerfile and the image (with an SBOM), on the server before and after the build. Never blocks a deploy." />
+        <Toggle checked={f.dast_enabled} onChange={(v) => set("dast_enabled", v)} label="Passive DAST after deploys" description="OWASP ZAP baseline of the app's URL after each deploy (reads responses only). Production: only when an admin starts it." />
       </div>
       {f.previews_enabled && (
         <Field label="Preview domain" hint="Point a wildcard DNS record (*.preview.acme.com) at the server.">

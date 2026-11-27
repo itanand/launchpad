@@ -185,6 +185,7 @@ def _app_out(db, app: HostingApp) -> dict:
         "runtime_version": app.runtime_version, "container_port": app.container_port, "host_port": app.host_port,
         "active_slot": app.active_slot, "cpu_limit": app.cpu_limit, "memory_mb": app.memory_mb, "health_path": app.health_path,
         "auto_deploy": app.auto_deploy, "previews_enabled": app.previews_enabled, "preview_domain": app.preview_domain,
+        "code_checks": app.code_checks, "dast_enabled": app.dast_enabled,
         "resolved": hosting.resolved(app),
         "env": hosting.env_meta(db, app), "env_inherited": bool(app.parent_app_id and not app.env_meta),
         "releases": releases,

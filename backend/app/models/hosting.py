@@ -8,7 +8,7 @@ webhook secrets and add-on passwords are encrypted Secrets, never columns here.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Uuid, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, Timestamps, UUIDPk
@@ -50,6 +50,9 @@ class HostingApp(UUIDPk, Timestamps, Base):
     previews_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     preview_domain: Mapped[str | None] = mapped_column(String(255))  # wildcard base, e.g. preview.acme.com
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Phase 20D: code checks before every build (never blocking), and a passive DAST scan after non-production deploys.
+    code_checks: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    dast_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     deployment: Mapped["Deployment"] = relationship()  # noqa: F821
     server: Mapped["Server"] = relationship()  # noqa: F821

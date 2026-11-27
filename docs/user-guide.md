@@ -300,7 +300,7 @@ Admin: **Settings → AI (Claude)**, set the Anthropic API key.
    the bench's Python packages, and the site's HTTPS.
 2. **Expect** a score (0-100) and grade (A-F), and findings sorted most severe first. Open a finding to see
    how to fix it. One-click fixes come in Phase 19B; until then, fix by hand or with a patch run.
-3. **Security** in the sidebar lists every deployment with its last score, worst first.
+3. **Shield → Servers & sites** lists every deployment with its last score, worst first.
 4. Download the report: **Report (PDF)** for the team, **Client version** (no IP addresses) for the client.
 5. The vulnerability lookup sends only package names and versions to OSV.dev, and reads Frappe/ERPNext
    release tags from GitHub. Set `SECURITY_ONLINE_CHECKS=false` to skip both.
@@ -313,6 +313,32 @@ Admin: **Settings → AI (Claude)**, set the Anthropic API key.
    and failed logins every hour, and the certificate's days left (checked daily). Alerts for these appear under
    **Incidents** (rules in **Monitoring → Alert rules**, group Security). Scans run on their own every 7 days
    (client setting "Scan every (days)"); non-production automatic security updates are a client setting too.
+
+## 15e. Shield: security centre (Phase 20)
+
+Everything security-related is under **Shield** in the sidebar.
+
+1. **Corner badge**: the header shows the public IP you're signed in from, where it is, and your last sign-in. Click
+   it for your recent sign-ins. A sign-in from a new country is emailed to you (and to the admins, for admin
+   accounts). Didn't recognise one? **Your account → Sign out everywhere**, then change your password.
+2. **Overview**: one score per client (0-100), the worst findings across every client with **Fix** where a tested
+   hardening fix exists, the 90-day trend, and the security report per client (**Customer PDF** has no IP addresses).
+3. **Servers & sites**: the security scans from section 15a.
+4. **Exposure**: pick a client, then **Scan** one of its servers (top 100, top 1000 or all ports). Only the client's
+   registered servers can be scanned, plus addresses an admin adds under **Add to the scan scope** with the
+   authorisation (who allowed it, ticket or email). Anything else is refused. Open a scan for its ports, findings
+   (an open database or Redis is critical) and what changed since the last scan. Set **Scheduled scans** to daily,
+   weekly or monthly: a newly opened unexpected port raises an incident.
+5. **Code checks**: every hosted-app deploy checks the code (secrets, code, dependencies, Dockerfile) before the build
+   and the image after it, with an SBOM to download. Custom Frappe apps are checked when an install or app change is
+   planned, and generated Terraform before each plan. Findings never block anything. Open a check to see file and
+   line (a secret's value is never shown) and the fix; **Suppress** what you accept, with a reason and an expiry
+   (critical ones: admins). To see results on GitHub/GitLab commits, save a token under **Report checks to GitHub /
+   GitLab**. On an app, **Checks** shows its latest results, and **Run DAST scan** runs a passive scan of the live URL
+   (automatic after non-production deploys when "Passive DAST after deploys" is on in the app's settings).
+6. **Sign-ins**: admins see every account's sign-ins and failed attempts with locations; engineers see their own.
+7. **IP lookup**: who an IP or hostname belongs to (DNS, location, owner, cloud provider) and whether it's one of
+   our servers.
 
 ---
 

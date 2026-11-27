@@ -64,6 +64,13 @@ import type {
   CertificateRow,
   Day2Overview,
   MaintenanceWindow,
+  SignIn,
+  SignInProblem,
+  ShieldOverview,
+  ClientExposure,
+  ExposureScanInfo,
+  CodeCheckInfo,
+  LookupResult,
 } from "./types";
 
 export const SESSION_COOKIE = "launchpad_session";
@@ -126,6 +133,7 @@ export const auth = {
   recoveryCodes: (code: string) => api<{ recovery_codes: string[] }>("/auth/2fa/recovery-codes", json("POST", { code })),
   sessions: () => api<UserSessionInfo[]>("/auth/sessions"),
   revokeSession: (id: string) => api<void>(`/auth/sessions/${id}`, { method: "DELETE" }),
+  signIns: (limit = 20) => api<{ sign_ins: SignIn[]; attribution: string }>(`/auth/sign-ins?limit=${limit}`),
   revokeAll: (includeCurrent: boolean) =>
     api<{ signed_out: number }>("/auth/sessions/revoke-all", json("POST", { include_current: includeCurrent })),
 };
@@ -178,7 +186,41 @@ export const hostingApi = {
   preview: (id: string, branch: string) => api<Run>(`/hosting/apps/${id}/previews`, json("POST", { branch })),
   webhook: (id: string, rotate = false) => api<{ url: string; secret: string }>(`/hosting/apps/${id}/webhook${rotate ? "?rotate=true" : ""}`, { method: "POST" }),
   deployKey: (clientId: string) => api<{ public_key: string }>(`/hosting/clients/${clientId}/deploy-key`, { method: "POST" }),
+  dast: (id: string) => api<Run>(`/hosting/apps/${id}/dast`, { method: "POST" }),
 };
+
+export type ScanProfile = "top100" | "top1000" | "full";
+
+export const shieldApi = {
+  overview: () => api<ShieldOverview>("/shield/overview"),
+  options: () => api<{ profiles: Record<ScanProfile, string>; frequencies: string[]; scanners: Record<string, string> }>("/shield/options"),
+  lookup: (q: string) => api<LookupResult>(`/shield/lookup?q=${encodeURIComponent(q)}`),
+  signIns: (limit = 100) => api<{ sign_ins: SignIn[]; problems: SignInProblem[]; attribution: string }>(`/shield/sign-ins?limit=${limit}`),
+  exposure: (clientId: string) => api<ClientExposure>(`/shield/clients/${clientId}/exposure`),
+  addTarget: (clientId: string, data: { address: string; label?: string | null; reference: string; expected_ports?: number[] | null }) =>
+    api<{ id: string; address: string }>(`/shield/clients/${clientId}/targets`, json("POST", data)),
+  removeTarget: (targetId: string) => api<void>(`/shield/targets/${targetId}`, { method: "DELETE" }),
+  setSchedule: (clientId: string, frequency: string, profile: ScanProfile) =>
+    api<{ frequency: string; profile: string; next_run_at: string | null }>(`/shield/clients/${clientId}/schedule`, json("PUT", { frequency, profile })),
+  scan: (clientId: string, address: string, profile: ScanProfile) =>
+    api<ExposureScanInfo>(`/shield/clients/${clientId}/scans`, json("POST", { address, profile })),
+  scans: (clientId?: string) => api<ExposureScanInfo[]>(`/shield/scans${clientId ? `?client_id=${clientId}` : ""}`),
+  getScan: (id: string) => api<ExposureScanInfo>(`/shield/scans/${id}`),
+  codeChecks: (params: { client_id?: string; kind?: string; app_id?: string; latest?: boolean } = {}) =>
+    api<CodeCheckInfo[]>(`/shield/code-checks${query({ client_id: params.client_id, kind: params.kind, app_id: params.app_id,
+      latest: params.latest === false ? "false" : undefined })}`),
+  codeCheck: (id: string) => api<CodeCheckInfo>(`/shield/code-checks/${id}`),
+  sbomUrl: (id: string) => `/api/shield/code-checks/${id}/sbom.json`,
+  suppress: (checkId: string, data: { fingerprint: string; reason: string; days: number; all_subjects: boolean }) =>
+    api<{ id: string; expires_at: string }>(`/shield/code-checks/${checkId}/suppress`, json("POST", data)),
+  unsuppress: (id: string) => api<void>(`/shield/suppressions/${id}`, { method: "DELETE" }),
+  frappeChecks: (deploymentId: string) => api<{ queued: number }>(`/shield/deployments/${deploymentId}/frappe-checks`, { method: "POST" }),
+  statusToken: (clientId: string) => api<{ configured: boolean; context: string }>(`/shield/clients/${clientId}/status-token`),
+  setStatusToken: (clientId: string, token: string) => api<void>(`/shield/clients/${clientId}/status-token`, json("PUT", { token })),
+  reportUrl: (clientId: string, format: "md" | "pdf", customer = false) =>
+    `/api/shield/clients/${clientId}/report.${format}${customer ? "?customer=true" : ""}`,
+};
+
 
 export const securityApi = {
   overview: () => api<SecurityOverviewRow[]>("/security/overview"),

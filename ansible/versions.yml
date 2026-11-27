@@ -150,3 +150,23 @@ hosting:
   addon_backup:
     hour: 3
     keep_days: 7
+
+# Shield (Phase 20, docs/decisions.md D30/D32): security scanners, pinned. Never installed or upgraded at runtime.
+# On hosting servers they run as these images (pulled when the server is prepared, then reused); on the Launchpad
+# worker, trivy and gitleaks are copied from these same images into the backend image (backend/Dockerfile ARGs), bandit is
+# pinned in backend/requirements.txt, nmap and git come from Debian. tests/test_phase20_shield.py keeps them in step.
+shield:
+  scanners:
+    gitleaks: "ghcr.io/gitleaks/gitleaks:v8.24.2"     # secrets in code (values redacted)
+    semgrep: "semgrep/semgrep:1.119.0"                 # static analysis (rules p/default; p/bandit for Python)
+    trivy: "aquasec/trivy:0.62.1"                      # dependencies (pip/npm/yarn/pnpm lockfiles), images, IaC
+    hadolint: "hadolint/hadolint:v2.12.0"              # Dockerfile lint (custom Dockerfiles)
+    syft: "anchore/syft:v1.26.1"                       # SBOM (CycloneDX) per release image
+    zap: "ghcr.io/zaproxy/zaproxy:2.16.1"              # passive DAST baseline (non-production, or admin-approved)
+  semgrep_rules: ["p/default"]
+  semgrep_python_rules: ["p/bandit"]
+  timeout_seconds: 900                                 # per scanner; a slow scanner is reported, never blocks
+  worker:                                              # binaries in the backend/worker image
+    trivy: "0.62.1"
+    gitleaks: "8.24.2"
+    bandit: "1.8.3"

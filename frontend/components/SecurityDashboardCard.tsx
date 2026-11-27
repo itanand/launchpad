@@ -24,7 +24,7 @@ export function SecurityDashboardCard() {
       <CardHeader
         title="Security"
         description={`${critical} critical finding(s) in the last scans · ${updates} security update(s) waiting`}
-        action={<Link href="/security" className="text-sm font-medium text-brand-600 hover:text-brand-700">View all</Link>}
+        action={<Link href="/shield/servers" className="text-sm font-medium text-brand-600 hover:text-brand-700">View all</Link>}
       />
       <ul className="divide-y divide-slate-100">
         {worst.map((r) => (

@@ -50,7 +50,8 @@ def get_optional_user(request: Request, db: DbSession) -> User | None:
 
 
 # Paths a signed-in user can reach while they still have to change their password or set up 2FA.
-_SETUP_PATHS = ("/api/auth/me", "/api/auth/logout", "/api/auth/password", "/api/auth/2fa", "/api/auth/sessions")
+_SETUP_PATHS = ("/api/auth/me", "/api/auth/logout", "/api/auth/password", "/api/auth/2fa", "/api/auth/sessions",
+                "/api/auth/sign-ins")
 
 
 def pending_setup(user: User) -> str | None:

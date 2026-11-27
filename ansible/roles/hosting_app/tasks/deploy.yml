@@ -43,6 +43,11 @@
         path: "{{ lp_dir }}/secret/deploy_key"
         state: absent
 
+# --------------------------------------------------------------------------- checks (Phase 20D, never blocking)
+- name: Checks - code checks before the build
+  ansible.builtin.include_tasks: checks.yml
+  when: not (lp_app.rollback | bool) and (lp_checks.enabled | default(false) | bool)
+
 # --------------------------------------------------------------------------- build
 - name: Build
   when: not (lp_app.rollback | bool)
@@ -96,6 +101,10 @@
   ansible.builtin.command: docker image inspect --format ok {{ lp_image }}:{{ lp_app.image_tag }}
   changed_when: false
   when: lp_app.rollback | bool
+
+- name: Image checks - scan the new image and record its SBOM
+  ansible.builtin.include_tasks: image_checks.yml
+  when: not (lp_app.rollback | bool) and (lp_checks.enabled | default(false) | bool)
 
 # --------------------------------------------------------------------------- start, health, switch
 - name: Start - private network for the app and its add-ons
@@ -234,6 +243,12 @@
   ansible.builtin.command: docker rmi {{ lp_image }}:{{ item }}
   loop: "{{ lp_images.stdout_lines | difference(lp_app.keep_images + [lp_app.image_tag]) }}"
   failed_when: false
+
+- name: Cleanup - remove the SBOMs of removed images
+  ansible.builtin.file:
+    path: "{{ lp_dir }}/sbom-{{ item }}.cdx.json"
+    state: absent
+  loop: "{{ lp_images.stdout_lines | difference(lp_app.keep_images + [lp_app.image_tag]) }}"
 
 - name: Launchpad app result
   ansible.builtin.debug:

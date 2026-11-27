@@ -1,0 +1,62 @@
+# After the build (Phase 20D): vulnerabilities in the release image (trivy image) and its SBOM (syft, CycloneDX).
+# Never blocks the deploy. The SBOM stays on the server next to the image and its component list goes to Launchpad.
+
+- name: Image checks - report folder
+  ansible.builtin.file:
+    path: "{{ lp_dir }}/checks/image"
+    state: directory
+    mode: "0777"
+
+- name: Image checks - vulnerabilities in {{ lp_image }}:{{ lp_app.image_tag }} (trivy image)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --volume=/var/run/docker.sock:/var/run/docker.sock:ro
+      - --volume={{ lp_dir }}/checks/image:/out
+      - --volume=/srv/launchpad/cache/trivy:/root/.cache/trivy
+      - "{{ lp_checks.images.trivy }}"
+      - image
+      - --scanners=vuln
+      - --format=json
+      - --output=/out/trivy-image.json
+      - --quiet
+      - "{{ lp_image }}:{{ lp_app.image_tag }}"
+  changed_when: false
+  failed_when: false
+  timeout: "{{ lp_checks.timeout }}"
+
+- name: Image checks - SBOM (syft, CycloneDX)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --volume=/var/run/docker.sock:/var/run/docker.sock:ro
+      - --volume={{ lp_dir }}/checks/image:/out
+      - "{{ lp_checks.images.syft }}"
+      - docker:{{ lp_image }}:{{ lp_app.image_tag }}
+      - --output=cyclonedx-json=/out/sbom.json
+      - --quiet
+  changed_when: false
+  failed_when: false
+  timeout: "{{ lp_checks.timeout }}"
+
+- name: Image checks - keep the SBOM with the release
+  ansible.builtin.copy:
+    src: "{{ lp_dir }}/checks/image/sbom.json"
+    dest: "{{ lp_dir }}/sbom-{{ lp_app.image_tag }}.cdx.json"
+    remote_src: true
+    mode: "0600"
+  failed_when: false
+
+- name: Image checks - collect the findings
+  ansible.builtin.command: python3 /srv/launchpad/lp_code_checks.py image {{ lp_dir }}/checks/image
+  register: lp_image_checks
+  changed_when: false
+  failed_when: false
+
+- name: Launchpad image checks
+  ansible.builtin.debug:
+    msg: "{{ lp_image_checks.stdout | from_json if (lp_image_checks.rc | default(1)) == 0 else {'error': 'The report normaliser failed: ' ~ (lp_image_checks.stderr | default('') | truncate(300))} }}"

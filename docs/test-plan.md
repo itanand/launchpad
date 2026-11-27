@@ -736,3 +736,44 @@ Manual (the phase "Done when", on the Launchpad host):
 5. Optional: set `ADMIN_ALLOWED_CIDRS` to the office IP and check an admin sign-in from elsewhere is refused.
 
 Record: _not run yet_
+
+## Phase 20 — Shield: security centre, exposure scans, DevSecOps
+
+Automated (`backend/tests/test_phase20_shield.py`):
+- [x] New country flagged, audited and emailed (admins too for admin accounts); a new network counts without GeoIP
+      data; never on the first sign-in or for private addresses; `/auth/me` and `/auth/sign-ins` feed the corner badge
+- [x] GeoIP lookups are local and survive missing files; the monthly download falls back to last month and never
+      replaces a file with an older one
+- [x] Real client IP only from trusted proxies (uvicorn's middleware with the production `FORWARDED_ALLOW_IPS`):
+      a spoofed `X-Forwarded-For` doesn't change the address
+- [x] IP/hostname lookup: reverse DNS, provider from the ASN, registered servers, audited; junk refused
+- [x] Scope guard: registered servers and admin-recorded scope only (with authorisation), re-checked when the worker
+      runs; arbitrary, private and loopback addresses refused and audited; hostnames in the scope work
+- [x] nmap XML parsed; MariaDB/Redis critical with the hardening tags, gunicorn high, expected ports ignored,
+      certificate expiry; changes since the last scan; incidents open and resolve; fixed nmap arguments
+- [x] Rate limit, one scan per IP at a time, schedules (off/daily/weekly/monthly), per-client access
+- [x] Normaliser: every scanner's report, secrets never copied, stable fingerprints, standard library only
+- [x] Hosted-app deploy with checks: a critical finding doesn't block, results stored with the commit, SBOM download,
+      per-app switch; suppressions (reason, expiry, admin for critical) carry over to the next deploy; commit status to
+      GitHub; DAST automatic after a non-production deploy and admin-only on production
+- [x] Custom Frappe apps checked on the worker when a plan starts (clone deleted, private repo needs the deploy key,
+      bad branch names refused); Terraform checked before plan
+- [x] Overview, client score, daily snapshot, internal and customer reports (no IPs in the customer copy), monthly
+      report section; sign-in activity (admins: everyone, engineers: themselves)
+- [x] Scanner images pinned and in step with the Dockerfile and requirements; check tasks can't fail a deploy
+
+Manual (the phase "Done when", needs a throwaway VM and a test repo):
+1. Header: the badge shows your public IP and place (after the worker has downloaded the GeoIP files, a minute after
+   it starts) and your last sign-in. Sign in from a different country (VPN): expect an `auth.new_location` entry, the
+   email, and the sign-in flagged on **Shield → Sign-ins**.
+2. Exposure: on a throwaway Tier 1 VM registered under a test client, open MariaDB and Redis to the world
+   (`bind-address = 0.0.0.0`, `ufw allow 3306,6379`). **Shield → Exposure → Scan** (top 1000). Expect 3306 and 6379
+   critical, an incident each, and a **Fix** button. Fix (plan -> approve), scan again: expect a pass, "closed: 3306,
+   6379", and the incidents resolved.
+3. Scan an IP outside every client's scope (e.g. a public DNS resolver): expect a refusal and `shield.scan_refused`.
+4. DevSecOps: a test repo with a planted fake AWS key and an old vulnerable dependency (e.g. `lodash@4.17.15`)
+   deployed through App hosting. Expect both as critical/high on the deploy page and on **Shield → Code checks**, the
+   deploy still live, and an SBOM to download. Remove the key and upgrade, redeploy: both clear.
+5. Expect all of it on the **Shield** overview and in the client's security report (customer PDF without IPs).
+
+Record: _not run yet_

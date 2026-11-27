@@ -55,6 +55,9 @@ class UserSession(UUIDPk, Base):
     mfa: Mapped[bool] = mapped_column(Boolean, default=False)
     ip_address: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(512))
+    # Phase 20A: where the sign-in came from (local DB-IP Lite lookup) and whether it was a new place for the user.
+    geo: Mapped[dict | None] = mapped_column(JSON)
+    new_location: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class UserClientAccess(Base):

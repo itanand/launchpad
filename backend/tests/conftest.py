@@ -15,6 +15,9 @@ os.environ["FIRST_ADMIN_EMAIL"] = ""
 os.environ["FIRST_ADMIN_PASSWORD"] = ""
 # Most tests sign admins in without 2FA; the Phase 17 tests turn the requirement on explicitly.
 os.environ["REQUIRE_ADMIN_2FA"] = "false"
+# Phase 20: GeoIP files in a throwaway folder (tests write their own), never downloaded.
+os.environ["GEOIP_DIR"] = str(Path(_tmpdir, "geoip"))
+os.environ["GEOIP_DOWNLOAD"] = "false"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -62,6 +65,9 @@ def _no_real_queue(monkeypatch):
     monkeypatch.setattr(tasks, "enqueue_notification", lambda incident_id, kind: "notify-task")
     monkeypatch.setattr(tasks, "enqueue_infra", lambda run_id: queued.append(run_id) or "infra-task")
     monkeypatch.setattr(tasks, "enqueue_investigation", lambda inv_id: queued.append(inv_id) or "investigate-task")
+    monkeypatch.setattr(tasks, "enqueue_exposure_scan", lambda scan_id: queued.append(scan_id) or "scan-task")
+    monkeypatch.setattr(tasks, "enqueue_code_check_repo", lambda *a: queued.append(a) or "check-task")
+    monkeypatch.setattr(tasks, "enqueue_new_location_email", lambda *a: queued.append(("new_location",) + a) or "mail-task")
     return queued
 
 

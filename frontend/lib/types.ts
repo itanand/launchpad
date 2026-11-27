@@ -18,6 +18,22 @@ export interface Me extends User {
   two_factor_required: boolean;
   client_ids: string[] | null;
   session_ip: string | null;
+  // Phase 20A: the corner badge
+  session_place: string | null;
+  session_geo: GeoInfo | null;
+  previous_sign_in: { at: string; ip: string | null; place: string | null; method: string } | null;
+}
+
+/** Local DB-IP Lite lookup (Phase 20A): never sent to a third party. */
+export interface GeoInfo {
+  private?: boolean;
+  label?: string;
+  country_code?: string;
+  country?: string;
+  region?: string;
+  city?: string;
+  asn?: number;
+  org?: string;
 }
 
 export interface LoginResponse {
@@ -1424,6 +1440,8 @@ export interface HostedApp extends HostedAppSummary {
   auto_deploy: boolean;
   previews_enabled: boolean;
   preview_domain: string | null;
+  code_checks: boolean;
+  dast_enabled: boolean;
   resolved: { install_command: string | null; build_command: string | null; start_command: string | null; output_dir: string };
   env: { key: string; build_time: boolean }[];
   env_inherited: boolean;
@@ -1458,6 +1476,8 @@ export interface AppInput {
   auto_deploy: boolean;
   previews_enabled: boolean;
   preview_domain: string | null;
+  code_checks: boolean;
+  dast_enabled: boolean;
 }
 
 /* ------------------------------------------------------------------ site migration (Phase 15) */
@@ -1592,4 +1612,210 @@ export interface CertificateRow {
   error: string | null;
   renewal: "ok" | "due" | "failing" | "check_failed" | "expiring";
   detail: string;
+}
+
+// ------------------------------------------------------------------ Shield (Phase 20)
+
+export type FindingSeverity = "critical" | "high" | "medium" | "low" | "info";
+
+export interface SignIn {
+  id: string;
+  at: string;
+  last_seen_at: string;
+  ip: string | null;
+  place: string | null;
+  geo: GeoInfo | null;
+  method: string;
+  mfa: boolean;
+  new_location: boolean;
+  active: boolean;
+  current: boolean;
+  user_agent: string | null;
+  email?: string | null;
+}
+
+export interface SignInProblem {
+  id: string;
+  at: string;
+  action: string;
+  email: string | null;
+  ip: string | null;
+  place: string | null;
+  org: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface ShieldClientRow {
+  client_id: string;
+  name: string;
+  score: number | null;
+  servers: number | null;
+  exposure: number | null;
+  code: number | null;
+  critical: number;
+  high: number;
+  counts: { server_scans: number; exposure_scans: number; code_checks: number };
+}
+
+export interface ShieldFinding {
+  source: string;
+  severity: FindingSeverity;
+  title: string;
+  where: string;
+  client_id: string;
+  client: string | null;
+  fix: string | null;
+  at: string | null;
+  link: string;
+  fix_tag?: string | null;
+  fix_tags?: string[];
+  deployment_id?: string | null;
+}
+
+export interface ShieldOverview {
+  score: number | null;
+  clients: ShieldClientRow[];
+  findings: ShieldFinding[];
+  trend: { day: string; score: number | null }[];
+  running: { exposure_scans: number };
+  new_locations_7d: number;
+  attribution: string;
+}
+
+export interface ScanTargetInfo {
+  address: string;
+  ip: string | null;
+  label: string;
+  kind: "server" | "scope";
+  expected_ports: number[];
+  server_id?: string;
+  target_id?: string;
+  reference?: string;
+  authorised_at?: string | null;
+}
+
+export interface ExposureFinding {
+  id: string;
+  port: number;
+  severity: FindingSeverity;
+  title: string;
+  detail: string;
+  fix: string;
+  fix_tags: string[];
+  deployment_id: string | null;
+}
+
+export interface ExposurePort {
+  port: number;
+  protocol: string;
+  state: string;
+  service: string | null;
+  product: string | null;
+  version: string | null;
+  tunnel: string | null;
+  tls?: { subject: string | null; issuer: string | null; not_after: string | null; days_left: number | null; self_signed: boolean };
+}
+
+export interface ExposureScanInfo {
+  id: string;
+  client_id: string;
+  server_id: string | null;
+  address: string;
+  ip: string;
+  profile: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  trigger: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  summary: { open_ports?: number[]; critical?: number; high?: number; medium?: number; low?: number; score?: number };
+  changes: { opened?: number[]; closed?: number[]; previous_scan_id?: string; previous_at?: string | null };
+  error: string | null;
+  scanner: string | null;
+  ports?: ExposurePort[];
+  findings?: ExposureFinding[];
+  client_name?: string;
+  history?: ExposureScanInfo[];
+}
+
+export interface ClientExposure {
+  client_id: string;
+  client_name: string;
+  targets: ScanTargetInfo[];
+  schedule: { frequency: string; profile: string; next_run_at: string | null; last_run_at: string | null };
+  scans: ExposureScanInfo[];
+}
+
+export interface CheckSummary {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+  total: number;
+  suppressed: number;
+  score: number;
+}
+
+export interface CodeFinding {
+  fingerprint: string;
+  tool: string;
+  category: string;
+  rule: string;
+  severity: FindingSeverity;
+  title: string;
+  file?: string;
+  line?: number;
+  package?: string;
+  installed?: string;
+  fixed?: string;
+  fix?: string;
+  reference?: string;
+  suppressed: boolean;
+  suppression: { id: string; reason: string; expires_at: string } | null;
+}
+
+export interface CodeCheckInfo {
+  id: string;
+  client_id: string;
+  kind: "code" | "image" | "frappe_app" | "iac" | "dast";
+  kind_label: string;
+  subject: string;
+  subject_key: string;
+  created_at: string;
+  status: "running" | "done" | "error";
+  commit_sha: string | null;
+  app_id: string | null;
+  release_id: string | null;
+  deployment_id: string | null;
+  run_id: string | null;
+  infra_run_id: string | null;
+  tools: Record<string, string>;
+  error: string | null;
+  summary: CheckSummary;
+  sbom_components: number | null;
+  findings?: CodeFinding[];
+  history?: CodeCheckInfo[];
+}
+
+export interface LookupAddress {
+  ip: string;
+  version: number;
+  public: boolean;
+  reverse_dns: string | null;
+  geo: GeoInfo;
+  place: string | null;
+  asn: number | null;
+  org: string | null;
+  provider: { key: string; label: string } | null;
+  servers: { server_id: string; hostname: string; roles: string[]; deployment_id: string; site_name: string; client_id: string; environment: string; match: string }[];
+  scan_scope: { target_id: string; client_id: string; address: string; label: string | null }[];
+}
+
+export interface LookupResult {
+  query: string;
+  kind: "ip" | "hostname";
+  resolves?: boolean;
+  addresses: LookupAddress[];
+  attribution: string;
 }

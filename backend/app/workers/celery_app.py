@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.signals import worker_ready
 
 from app.core.config import get_settings
 
@@ -27,5 +28,18 @@ celery_app.conf.update(
         "evaluate-alerts-minutely": {"task": "launchpad.evaluate_alerts", "schedule": 60, "options": {"expires": 55}},
         # Phase 19D: certificate checks and scheduled security scans.
         "security-daily": {"task": "launchpad.security_daily", "schedule": 24 * 3600},
+        # Phase 20: scheduled exposure scans (hourly check for due schedules), GeoIP refresh and Shield scores.
+        "shield-hourly": {"task": "launchpad.shield_hourly", "schedule": 3600, "options": {"expires": 3500}},
+        "shield-daily": {"task": "launchpad.shield_daily", "schedule": 24 * 3600},
     },
 )
+
+
+@worker_ready.connect
+def _on_worker_ready(sender=None, **_):  # pragma: no cover - needs a running worker
+    """Phase 20A: fetch the GeoIP files at start when they're missing or old (the daily beat task first fires a day
+    after beat starts). Only downloads when needed; a failure just leaves lookups empty until the next try."""
+    try:
+        sender.app.send_task("launchpad.geoip_refresh")
+    except Exception:  # noqa: BLE001
+        pass

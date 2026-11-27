@@ -14,6 +14,7 @@ from app.core.deps import CurrentUser, DbSession
 from app.models import Run
 from app.schemas.run import RunOut
 from app.services import audit, day2, deploy
+from app.services import codecheck
 from app.services.audit import AuditAction
 
 router = APIRouter(tags=["day2"])
@@ -68,6 +69,11 @@ def plan(deployment_id: uuid.UUID, body: PlanIn, user: CurrentUser, request: Req
     audit.record(db, AuditAction.RUN_STARTED, actor=user, target_type="run", target_id=str(run.id),
                  details={"kind": run.kind.value, "deployment": str(dep.id), "site_name": dep.site_name, **(run.params or {})},
                  request=request)
+    p = run.params or {}
+    if p.get("repo") and p.get("app"):
+        # Phase 20D: check a custom app's code on the worker before it's installed or updated (never blocks).
+        codecheck.queue_custom_apps(db, dep, [{"name": p["app"], "repo": p["repo"], "branch": p.get("branch")}], user,
+                                    run.id, request)
     db.commit()
     try:
         day2.queue(db, run)

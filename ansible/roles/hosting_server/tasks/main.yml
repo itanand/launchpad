@@ -229,3 +229,14 @@
     enabled: true
   loop: [launchpad-image-cleanup.timer, launchpad-addon-backup.timer, launchpad-app-facts.timer]
   when: not ansible_check_mode or lp_hosting_units is not changed
+
+# Phase 20D: the pinned code-check scanners (versions.yml `shield.scanners`), pulled now so the first deploy doesn't
+# wait for them. ZAP (large) is pulled by the first DAST scan. A failed pull is retried by the deploy's checks.
+- name: Shield - scanner images (pinned)
+  ansible.builtin.command: docker pull {{ item }}
+  loop: "{{ (shield.scanners | dict2items | rejectattr('key', 'equalto', 'zap') | map(attribute='value') | list) if shield is defined else [] }}"
+  register: lp_scanner_pull
+  changed_when: "'Downloaded newer image' in lp_scanner_pull.stdout"
+  failed_when: false
+  timeout: 900
+  when: not ansible_check_mode

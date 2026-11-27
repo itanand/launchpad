@@ -1,0 +1,129 @@
+# Code checks after the clone and before the build (Phase 20D, docs/decisions.md D30/D32).
+# The scanners are pinned images (ansible/versions.yml `shield.scanners`), run read-only against the clone. Findings
+# never block the deploy, and a scanner that fails or times out is reported as such: every task here is
+# failed_when: false. gitleaks redacts secret values and the normaliser never copies them.
+#
+# Vars: lp_checks {images: {gitleaks, semgrep, trivy, hadolint, syft}, semgrep_rules, timeout, dockerfile}.
+
+- name: Checks - clear the previous reports
+  ansible.builtin.file:
+    path: "{{ lp_dir }}/checks"
+    state: absent
+
+- name: Checks - report folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    # Inside the app folder (0700, root only), so the scanner containers can write here whatever user they run as.
+    mode: "0777"
+  loop: ["{{ lp_dir }}/checks", "/srv/launchpad/cache/trivy"]
+
+- name: Checks - the report normaliser
+  ansible.builtin.copy:
+    src: lp_code_checks.py
+    dest: /srv/launchpad/lp_code_checks.py
+    owner: root
+    mode: "0755"
+
+- name: Checks - which scanner images are on the server
+  ansible.builtin.command: docker image inspect --format ok {{ item }}
+  loop: "{{ lp_checks.images.values() | list }}"
+  register: lp_scanner_have
+  changed_when: false
+  failed_when: false
+
+- name: Checks - pull the missing scanner images (pinned tags)
+  ansible.builtin.command: docker pull {{ item.item }}
+  loop: "{{ lp_scanner_have.results | selectattr('rc', 'ne', 0) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  failed_when: false
+  timeout: 900
+
+- name: Checks - secrets in the code (gitleaks)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network=none
+      - --volume={{ lp_dir }}/src:/src:ro
+      - --volume={{ lp_dir }}/checks:/out
+      - "{{ lp_checks.images.gitleaks }}"
+      - dir
+      - /src
+      - --redact
+      - --no-banner
+      - --exit-code=0
+      - --report-format=json
+      - --report-path=/out/gitleaks.json
+  changed_when: false
+  failed_when: false
+  timeout: "{{ lp_checks.timeout }}"
+
+- name: Checks - static analysis (semgrep {{ lp_checks.semgrep_rules | join(', ') }})
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'run', '--rm', '--volume=' ~ lp_dir ~ '/src:/src:ro', '--volume=' ~ lp_dir ~ '/checks:/out',
+               lp_checks.images.semgrep, 'semgrep', 'scan', '--json', '--output=/out/semgrep.json', '--metrics=off',
+               '--quiet', '--timeout=30', '--max-target-bytes=1000000']
+              + (lp_checks.semgrep_rules | map('regex_replace', '^(.*)$', '--config=\\1') | list) + ['/src'] }}"
+  changed_when: false
+  failed_when: false
+  timeout: "{{ lp_checks.timeout }}"
+
+- name: Checks - vulnerable dependencies in lockfiles (trivy fs)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --volume={{ lp_dir }}/src:/src:ro
+      - --volume={{ lp_dir }}/checks:/out
+      - --volume=/srv/launchpad/cache/trivy:/root/.cache/trivy
+      - "{{ lp_checks.images.trivy }}"
+      - fs
+      - --scanners=vuln
+      - --format=json
+      - --output=/out/trivy-fs.json
+      - --quiet
+      - /src
+  changed_when: false
+  failed_when: false
+  timeout: "{{ lp_checks.timeout }}"
+
+- name: Checks - Dockerfile lint (hadolint)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network=none
+      - --volume={{ (lp_dir ~ '/src/' ~ lp_app.root_dir) | regex_replace('/+$', '') }}:/src:ro
+      - "{{ lp_checks.images.hadolint }}"
+      - hadolint
+      - --format=json
+      - --no-fail
+      - /src/Dockerfile
+  register: lp_hadolint
+  changed_when: false
+  failed_when: false
+  timeout: "{{ lp_checks.timeout }}"
+  when: lp_checks.dockerfile | bool
+
+- name: Checks - keep the Dockerfile lint report
+  ansible.builtin.copy:
+    content: "{{ lp_hadolint.stdout | default('[]') }}"
+    dest: "{{ lp_dir }}/checks/hadolint.json"
+    mode: "0600"
+  when: lp_checks.dockerfile | bool and lp_hadolint.stdout is defined
+
+- name: Checks - collect the findings
+  ansible.builtin.command: python3 /srv/launchpad/lp_code_checks.py code {{ lp_dir }}/checks --strip /src/
+  register: lp_code_checks
+  changed_when: false
+  failed_when: false
+
+- name: Launchpad code checks
+  ansible.builtin.debug:
+    msg: "{{ lp_code_checks.stdout | from_json if (lp_code_checks.rc | default(1)) == 0 else {'error': 'The report normaliser failed: ' ~ (lp_code_checks.stderr | default('') | truncate(300))} }}"

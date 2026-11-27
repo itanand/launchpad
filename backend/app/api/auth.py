@@ -35,7 +35,7 @@ from app.schemas.user import (
     TotpSetupOut,
     UserOut,
 )
-from app.services import audit, sessions, sso, totp
+from app.services import audit, geoip, sessions, sso, totp
 from app.services.audit import AuditAction
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -67,8 +67,9 @@ def _network_ok(db, user: User, request: Request, method: str) -> bool:
 
 def _finish(db, user: User, request: Request, response: Response, method: str, mfa: bool) -> LoginResponse:
     user.last_login_at = utcnow()
-    _, token = sessions.start(db, user, request, method=method, mfa=mfa)
-    audit.record(db, AuditAction.LOGIN_SUCCESS, actor=user, details={"method": method, "mfa": mfa}, request=request)
+    sess, token = sessions.start(db, user, request, method=method, mfa=mfa)
+    audit.record(db, AuditAction.LOGIN_SUCCESS, actor=user, request=request,
+                 details={"method": method, "mfa": mfa, "place": geoip.place(sess.geo), "new_location": sess.new_location})
     db.commit()
     sessions.set_cookie(response, token)
     response.delete_cookie(MFA_COOKIE, path="/api/auth")
@@ -197,7 +198,29 @@ def me(user: CurrentUser, request: Request, db: DbSession):
     out.client_ids = None if user.role == UserRole.admin else scope.assigned_client_ids(db, user.id)
     sess = getattr(request.state, "session", None)
     out.session_ip = sess.ip_address if sess is not None else sessions.client_ip(request)
+    geo = sess.geo if sess is not None else geoip.lookup(out.session_ip)
+    out.session_geo, out.session_place = geo, geoip.place(geo)
+    prev = next((s for s in sessions.sign_ins(db, user.id, 5) if sess is None or s.id != sess.id), None)
+    if prev is not None:
+        out.previous_sign_in = {"at": prev.created_at.isoformat(), "ip": prev.ip_address, "place": geoip.place(prev.geo),
+                                "method": prev.auth_method}
     return out
+
+
+@router.get("/sign-ins")
+def my_sign_ins(user: CurrentUser, request: Request, db: DbSession, limit: int = Query(20, ge=1, le=100)):
+    """Phase 20A: the user's recent sign-ins with where they came from (for the corner badge)."""
+    current = getattr(request.state, "session", None)
+    return {"attribution": geoip.ATTRIBUTION,
+            "sign_ins": [sign_in_out(s, current.id if current else None) for s in sessions.sign_ins(db, user.id, limit)]}
+
+
+def sign_in_out(s, current_id=None) -> dict:
+    now = utcnow()
+    exp = s.expires_at if s.expires_at.tzinfo else s.expires_at.replace(tzinfo=UTC)
+    return {"id": str(s.id), "at": s.created_at.isoformat(), "last_seen_at": s.last_seen_at.isoformat(), "ip": s.ip_address,
+            "place": geoip.place(s.geo), "geo": s.geo, "method": s.auth_method, "mfa": s.mfa, "new_location": s.new_location,
+            "active": s.revoked_at is None and exp > now, "current": s.id == current_id, "user_agent": s.user_agent}
 
 
 # --- password ---------------------------------------------------------------------------------------------------

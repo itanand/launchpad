@@ -10,9 +10,10 @@ x-backend: &backend
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-    # Trust X-Forwarded-For from the frontend container so audit logs show the real
-    # client IP. Safe because :8000 binds to 127.0.0.1 and nginx overwrites the header.
-    FORWARDED_ALLOW_IPS: "*"
+    # Phase 20A: read X-Forwarded-For only from trusted hops (loopback and the Docker networks: the host
+    # nginx reaches the frontend through the Docker gateway, the frontend proxies /api to here). uvicorn walks
+    # the header from the right and stops at the first untrusted address, so a client can't spoof its IP.
+    FORWARDED_ALLOW_IPS: "127.0.0.1,::1,172.16.0.0/12,192.168.0.0/16"
     SSH_KNOWN_HOSTS_FILE: /data/known_hosts
     # Phase 13: Terraform providers are downloaded once and kept in the tfplugins volume.
     TERRAFORM_PLUGIN_CACHE_DIR: /var/cache/terraform-plugins
@@ -21,6 +22,8 @@ x-backend: &backend
     - ./ansible:/ansible:ro
     - ./templates:/templates:ro
     - ./terraform:/terraform:ro
+    # Phase 20A: DB-IP Lite files (the worker downloads them monthly; sign-in lookups read them locally).
+    - geoip:/var/lib/launchpad/geoip
 
 services:
   postgres:
@@ -77,6 +80,9 @@ services:
       # Client servers' SSH host keys (trust on first use) must survive restarts.
       - sshdata:/data
       - tfplugins:/var/cache/terraform-plugins
+      - geoip:/var/lib/launchpad/geoip
+      # Phase 20D: trivy's vulnerability database (downloaded on first use, kept between checks).
+      - trivycache:/var/cache/trivy
     depends_on:
       backend:
         condition: service_healthy
@@ -110,3 +116,5 @@ volumes:
   redisdata:
   sshdata:
   tfplugins:
+  geoip:
+  trivycache:

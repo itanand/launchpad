@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.models import User, UserSession
 from app.models.base import utcnow
+from app.services import geoip
 
 # last_seen_at is written at most this often, so ordinary requests don't all write to the database.
 _TOUCH_EVERY = timedelta(minutes=1)
@@ -27,18 +28,76 @@ def client_ip(request: Request | None) -> str | None:
     return request.client.host if request and request.client else None
 
 
+def _network(ip: str | None) -> str | None:
+    """The /24 (IPv4) or /48 (IPv6) an address is in: a home or office line keeps it while the last digits change."""
+    try:
+        addr = ipaddress.ip_address(ip or "")
+    except ValueError:
+        return None
+    return str(ipaddress.ip_network(f"{addr}/{24 if addr.version == 4 else 48}", strict=False))
+
+
+def is_new_location(db: Session, user_id, ip: str | None, geo: dict | None) -> bool:
+    """Phase 20A: a sign-in from a country the user hasn't signed in from before (or, while the GeoIP files are
+    missing, from a network they haven't used). The first sign-in, and private addresses, are never new."""
+    if not geoip.is_public(ip):
+        return False
+    prior = db.execute(select(UserSession.ip_address, UserSession.geo).where(UserSession.user_id == user_id)
+                       .order_by(UserSession.created_at.desc()).limit(500)).all()
+    if not prior:
+        return False
+    country = (geo or {}).get("country_code")
+    known = {(g or {}).get("country_code") for _, g in prior} - {None}
+    if country and known:
+        return country not in known
+    return _network(ip) not in {_network(p) for p, _ in prior}
+
+
 def start(db: Session, user: User, request: Request | None, *, method: str, mfa: bool) -> tuple[UserSession, str]:
     settings = get_settings()
     now = utcnow()
+    ip = client_ip(request)
+    geo = geoip.lookup(ip)
+    new_place = is_new_location(db, user.id, ip, geo)
     sess = UserSession(
         id=uuid.uuid4(), user_id=user.id, created_at=now, last_seen_at=now,
         expires_at=now + timedelta(minutes=settings.access_token_expire_minutes),
-        auth_method=method, mfa=mfa, ip_address=client_ip(request),
+        auth_method=method, mfa=mfa, ip_address=ip,
         user_agent=(request.headers.get("user-agent") or "")[:512] if request else None,
+        geo=geo, new_location=new_place,
     )
     db.add(sess)
+    if new_place:
+        _flag_new_location(db, user, sess, request)
     token = create_access_token(str(user.id), user.role.value, sid=str(sess.id))
     return sess, token
+
+
+def _flag_new_location(db: Session, user: User, sess: UserSession, request: Request | None) -> None:
+    """Audit the new place and email the user (and every admin, for an admin account). Never fails the sign-in."""
+    from app.services import audit  # noqa: PLC0415
+    from app.services.audit import AuditAction  # noqa: PLC0415
+
+    where = geoip.place(sess.geo) or "an unknown place"
+    audit.record(db, AuditAction.LOGIN_NEW_LOCATION, actor=user, target_type="session", target_id=str(sess.id),
+                 details={"place": where, "geo": sess.geo or {}, "method": sess.auth_method}, request=request)
+    to = [user.email]
+    if user.role.value == "admin":
+        to += [e for e in db.scalars(select(User.email).where(User.role == user.role, User.is_active.is_(True)))
+               if e != user.email]
+    try:
+        from app.workers import tasks  # noqa: PLC0415
+
+        tasks.enqueue_new_location_email(to, user.email, where, sess.ip_address or "", sess.created_at.isoformat(),
+                                         sess.user_agent or "")
+    except Exception:  # noqa: BLE001 - no queue means no email, never a failed sign-in
+        pass
+
+
+def sign_ins(db: Session, user_id, limit: int = 20) -> list[UserSession]:
+    """The user's most recent sign-ins (active or not), newest first."""
+    return list(db.scalars(select(UserSession).where(UserSession.user_id == user_id)
+                           .order_by(UserSession.created_at.desc()).limit(limit)))
 
 
 def set_cookie(response: Response, token: str) -> None:

@@ -839,7 +839,7 @@ class _Log:
         self(f"== {text}")
 
 
-def execute(db: Session, run: InfraRun, runner: Runner = subprocess_runner) -> InfraRun:
+def execute(db: Session, run: InfraRun, runner: Runner = subprocess_runner, check_runner=None) -> InfraRun:
     """Run a plan, or apply the saved plan of an approved run. Commits progress as it goes."""
     stack = run.stack
     client = db.get(Client, stack.client_id)
@@ -871,6 +871,19 @@ def execute(db: Session, run: InfraRun, runner: Runner = subprocess_runner) -> I
             db.commit()
             sink = capture.append if capture is not None else log
             return runner([tf, *args], workdir, env, sink, TIMEOUT)
+
+        if run.kind == "plan" and get_settings().shield_code_checks:
+            # Phase 20D: misconfiguration checks of the generated project (trivy config). Never blocks the plan.
+            try:
+                from app.services import codecheck  # noqa: PLC0415
+
+                chk = codecheck.check_terraform(db, run, stack, workdir, **({"runner": check_runner} if check_runner else {}))
+                s = codecheck.summarize(chk.findings or [])
+                log.note(f"Terraform checks (trivy config): {s['critical']} critical, {s['high']} high, {s['medium']} medium, "
+                         f"{s['low']} low" + (f" ({chk.error})" if chk.error else "") + ". They never block the plan; see Shield")
+            except Exception as exc:  # noqa: BLE001
+                log.note(f"Terraform checks didn't run ({exc.__class__.__name__})")
+            db.commit()
 
         with _plugin_lock():
             rc = tf_run("init", ["init", "-input=false", "-no-color", "-backend-config=backend.hcl"])

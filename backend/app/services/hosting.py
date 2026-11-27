@@ -44,7 +44,7 @@ from app.models import (
 )
 from app.models.base import utcnow
 from app.models.hosting import HostingAddon, HostingApp, HostingAppState, HostingRelease
-from app.services import ansible_run, secrets, ssh_keys
+from app.services import ansible_run, codecheck, secrets, ssh_keys
 from app.services.masking import Masker
 
 KIND = "hosting"
@@ -61,17 +61,24 @@ STEPS: list[tuple[str, str]] = [
 DEPLOY_STEPS: list[tuple[str, str]] = [
     ("addons", "Add-ons"),
     ("clone", "Get the code"),
+    ("checks", "Code checks: secrets, code, dependencies (never blocking)"),
     ("build", "Build the image"),
+    ("image_checks", "Image scan and SBOM (never blocking)"),
     ("start", "Start the new container"),
     ("health", "Health check"),
     ("switch", "Switch traffic (Caddy)"),
     ("cleanup", "Stop the old container, keep the last images"),
 ]
 # Ansible task-name prefix -> step key (roles/hosting_app/tasks/deploy.yml).
-DEPLOY_PREFIX = {"Add-ons": "addons", "Clone": "clone", "Build": "build", "Start": "start", "Health": "health",
+DEPLOY_PREFIX = {"Add-ons": "addons", "Clone": "clone", "Checks": "checks", "Launchpad code checks": "checks",
+                 "Build": "build", "Image checks": "image_checks", "Launchpad image checks": "image_checks",
+                 "Start": "start", "Health": "health",
                  "Switch": "switch", "Cleanup": "cleanup", "Launchpad app result": "cleanup"}
 ACTION_LABELS = {"restart": "Restart the app", "stop": "Stop the app", "start": "Start the app",
-                 "logs": "Read the app's log", "remove": "Remove the app", "addons": "Start the add-ons"}
+                 "logs": "Read the app's log", "remove": "Remove the app", "addons": "Start the add-ons",
+                 "dast": "Passive security scan of the live URL (OWASP ZAP baseline)"}
+# Phase 20D: the role's check results (task name -> kind).
+CHECK_TASKS = {"Launchpad code checks": "code", "Launchpad image checks": "image", "Launchpad dast checks": "dast"}
 RESULT_TASK = "Launchpad app result"
 LOGS_TASK = "Launchpad app logs"
 
@@ -239,7 +246,7 @@ def apply_fields(app: HostingApp, data: dict) -> None:
     preset = PRESETS[data["platform"]]
     for f in ("name", "repo_url", "branch", "platform", "root_dir", "install_command", "build_command", "start_command",
               "output_dir", "runtime_version", "domains", "cpu_limit", "memory_mb", "health_path", "auto_deploy",
-              "previews_enabled", "preview_domain"):
+              "previews_enabled", "preview_domain", "code_checks", "dast_enabled"):
         if f in data:
             setattr(app, f, data[f])
     app.container_port = data.get("container_port") or preset["port"]
@@ -581,6 +588,7 @@ class StepLog:
         self._mark(self.current)
         self.result: dict = {}
         self.logs: list[str] = []
+        self.checks: dict[str, dict] = {}
         self.failed_msg: str | None = None
 
     def _mark(self, step: RunStep) -> None:
@@ -609,6 +617,8 @@ class StepLog:
         res = data.get("res") or {}
         if name == "runner_on_ok" and task == RESULT_TASK and isinstance(res.get("msg"), dict):
             self.result = res["msg"]
+        if name == "runner_on_ok" and task in CHECK_TASKS and isinstance(res.get("msg"), dict):
+            self.checks[CHECK_TASKS[task]] = res["msg"]
         if name == "runner_on_ok" and task == LOGS_TASK and isinstance(res.get("msg"), dict):
             self.logs = [self.masker(str(x)) for x in (res["msg"].get("lines") or [])][-2000:]
         if name == "runner_on_failed" and not data.get("ignore_errors"):
@@ -640,10 +650,10 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
     try:
         if app is None:
             raise RuntimeError("The app no longer exists")
-        if run.approved_at is None or (run.approved_by_id is None and params.get("trigger") != "webhook"):
+        if run.approved_at is None or (run.approved_by_id is None and params.get("trigger") not in ("webhook", "auto")):
             raise RuntimeError("Refusing to run without a recorded approval")
-        if params.get("trigger") == "webhook" and run.approved_by_id is None and is_production(app.deployment):
-            raise RuntimeError("Refusing to run: production deploys need an admin's approval")
+        if params.get("trigger") in ("webhook", "auto") and run.approved_by_id is None and is_production(app.deployment):
+            raise RuntimeError("Refusing to run: production deploys and scans need an admin's approval")
         run.status, run.started_at = RunStatus.running, utcnow()
         if release:
             release.status = "building"
@@ -660,7 +670,11 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
         extra: dict[str, Any] = {"lp_app_action": "deploy" if action in ("deploy", "rollback") else action,
                                  "lp_app": app_vars(app, release, action), "lp_logs_lines": int(params.get("lines", 200)),
                                  "lp_remove_data": bool(params.get("remove_data")), "lp_git_key": "",
-                                 "lp_app_env_runtime": {}, "lp_app_env_build": {}, "lp_addons": []}
+                                 "lp_app_env_runtime": {}, "lp_app_env_build": {}, "lp_addons": [],
+                                 "lp_checks": _checks_vars(app, action),
+                                 "lp_dast_url": params.get("url") or codecheck.dast_url(app) or ""}
+        if action == "dast" and not extra["lp_dast_url"]:
+            raise RuntimeError("The app has no domain to scan")
         if action in ("deploy", "rollback", "addons"):
             addons, addon_env = addon_vars(db, app, purpose)
             for a in addons:
@@ -693,6 +707,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             detail = log.failed_msg or next(iter(outcome.unreachable.values()), None) or next(iter(outcome.failed.values()), None) or outcome.status
             run.error_summary = masker(f"Failed at {log.current.name}: {detail}")[:2000]
         _after(db, run, app, release, action, ok, log)
+        _after_checks(db, run, app, release, action, ok, log, masker)
         run.status = RunStatus.succeeded if ok else RunStatus.failed
     except Exception as exc:  # noqa: BLE001 — any failure must end the run cleanly
         msg = masker(str(exc)) or exc.__class__.__name__
@@ -707,7 +722,21 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
     finally:
         run.finished_at = utcnow()
         db.commit()
+    if run.status == RunStatus.succeeded and action == "deploy" and app is not None:
+        _auto_dast(db, app)
     return run
+
+
+def _auto_dast(db: Session, app: HostingApp) -> None:
+    """Phase 20D: after a successful non-production deploy, a passive DAST scan when the app has it on. Queued only
+    once the deploy is committed as finished (else the scan would wait on, or race, the deploy). Never fails the deploy."""
+    if not (app.dast_enabled and get_settings().shield_code_checks) or is_production(app.deployment) or not codecheck.dast_url(app):
+        return
+    try:
+        queue_dast(db, app, None)
+        db.commit()
+    except Exception:  # noqa: BLE001 - the deploy succeeded; a missing scan shows as "not run"
+        db.rollback()
 
 
 def _after(db: Session, run: Run, app: HostingApp, release: HostingRelease | None, action: str, ok: bool, log: StepLog) -> None:
@@ -741,6 +770,59 @@ def _after(db: Session, run: Run, app: HostingApp, release: HostingRelease | Non
     elif action == "addons":
         for a in app.addons:
             a.status = "running" if ok else "failed"
+
+
+def _checks_vars(app: HostingApp, action: str) -> dict:
+    v = codecheck.hosting_vars(app)
+    if action == "dast":
+        v["images"] = {**v["images"], "zap": v["zap"]}
+    return v
+
+
+def _after_checks(db: Session, run: Run, app: HostingApp, release: HostingRelease | None, action: str, ok: bool,
+                  log: StepLog, masker: Masker) -> None:
+    """Phase 20D: store the check results (even when the deploy failed later) and report them to the repo. Never
+    changes the deploy's outcome."""
+    if action == "dast":
+        log.checks.setdefault("dast", {"error": "The scan didn't report (see the log)"})
+        log.checks["url"] = (run.params or {}).get("url") or codecheck.dast_url(app) or ""
+    if not log.checks:
+        return
+    stored = codecheck.store_hosting(db, run, app, release, log.checks, masker)
+    # Reassign (not mutate): storing the checks flushed run.result, and an in-place change after that is lost.
+    result = {**(run.result or {}),
+              "checks": {c.kind: {"id": str(c.id), **codecheck.summarize(c.findings or [])} for c in stored}}
+    code = next((c for c in stored if c.kind == "code"), None)
+    if code is not None and release is not None and release.commit_sha:
+        try:
+            result["commit_status"] = codecheck.post_commit_status(db, app, release.commit_sha,
+                                                                   codecheck.summarize(code.findings or []))
+        except Exception as exc:  # noqa: BLE001
+            result["commit_status"] = f"not sent ({exc.__class__.__name__})"
+    run.result = result
+
+
+def queue_dast(db: Session, app: HostingApp, user: User | None) -> Run:
+    """A passive DAST run. Non-production: automatic (trigger auto). Production: only with an admin, whose request is
+    the recorded approval."""
+    prod = is_production(app.deployment)
+    if prod and (user is None or user.role != UserRole.admin):
+        raise HostingError("This is a production stage. Only an admin can approve a DAST scan of it")
+    if not codecheck.dast_url(app):
+        raise HostingError("The app has no domain to scan")
+    if app.active_slot is None:
+        raise HostingError("The app hasn't been deployed yet")
+    if _active_run(db, app):
+        raise HostingError("Another deploy or action is running for this app")
+    run = Run(deployment_id=app.deployment_id, kind=RunKind.app_action, requested_by_id=user.id if user else None,
+              status=RunStatus.approved, approved_by_id=user.id if user else None, approved_at=utcnow(),
+              params={"app_id": str(app.id), "action": "dast", "url": codecheck.dast_url(app),
+                      "trigger": "user" if user else "auto"})
+    _steps(run, [("action", ACTION_LABELS["dast"])])
+    db.add(run)
+    db.commit()  # the worker must find the run
+    enqueue(db, run)
+    return run
 
 
 def enqueue(db: Session, run: Run) -> None:
@@ -788,6 +870,7 @@ def ensure_preview(db: Session, parent: HostingApp, key: str, branch: str, user:
                          container_port=parent.container_port, host_port=allocate_port(db, parent.server_id),
                          domains=[domain], cpu_limit=min(parent.cpu_limit, 1.0), memory_mb=min(parent.memory_mb, 512),
                          health_path=parent.health_path, env_meta=[], status="new", auto_deploy=True,
+                         code_checks=parent.code_checks, dast_enabled=parent.dast_enabled,
                          created_by_id=user.id if user else None)
     db.add(preview)
     db.flush()

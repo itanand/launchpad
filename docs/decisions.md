@@ -963,3 +963,78 @@ As built:
   `auth.sso_failed`, `auth.blocked_network`, `auth.recovery_code_used`, `user.password_changed`, `user.2fa_enabled`,
   `user.2fa_disabled`, `user.2fa_reset`, `user.recovery_codes_regenerated`, `session.revoked`, `session.revoked_all`,
   `user.client_access_changed` (with client names added and removed).
+
+### D32. Shield as built (Phase 20, 2026-11-27)
+
+Builds on D30 (decided with the user). As built:
+
+- **One section, "Shield"** (sidebar, `/shield`): Overview, Servers & sites (the Phase 19 scans, moved from `/security`,
+  which now redirects), Exposure, Code checks, Sign-ins, IP lookup, and a link to Incidents. Patches and hardening
+  still open from each deployment's Security card; the Overview's **Fix** buttons start the same Phase 19 hardening
+  plan (check mode -> approval -> execute).
+- **Real client IP (20A):** uvicorn reads `X-Forwarded-For` only from trusted hops: `FORWARDED_ALLOW_IPS` is
+  `127.0.0.1,::1,172.16.0.0/12,192.168.0.0/16` in `docker-compose.prod.yml` (loopback and the Docker networks; the
+  host nginx overwrites the header with `$remote_addr`). It walks the header from the right and stops at the first
+  untrusted address, so a client can't choose its IP. That IP goes on every audit entry and session.
+- **GeoIP (20A):** DB-IP Lite city and ASN files (MaxMind format, CC BY 4.0, attribution shown in the UI) in the
+  `geoip` volume (`GEOIP_DIR`), read with `maxminddb`. The worker downloads them when it starts and daily checks
+  for a newer month (falls back to last month's on the 1st, when this month's isn't out yet); a failed download
+  keeps the old file. Lookups are local; sign-in IPs never leave Launchpad.
+- **New location (20A):** a sign-in from a country the user hasn't signed in from before (without GeoIP data: from
+  a /24 or /48 network they haven't used) sets `user_sessions.new_location`, writes `auth.new_location`, and emails
+  the user, plus every active admin for an admin account. Never on a user's first sign-in, never for private IPs.
+  Corner badge: this session's IP and place, the previous sign-in, and the last 10 (`/auth/sign-ins`).
+- **Exposure scans (20B):** `nmap` on the worker with a fixed argument list (`-Pn -sT -sV --version-light --script
+  ssl-cert -T3 --max-rate 200`, top 100 / top 1000 / all ports, one address). TCP connect needs no root. Scope guard
+  at request time and again when the worker runs it: the address must be a public IP of a server registered under the
+  client, or in the client's scan scope (`shield_scan_targets`, admins only, with an authorisation reference of at
+  least 5 characters). Private, loopback and reserved addresses are always refused. Every scan and every refusal is
+  audited. 20 manual scans per client per hour (`SHIELD_SCANS_PER_HOUR`); one scan per IP at a time.
+- **Exposure findings:** databases, Redis (including Frappe's 11000/12000/13000), Docker API, NFS and similar are
+  critical whenever open; gunicorn 8000, socket.io 9000, admin panels, FTP/Telnet/RDP/VNC are high unless expected;
+  anything else unexpected is medium; expiring, expired and self-signed certificates are flagged. Expected ports
+  come from the server's roles (SSH port; 80/443 on web or hosting servers, or app servers without a separate web
+  server) or the scope entry. Findings on Launchpad-built Frappe servers carry the hardening tags that fix them
+  (`firewall`, `mariadb`, `redis`). Each scan stores the ports opened and closed since the previous scan of the IP.
+- **Incidents:** alert rule `exposure` (group Security): one incident per open finding port per IP, critical for
+  critical findings, warning otherwise, "Newly open" in the title when it opened since the last scan; resolved when a
+  later scan finds it closed.
+- **Schedules:** per client, off/daily/weekly/monthly, profile chosen; checked hourly by beat; the first run is 5
+  minutes after saving.
+- **Score (20C):** per client, the mean of the parts with data: servers and sites (mean of the latest Phase 19 scan
+  scores), exposure (the worst latest scan: one public database is enough), code (mean of the latest checks, without
+  suppressed findings). Snapshotted daily (`shield_scores`) for the 90-day trend. The overall score is the mean of
+  the clients'. The security report (Markdown/PDF) has a customer copy with servers numbered instead of IPs; the
+  monthly report gets a "Shield: security overview" section.
+- **Code checks (20D), hosted apps:** on the hosting server, after the clone and before the build (gitleaks with
+  `--redact`, semgrep `p/default` plus `p/bandit` for Python, trivy fs for lockfiles, hadolint for custom
+  Dockerfiles), then after the build trivy image and a syft CycloneDX SBOM (kept next to the image, removed with it).
+  Every scanner task is `failed_when: false` and has a timeout: a finding, a failed scanner or a timeout never stops a
+  deploy. One normaliser (`ansible/roles/hosting_app/files/lp_code_checks.py`, standard library only) turns every
+  report into findings with file, line, rule, severity and fix; secret values (gitleaks `Secret`/`Match`, trivy
+  `Code`) are never copied. Per-app switch "Code checks on every deploy" (on by default); previews inherit it.
+- **Custom Frappe apps:** decided while building: on the worker, not on the client's server (the bench doesn't
+  clone the repo until the install runs). A shallow clone into a temporary folder, deleted afterwards (private repos
+  use the client's deploy key), then gitleaks, bandit and trivy fs. Queued alongside every install plan and day-2 app
+  install/update with a repo; never waits for or blocks the run. Also "Check now" through the API.
+- **Terraform:** `trivy config` of the rendered project before every `terraform plan`; the result is a line in the
+  plan log and a check in Shield. Never blocks the plan.
+- **Passive DAST:** the hosting app's `dast` action runs the ZAP baseline (`zap-baseline.py -I`, spider and passive
+  rules only) against the app's first domain. Automatic after a successful non-production deploy when the app has
+  "Passive DAST" on, queued after the deploy is committed; production only when an admin starts it (the request is
+  the recorded approval, audited as `shield.dast_approved`).
+- **Suppressions:** by finding fingerprint (stable across deploys), for this subject or every subject of the client,
+  1-365 days, with a reason; critical findings only by admins. Suppressed findings don't count in summaries or scores.
+- **Commit status:** with a per-client token (`git_status_token`, encrypted), the code checks are posted to GitHub or
+  GitLab as `launchpad/code-checks`: failure with a critical finding, success otherwise. The description says deploys
+  are never blocked. Pull requests get it through preview deployments (a PR without previews isn't checked yet).
+- **Pinned tools:** scanner images in `ansible/versions.yml` `shield.scanners` (pulled when a hosting server is
+  prepared, except ZAP, which the first DAST scan pulls). The worker gets trivy and gitleaks by copying the binaries
+  from those same images in `backend/Dockerfile`; bandit is pinned in `requirements.txt`; nmap and git come from
+  Debian. A test keeps them in step. trivy's vulnerability database is cached in the `trivycache` volume.
+- **Audit:** `auth.new_location`, `shield.lookup`, `shield.scan_started`, `shield.scan_refused`, `shield.scope_added`,
+  `shield.scope_removed`, `shield.schedule_updated`, `shield.finding_suppressed`, `shield.suppression_removed`,
+  `shield.code_check_started`, `shield.dast_approved`, `shield.status_token_set`; report and SBOM downloads as
+  `report.downloaded`.
+- **Not yet:** a full-range scan holds one of the worker's two slots for up to an hour (a separate queue would fix
+  it if it bites); pull requests without previews aren't checked.

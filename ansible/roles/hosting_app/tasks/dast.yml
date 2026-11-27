@@ -1,0 +1,47 @@
+# Passive DAST (Phase 20D): OWASP ZAP baseline scan of the app's URL. Spiders and reads responses only (no attack
+# payloads). Launchpad runs it after non-production deploys when the app has DAST on; production only with an admin's
+# recorded approval. Vars: lp_dast_url, lp_checks.images.zap, lp_checks.timeout.
+
+- name: DAST - report folder
+  ansible.builtin.file:
+    path: "{{ lp_dir }}/dast"
+    state: "{{ item }}"
+    mode: "0777"
+  loop: [absent, directory]
+
+- name: DAST - the report normaliser
+  ansible.builtin.copy:
+    src: lp_code_checks.py
+    dest: /srv/launchpad/lp_code_checks.py
+    owner: root
+    mode: "0755"
+
+- name: DAST - passive baseline scan of {{ lp_dast_url }} (OWASP ZAP)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --volume={{ lp_dir }}/dast:/zap/wrk:rw
+      - "{{ lp_checks.images.zap }}"
+      - zap-baseline.py
+      - -t
+      - "{{ lp_dast_url }}"
+      - -J
+      - zap.json
+      - -m
+      - "3"
+      - -I
+  changed_when: false
+  failed_when: false
+  timeout: 2400
+
+- name: DAST - collect the findings
+  ansible.builtin.command: python3 /srv/launchpad/lp_code_checks.py dast {{ lp_dir }}/dast
+  register: lp_dast_checks
+  changed_when: false
+  failed_when: false
+
+- name: Launchpad dast checks
+  ansible.builtin.debug:
+    msg: "{{ lp_dast_checks.stdout | from_json if (lp_dast_checks.rc | default(1)) == 0 else {'error': 'The report normaliser failed'} }}"

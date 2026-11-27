@@ -31,6 +31,10 @@ class MeOut(UserOut):
     two_factor_required: bool = False
     client_ids: list[uuid.UUID] | None = None  # assigned clients (engineers); None = all (admins)
     session_ip: str | None = None
+    # Phase 20A: the corner badge.
+    session_place: str | None = None
+    session_geo: dict | None = None
+    previous_sign_in: dict | None = None  # {at, ip, place, method}
 
 
 class LoginResponse(BaseModel):

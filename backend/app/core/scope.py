@@ -50,6 +50,8 @@ def _criteria(ids: tuple) -> list:
         *((model, model.client_id.in_(ids)) for model in (
             m.Deployment, m.Project, m.Intake, m.CloudAccount, m.InfraStack, m.HostingApp, m.SiteMigration,
             m.Secret, m.Incident,
+            # Shield (Phase 20)
+            m.ScanTarget, m.ExposureScan, m.ScanSchedule, m.CodeCheck, m.FindingSuppression, m.ShieldScore,
         )),
         # Client-specific settings; the global defaults (client_id NULL) stay visible.
         *((model, or_(model.client_id.is_(None), model.client_id.in_(ids))) for model in (

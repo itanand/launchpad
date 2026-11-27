@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Logo, LogoMark } from "@/components/brand";
+import { SignInBadge } from "@/components/Shield";
 import { cx } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
 import { auth } from "@/lib/api";
@@ -33,7 +34,7 @@ const GROUPS: { label: string | null; items: NavItem[]; admin?: boolean }[] = [
   { label: "Operate", items: [
     { href: "/monitoring", label: "Monitoring", icon: HeartPulse },
     { href: "/incidents", label: "Incidents", icon: Siren },
-    { href: "/security", label: "Security", icon: ShieldHalf },
+    { href: "/shield", label: "Shield", icon: ShieldHalf },
     { href: "/optimization", label: "Optimization", icon: TrendingDown },
   ] },
   { label: "Report", items: [
@@ -171,9 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="lg:hidden"><LogoMark className="size-7" /></span>
           <Breadcrumb pathname={pathname} />
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500 md:inline-flex">
-              <span className="size-1.5 rounded-full bg-emerald-500" /> 8848 Digital · internal
-            </span>
+            <SignInBadge />
             <Link href="/incidents" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Incidents">
               <Bell className="size-4" />
             </Link>

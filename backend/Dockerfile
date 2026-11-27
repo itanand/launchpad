@@ -1,3 +1,10 @@
+# Phase 20 (Shield): scanner binaries for the worker come from the same pinned images the hosting servers run
+# (ansible/versions.yml `shield.scanners`; a test keeps these in step). Never installed or upgraded at runtime.
+ARG TRIVY_IMAGE=aquasec/trivy:0.62.1
+ARG GITLEAKS_IMAGE=ghcr.io/gitleaks/gitleaks:v8.24.2
+FROM ${TRIVY_IMAGE} AS trivy
+FROM ${GITLEAKS_IMAGE} AS gitleaks
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -6,9 +13,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# openssh-client: Ansible. nmap: Shield exposure scans (TCP connect, no root needed). git: code checks of custom apps.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-client \
+    && apt-get install -y --no-install-recommends openssh-client nmap git \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
+COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
+RUN trivy --version && gitleaks version && nmap --version | head -1
 
 # Terraform (Phase 13), from HashiCorp's signed apt repository, pinned. Keep in sync with
 # terraform/versions.json (a test checks it).

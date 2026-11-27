@@ -24,6 +24,7 @@ from app.api import (
     reports,
     runs,
     security,
+    shield,
     users,
 )
 from app.core.config import get_settings
@@ -70,4 +71,6 @@ api.include_router(security.router)
 api.include_router(hosting.router)
 api.include_router(migrations.router)
 api.include_router(day2.router)
+api.include_router(shield.router)
+api.include_router(shield.apps_router)
 app.include_router(api)

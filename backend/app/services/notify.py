@@ -138,3 +138,26 @@ def notify_incident(db: Session, incident_id: uuid.UUID, kind: str) -> list[dict
                              severity=inc.severity, message=f"{kind}: {r['detail']}", evidence={"channel": r["channel"]}))
     db.commit()
     return results
+
+
+def send_new_location(db: Session, to: list[str], account: str, where: str, ip: str, at: str, agent: str) -> str:
+    """Phase 20A: tell a user (and the admins, for an admin account) about a sign-in from a new place."""
+    masker = Masker()
+    cfg = _cfg(db, None, masker)
+    if not cfg["smtp_host"]:
+        return "no SMTP configured"
+    cfg = {**cfg, "email_to": to}
+    from app.services.monitoring import public_url  # noqa: PLC0415
+
+    base = public_url()
+    body = "\n".join([
+        f"Your Launchpad account {account} was signed in to from a new place.", "",
+        f"Where: {where}", f"IP address: {ip or '-'}", f"When: {at} UTC", f"Browser: {agent[:200] or '-'}", "",
+        "If this was you, you don't need to do anything.",
+        "If it wasn't: open Your account, sign out everywhere, change your password and check two-factor sign-in.",
+        *([f"{base}/account"] if base else []),
+    ])
+    try:
+        return _send_email(cfg, f"[Launchpad] New sign-in to {account} from {where}", body)
+    except Exception as exc:  # noqa: BLE001
+        return masker(f"failed: {type(exc).__name__}: {exc}")[:300]

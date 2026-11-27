@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, Check, ChevronDown, Clock, Rocket, ShieldCheck, User, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Rocket, ShieldCheck, User, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { CheckIcon, RunStatusBadge, duration } from "@/components/runs";
+import { Counts } from "@/components/Shield";
 import { Alert, Badge, Button, Card, CardHeader, cx, formatDate } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
 import { ApiError, hostingApi, runsApi } from "@/lib/api";
@@ -12,8 +13,9 @@ import type { HostedApp, Run } from "@/lib/types";
 
 const ACTION_LABEL: Record<string, string> = {
   deploy: "Deploy", rollback: "Rollback", restart: "Restart", stop: "Stop", start: "Start", logs: "Logs",
-  remove: "Remove", addons: "Add-ons",
+  remove: "Remove", addons: "Add-ons", dast: "Passive DAST scan",
 };
+const CHECK_LABEL: Record<string, string> = { code: "Code checks", image: "Image scan and SBOM", dast: "Passive DAST (ZAP)" };
 
 const live = (s: Run["status"]) => s === "pending" || s === "approved" || s === "running";
 
@@ -55,7 +57,10 @@ export function HostingRunView({ initial }: { initial: Run }) {
     }
   }
 
-  const result = (run.result ?? {}) as unknown as { lines?: string[]; release?: string; commit?: string | null };
+  const result = (run.result ?? {}) as unknown as {
+    lines?: string[]; release?: string; commit?: string | null; commit_status?: string;
+    checks?: Record<string, { id: string; critical: number; high: number; medium: number; low: number; suppressed: number }>;
+  };
   const isAdmin = user.role === "admin";
 
   return (
@@ -115,6 +120,23 @@ export function HostingRunView({ initial }: { initial: Run }) {
           Release <span className="font-mono">{result.release}</span>
           {result.commit && <> from commit <span className="font-mono">{result.commit.slice(0, 10)}</span></>} is serving traffic.
         </Alert>
+      )}
+
+      {result.checks && Object.keys(result.checks).length > 0 && (
+        <Card className="mb-6 overflow-hidden">
+          <CardHeader title="Shield checks" description={`Never block a deploy.${result.commit_status ? ` Commit status: ${result.commit_status}.` : ""}`} />
+          <ul className="divide-y divide-slate-100">
+            {Object.entries(result.checks).map(([kind, c]) => (
+              <li key={kind}>
+                <Link href={`/shield/code/${c.id}`} className={cx("flex flex-wrap items-center gap-3 px-6 py-3 text-sm hover:bg-slate-50", c.critical > 0 && "bg-red-50/60")}>
+                  <span className="w-40 font-medium">{CHECK_LABEL[kind] ?? kind}</span>
+                  <Counts s={c} />
+                  <ChevronRight className="ml-auto size-4 text-slate-300" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
       <Card className="overflow-hidden">
