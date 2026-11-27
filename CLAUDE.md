@@ -138,6 +138,7 @@ resuming from the failed step.
 | 17 Access and accounts | not started | | |
 | 18 App hosting | done | yes, 2026-11-23 | to do |
 | 19 Security | done (npm and GitHub advisories, Frappe patches via Phase 16: still to do) | yes, 2026-11-23 | to do |
+| 20 Shield: security centre, exposure scans, DevSecOps | planned 2026-11-27 (decisions in D30) | | |
 
 Phases 15 and 16 are on branch `feat/phase-14-16` (from `vercel-clone`), not merged yet.
 
@@ -443,6 +444,7 @@ Goal: make Launchpad ready for the whole team. Users page exists (admin creates,
 - [ ] Users change their own password; forced change on first login.
 - [ ] Two-factor authentication (TOTP) for everyone, required for admins.
 - [ ] Single sign-on (provider to be decided and recorded in docs/decisions.md).
+- [ ] IP allowlist for admin sign-ins (moved here from Phase 20A, see D30).
 - [ ] Per-client access: engineers see only the clients they're assigned to.
 - [ ] Session list and "sign out everywhere".
 
@@ -561,6 +563,69 @@ real VM: the "Done when" below is still to do. See docs/test-plan.md.)
 **Done when:** a deliberately weakened test VM scores low, the fixes bring it to a full pass without locking
 Launchpad out, a production patch run is refused without admin approval and outside its downtime window and
 completes with verification inside it, and the score shows on the dashboard and in the monthly report.
+
+## Phase 20 — Shield: security centre and DevSecOps (added 2026-11-27, on request)
+
+Goal: gather everything security-related into one top-level section of Launchpad, called **Shield**,
+and add network exposure scanning and code checks on every deploy. Builds on
+Phase 19 (server/site scans, hardening, patches) instead of duplicating it. Decisions in docs/decisions.md D30
+(2026-11-27).
+
+### 20A — Session awareness (for every user)
+- [ ] Corner badge in the app header: "Signed in from <public IP> · <city, country>", and the last
+      sign-in time and IP; click for the user's recent sign-ins.
+- [ ] Real client IP resolved correctly behind the reverse proxy (trusted-proxy list, `X-Forwarded-For`
+      read only from trusted hops), stored on every audit log entry.
+- [ ] IP enrichment: reverse DNS, country/city and ASN/ISP from a local GeoIP database (no per-login
+      calls to third-party services).
+- [ ] New-location alert: a sign-in from an IP/country the user hasn't used before is flagged in the audit
+      log and emailed to the user (and admins for admin accounts).
+(Admin sign-in IP allowlist moved to Phase 17.)
+
+### 20B — IP lookup and exposure scan
+- [ ] IP / hostname lookup tool: forward and reverse DNS, GeoIP, ASN/owner, whether it belongs to a
+      registered server, cloud provider detection.
+- [ ] Port scan (nmap, run in a container on the worker) of TCP top ports or full range, with service and
+      version detection and TLS details; results stored per scan, with history and diffs ("port 3306 newly open").
+- [ ] **Scope guard:** scans only run against IPs of servers registered under a client, or targets an admin
+      adds to a client's scan scope with a recorded authorisation (who, when, reference). Arbitrary IPs are
+      refused. Rate-limited, no aggressive/intrusive scripts. Every scan is audited.
+- [ ] Findings with risk level and recommended fix: compare open ports with the expected set for the server's
+      role and tier (e.g. MariaDB 3306 / Redis 6379 public = critical); where Phase 19's `hardening` role has a
+      matching tagged task, offer the "Fix" button (plan -> approval -> execute).
+- [ ] Scheduled external scans per client, frequency chosen by the user when setting it up (off, daily,
+      weekly or monthly); a newly opened unexpected port raises an incident.
+
+### 20C — Shield section (UI)
+- [ ] Top-level "Shield" area grouping: overview score, server/site scans (Phase 19), exposure scans (20B),
+      code scans (20D), patches, sign-in activity, security incidents.
+- [ ] Overview: worst findings first across all clients, trend over time, per-client security score.
+- [ ] Customer-facing security report per client (Markdown/PDF, no secrets or internal IPs), also in the
+      monthly report.
+
+### 20D — DevSecOps: checks on every deploy
+- [ ] Code checks on the hosting server, after the clone and before the build, in the Phase 18 deploy
+      pipeline, and before installing a custom Frappe app (Phases 4 and 16): secrets in code (gitleaks), static analysis (semgrep; bandit for Python),
+      dependency vulnerabilities (osv-scanner / trivy fs for pip, npm, yarn, pnpm lockfiles), Dockerfile lint
+      (hadolint).
+- [ ] Container image scan after build (trivy image) and an SBOM (syft) stored per deploy.
+- [ ] Infrastructure-as-code checks on generated Terraform (trivy config / checkov) before `terraform plan` (Phase 13).
+- [ ] Findings never block a deploy: every finding, critical included, is shown in the checks with its risk
+      level, file and line and the recommended fix; critical findings are highlighted on the deploy page and in
+      the Shield overview.
+- [ ] Scanner versions pinned in `ansible/versions.yml` (one pinned scanner image), never installed ad hoc
+      at runtime.
+- [ ] Results on the deploy page and run log (masked: a found secret is shown as file + line, never its value);
+      findings history per app; suppress a finding with reason and expiry.
+- [ ] Optional DAST: OWASP ZAP baseline (passive) scan against Preview/Staging URLs after deploy, never against
+      Production without an admin approval.
+- [ ] Repo webhook (Phase 18D) runs the checks on pull requests and reports status back to GitHub/GitLab.
+
+**Done when:** every user sees their public IP and last sign-in in the header and a sign-in from a new
+location is flagged; a port scan of a deliberately exposed test VM lists the open ports, flags MariaDB/Redis as
+critical, the fix closes them and a re-scan passes; a scan of an IP outside every client's scope is refused; a
+test repo with a planted secret and a vulnerable dependency shows both as critical in the deploy checks, and
+they clear after the fix; and all of it shows in the Shield overview and the client's security report.
 
 ---
 

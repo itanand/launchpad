@@ -897,3 +897,26 @@ Cloud** first, **Frappe tiers first**, **state and credentials in the client's o
   dashboard lists every site with days left and a renewal state: ok (over 30 days: certbot renews at 30), due (30-15:
   should renew within a day or two), failing (14 or fewer: renewal hasn't happened), check failed, or expiring for
   client-managed sites. The existing `cert_expiry` alert rule (D27) still raises incidents.
+
+### D30. Shield: security centre, exposure scans, DevSecOps (Phase 20, planned 2026-11-27)
+
+Requested by the user: show each user's public IP when signed in, a separate security section, IP lookup and
+port scanning with recommended fixes, DevSecOps tools, and code checks on every deploy.
+
+Decided with the user (2026-11-27):
+- **Name:** one top-level section called "Shield" that absorbs the Phase 19 security pages.
+- **Where code checks run:** on the hosting server, after the clone and before the build (the code is already
+  there; nothing passes through Launchpad's disk).
+- **Deploy policy:** findings never block a deploy. Every finding, critical included, is shown in the checks with
+  risk level, file/line and the recommended fix; critical ones are highlighted.
+- **Scheduled scans:** frequency chosen by the user per client when setting it up (off, daily, weekly, monthly).
+  The scan source is the Launchpad host's IP.
+- **GeoIP:** DB-IP Lite (no licence key), stored locally and refreshed monthly; sign-in IPs are never sent to a
+  third party.
+- **Admin sign-in IP allowlist:** moved to Phase 17 (with SSO and 2FA).
+
+Proposed by Claude, not objected to:
+- **Scan scope:** port scans only against a client's registered servers or an admin-recorded scan scope
+  (authorisation recorded); arbitrary IPs refused. Scanning hosts you don't own can breach provider terms and law.
+- **Pinned tools:** scanners (nmap, gitleaks, semgrep, bandit, osv-scanner, trivy, hadolint, syft, ZAP) come from a
+  pinned scanner image; versions recorded, never installed at runtime.
