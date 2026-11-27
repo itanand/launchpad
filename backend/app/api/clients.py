@@ -4,7 +4,9 @@ from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 
 from app.core.deps import AdminUser, CurrentUser, DbSession
-from app.models import Client, Deployment
+from app.core import scope
+from app.models import Client, Deployment, UserClientAccess, UserRole
+from app.models.base import utcnow
 from app.schemas.client import ClientCreate, ClientOut, ClientUpdate, MaintenanceWindowsIn, SshKeyOut
 from app.services import audit, maintenance, ssh_keys
 from app.services.audit import AuditAction
@@ -47,13 +49,19 @@ def list_clients(_: CurrentUser, db: DbSession):
 
 @router.post("", response_model=ClientOut, status_code=status.HTTP_201_CREATED)
 def create_client(body: ClientCreate, user: CurrentUser, request: Request, db: DbSession):
-    if db.scalar(select(Client).where(func.lower(Client.name) == body.name.lower())):
+    # Uniqueness is across every client, including ones this engineer isn't assigned to.
+    every = {scope.SKIP_OPTION: True}
+    if db.scalar(select(Client).where(func.lower(Client.name) == body.name.lower()), execution_options=every):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"A client named '{body.name}' already exists")
-    if db.scalar(select(Client).where(Client.code == body.code)):
+    if db.scalar(select(Client).where(Client.code == body.code), execution_options=every):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=f"Client code '{body.code}' is already taken")
     client = Client(**body.model_dump(), created_by_id=user.id)
     db.add(client)
     db.flush()
+    if user.role != UserRole.admin:
+        # Engineers work on the clients they create (Phase 17 per-client access).
+        db.add(UserClientAccess(user_id=user.id, client_id=client.id, granted_by_id=user.id, created_at=utcnow()))
+        scope.set_scope(db, (scope.scope_of(db) or frozenset()) | {client.id})
     ssh_keys.create_or_rotate(db, client, actor=user, request=request)
     audit.record(
         db, AuditAction.CLIENT_CREATED, actor=user, target_type="client", target_id=str(client.id),

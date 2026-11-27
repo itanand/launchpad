@@ -27,7 +27,7 @@ from app.models.run import Run, RunStep
 from app.models.secret import Secret
 from app.models.security import ServerSecurityState, SiteCertificate
 from app.models.server import Server
-from app.models.user import User
+from app.models.user import User, UserClientAccess, UserSession
 
 __all__ = [
     "HostingAddon",
@@ -76,5 +76,7 @@ __all__ = [
     "ServerMonthlyUsage",
     "ServerRole",
     "User",
+    "UserClientAccess",
+    "UserSession",
     "UserRole",
 ]

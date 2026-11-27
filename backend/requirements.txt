@@ -15,6 +15,8 @@ pyyaml>=6.0
 python-multipart>=0.0.9
 httpx>=0.27
 fpdf2>=2.8
+# Phase 17: QR code for two-factor setup (pure Python, no dependencies)
+segno>=1.6
 anthropic>=2.5
 boto3>=1.34
 ansible-core>=2.17,<2.21 ; sys_platform != "win32"

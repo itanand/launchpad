@@ -27,6 +27,21 @@ class Settings(BaseSettings):
     session_cookie_name: str = "launchpad_session"
     cookie_secure: bool = False
 
+    # Phase 17: access and accounts.
+    # Admins must turn on two-factor sign-in (TOTP) before they can use Launchpad. Engineers may turn it on.
+    require_admin_2fa: bool = True
+    # Wrong 2FA codes allowed before the account's 2FA step locks for mfa_lockout_minutes.
+    mfa_max_attempts: int = 5
+    mfa_lockout_minutes: int = 15
+    # Admins may sign in and use Launchpad only from these networks (comma-separated CIDRs). Empty = anywhere.
+    admin_allowed_cidrs: str = ""
+    # Google Workspace sign-in (OIDC). Off unless both are set. Redirect URI to register in Google Cloud:
+    #   <LAUNCHPAD_PUBLIC_URL>/api/auth/sso/google/callback
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    # Only accounts of these Google Workspace domains may sign in (comma-separated).
+    sso_allowed_domains: str = "8848digital.com"
+
     # Fernet key used to encrypt secrets at rest.
     secrets_encryption_key: str
 
@@ -114,6 +129,18 @@ class Settings(BaseSettings):
     @property
     def monitoring_scrape_ip_list(self) -> list[str]:
         return [ip.strip() for ip in self.monitoring_scrape_ips.split(",") if ip.strip()]
+
+    @property
+    def admin_allowed_cidr_list(self) -> list[str]:
+        return [c.strip() for c in self.admin_allowed_cidrs.split(",") if c.strip()]
+
+    @property
+    def sso_allowed_domain_list(self) -> list[str]:
+        return [d.strip().lower() for d in self.sso_allowed_domains.split(",") if d.strip()]
+
+    @property
+    def google_sso_enabled(self) -> bool:
+        return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
 
     @property
     def cors_origin_list(self) -> list[str]:

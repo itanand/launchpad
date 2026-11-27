@@ -30,16 +30,35 @@ def dummy_verify() -> None:
     verify_password("not-the-password", _DUMMY_HASH)
 
 
-def create_access_token(subject: str, role: str) -> str:
+def create_access_token(subject: str, role: str, sid: str | None = None, expires_minutes: int | None = None) -> str:
+    """Session token. `sid` names the UserSession row; tokens without one are refused (Phase 17)."""
     settings = get_settings()
     now = datetime.now(UTC)
     payload = {
         "sub": subject,
         "role": role,
         "iat": now,
-        "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
+        "exp": now + timedelta(minutes=expires_minutes or settings.access_token_expire_minutes),
+        "typ": "session",
     }
+    if sid:
+        payload["sid"] = sid
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def create_purpose_token(subject: str, purpose: str, minutes: int, **extra) -> str:
+    """Short-lived token for one step of a flow (e.g. the 2FA step after a correct password). Never a session."""
+    settings = get_settings()
+    now = datetime.now(UTC)
+    payload = {"sub": subject, "typ": purpose, "iat": now, "exp": now + timedelta(minutes=minutes), **extra}
+    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def decode_purpose_token(token: str, purpose: str) -> dict | None:
+    payload = decode_access_token(token)
+    if not payload or payload.get("typ") != purpose:
+        return None
+    return payload
 
 
 def decode_access_token(token: str) -> dict | None:

@@ -705,3 +705,34 @@ Manual (one throwaway Tier 1 VM with a v15 install; the phase "Done when"):
    ("waits for ..."), then starts in the window. Approve another as admin with "Run now": it starts at once and the
    audit log shows the override.
 7. Dashboard: the SSL card lists each site with days left.
+
+## Phase 17 — Access and accounts
+
+Automated (`backend/tests/test_phase17_access.py`):
+- [x] TOTP against the RFC 6238 vectors; a used step can't be replayed
+- [x] New user and admin password reset: must change password first, everything else 403 with `X-Account-Setup`,
+      wrong/same password refused, other sessions signed out
+- [x] 2FA login: password then code, the 2FA token isn't a session, replay refused, recovery code works once,
+      lockout after too many wrong codes; secret encrypted and never returned
+- [x] Admins must set up 2FA before anything else and can't turn it off; engineers can; admin reset signs out
+- [x] Admin network allowlist at sign-in and on every request; engineers not limited
+- [x] Sessions: list, sign out one, other devices, everywhere; admin signs a user out; logout ends the session;
+      tokens without a live session refused; disabling a user signs them out
+- [x] Per-client access: unassigned clients, deployments, runs and log streams are 404 and missing from lists;
+      assign and unassign take effect at once; engineers' own clients auto-assigned; name/code uniqueness across all
+      clients; admin-only endpoints; migration 0020 assigns existing engineers to existing clients
+- [x] Google sign-in with a fake Google (signed ID token): success, then-2FA, and refusals (no account, other domain,
+      unverified email, wrong audience, wrong state, turned off)
+
+Manual (the phase "Done when", on the Launchpad host):
+1. In Google Cloud (8848 Digital's Workspace), create an OAuth client (Web application) with redirect URI
+   `https://launchpad.8848digital.com/api/auth/sso/google/callback`; put the ID and secret in `.env` and restart backend.
+2. As admin, create a new engineer with a temporary password and assign one client.
+3. The engineer signs in with **Sign in with Google** (or the password first, which they must change), turns on 2FA,
+   signs out and back in with Google + code. Expect only the assigned client in Clients, Deployments, Runs and
+   Monitoring, and a 404 when opening another client's deployment URL.
+4. Expect in the audit log: `user.created`, `user.client_access_changed`, `auth.login` with method google and mfa true,
+   `user.password_changed` / `user.2fa_enabled`.
+5. Optional: set `ADMIN_ALLOWED_CIDRS` to the office IP and check an admin sign-in from elsewhere is refused.
+
+Record: _not run yet_

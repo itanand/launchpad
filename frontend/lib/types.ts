@@ -8,12 +8,53 @@ export interface User {
   is_active: boolean;
   last_login_at: string | null;
   created_at: string;
+  must_change_password: boolean;
+  totp_enabled: boolean;
+}
+
+/** The signed-in user (Phase 17): what they still have to set up, and which clients they can see. */
+export interface Me extends User {
+  setup_required: "password" | "2fa" | null;
+  two_factor_required: boolean;
+  client_ids: string[] | null;
+  session_ip: string | null;
 }
 
 export interface LoginResponse {
-  user: User;
-  access_token: string;
+  user: User | null;
+  access_token: string | null;
   token_type: string;
+  mfa_required: boolean;
+  mfa_token: string | null;
+}
+
+export interface AuthProviders {
+  google: boolean;
+  password: boolean;
+}
+
+export interface TotpSetup {
+  secret: string;
+  otpauth_uri: string;
+  qr_svg: string;
+}
+
+export interface UserSessionInfo {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  auth_method: string;
+  mfa: boolean;
+  ip_address: string | null;
+  user_agent: string | null;
+  current: boolean;
+}
+
+export interface ClientAccess {
+  user_id: string;
+  all_clients: boolean;
+  client_ids: string[];
 }
 
 export interface Client {

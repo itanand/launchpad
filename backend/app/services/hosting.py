@@ -178,11 +178,12 @@ def server_ready(db: Session, dep: Deployment) -> bool:
                                           Run.status == RunStatus.succeeded).limit(1)) is not None
 
 
-def live_apps(db: Session, **where) -> list[HostingApp]:
+def live_apps(db: Session, every_client: bool = False, **where) -> list[HostingApp]:
     q = select(HostingApp).where(HostingApp.status != "removed")
     for k, v in where.items():
         q = q.where(getattr(HostingApp, k) == v)
-    return list(db.scalars(q))
+    # every_client: domain clash checks must see apps of clients the engineer isn't assigned to (Phase 17).
+    return list(db.scalars(q, execution_options={"skip_client_scope": True} if every_client else {}))
 
 
 def allocate_port(db: Session, server_id, exclude_app_id=None) -> int:
@@ -218,7 +219,7 @@ def validate_app(db: Session, dep: Deployment, data: dict, app: HostingApp | Non
         if data["runtime_version"] not in allowed:
             problems.append(f"{runtime.capitalize()} {data['runtime_version']} isn't offered; pick one of {', '.join(allowed)}")
     taken = {}
-    for other in live_apps(db):
+    for other in live_apps(db, every_client=True):
         if app is not None and other.id == app.id:
             continue
         for d in other.domains or []:
@@ -226,7 +227,8 @@ def validate_app(db: Session, dep: Deployment, data: dict, app: HostingApp | Non
     for d in data["domains"]:
         if d in taken:
             problems.append(f"{d} is already used by the app {taken[d]}")
-    frappe_sites = set(db.scalars(select(Deployment.site_name).where(Deployment.kind != KIND)))
+    frappe_sites = set(db.scalars(select(Deployment.site_name).where(Deployment.kind != KIND),
+                                  execution_options={"skip_client_scope": True}))
     for d in data["domains"]:
         if d in frappe_sites:
             problems.append(f"{d} is a Frappe site managed by Launchpad")

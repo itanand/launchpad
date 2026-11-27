@@ -135,7 +135,7 @@ resuming from the failed step.
 | 14 Field sign-off | runbook and record in docs/test-plan.md | n/a | not started: needs throwaway VMs, accounts, S3, SMTP and Slack |
 | 15 Site migration | done | yes, 2026-11-25 (d1807c9) | to do |
 | 16 Day-2 operations | done | yes, 2026-11-25 (d1807c9) | to do |
-| 17 Access and accounts | not started | | |
+| 17 Access and accounts | done 2026-11-27 (D31) | no | to do: Google OAuth client, new engineer with SSO + 2FA |
 | 18 App hosting | done | yes, 2026-11-23 | to do |
 | 19 Security | done (npm and GitHub advisories, Frappe patches via Phase 16: still to do) | yes, 2026-11-23 | to do |
 | 20 Shield: security centre, exposure scans, DevSecOps | planned 2026-11-27 (decisions in D30) | | |
@@ -441,12 +441,15 @@ backup and a working rollback), and a second bench runs next to the first.
 
 Goal: make Launchpad ready for the whole team. Users page exists (admin creates, edits, disables).
 
-- [ ] Users change their own password; forced change on first login.
-- [ ] Two-factor authentication (TOTP) for everyone, required for admins.
-- [ ] Single sign-on (provider to be decided and recorded in docs/decisions.md).
-- [ ] IP allowlist for admin sign-ins (moved here from Phase 20A, see D30).
-- [ ] Per-client access: engineers see only the clients they're assigned to.
-- [ ] Session list and "sign out everywhere".
+- [x] Users change their own password; forced change on first login.
+- [x] Two-factor authentication (TOTP) for everyone, required for admins.
+- [x] Single sign-on: Google Workspace, only for users an admin created (decided 2026-11-27, D31).
+- [x] IP allowlist for admin sign-ins (moved here from Phase 20A, see D30).
+- [x] Per-client access: engineers see only the clients they're assigned to.
+- [x] Session list and "sign out everywhere".
+
+(Built 2026-11-27 and unit-tested with a fake Google, see docs/decisions.md D31. Not deployed yet; the "Done when"
+needs a Google OAuth client in 8848 Digital's Workspace. See docs/test-plan.md.)
 
 **Done when:** a new engineer signs in with SSO and 2FA, sees only their assigned clients, and every
 access change shows in the audit log.

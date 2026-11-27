@@ -137,10 +137,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="grid size-8 place-items-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15">
             {initials(user.full_name)}
           </div>
-          <div className="min-w-0 flex-1">
+          <Link href="/account" onClick={() => setOpen(false)} className="min-w-0 flex-1 rounded hover:text-white" title="Your account: password, two-factor sign-in, sessions">
             <div className="truncate text-[13px] font-medium text-white">{user.full_name}</div>
-            <div className="truncate text-xs text-slate-500 capitalize">{user.role}</div>
-          </div>
+            <div className="truncate text-xs text-slate-500 capitalize">{user.role}{user.totp_enabled ? " · 2FA on" : ""}</div>
+          </Link>
           <button onClick={logout} title="Sign out" className="rounded-md p-1.5 text-slate-500 hover:bg-white/10 hover:text-white">
             <LogOut className="size-4" />
           </button>

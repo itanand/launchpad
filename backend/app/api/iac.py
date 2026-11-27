@@ -287,6 +287,7 @@ def run_events(run_id: uuid.UUID, poll: float = 1.0, max_seconds: float = 2 * 36
 
 
 @router.get("/infra/runs/{run_id}/stream")
-def stream(run_id: uuid.UUID, _: CurrentUser):
+def stream(run_id: uuid.UUID, _: CurrentUser, db: DbSession):
+    _run(db, run_id)  # 404 unless the run belongs to one of the user's clients
     return StreamingResponse(run_events(run_id), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

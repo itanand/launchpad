@@ -101,6 +101,8 @@ def test_resume_on_production_needs_admin(client, db, admin, engineer, runner): 
     plan = client.post(f"/api/deployments/{dep['id']}/plan", headers=ah).json()
     runner.fail_in = "redis"
     ex = client.post(f"/api/runs/{plan['id']}/approve", headers=ah).json()
+    # The engineer is assigned to the client (Phase 17), so the refusal is about production, not access.
+    client.put(f"/api/users/{engineer.id}/clients", json={"client_ids": [dep["client_id"]]}, headers=ah)
     eh = auth_headers(client, engineer.email)
     runner.fail_in = None
     resp = client.post(f"/api/runs/{ex['id']}/resume", json={}, headers=eh)

@@ -330,7 +330,9 @@ def run_events(run_id: uuid.UUID, poll: float = 1.0, max_seconds: float = 3 * 36
 
 
 @router.get("/runs/{run_id}/stream")
-def stream_run(run_id: uuid.UUID, _: CurrentUser):
+def stream_run(run_id: uuid.UUID, _: CurrentUser, db: DbSession):
+    if db.get(Run, run_id) is None:  # the request's session is limited to the user's clients
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Run not found")
     return StreamingResponse(
         run_events(run_id), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

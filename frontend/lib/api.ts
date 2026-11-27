@@ -46,6 +46,11 @@ import type {
   SshKey,
   User,
   UserRole,
+  Me,
+  AuthProviders,
+  TotpSetup,
+  UserSessionInfo,
+  ClientAccess,
   ValidationResult,
   AppInput,
   HostedApp,
@@ -106,8 +111,23 @@ const json = (method: string, data: unknown): RequestInit => ({ method, body: JS
 
 export const auth = {
   login: (email: string, password: string) => api<LoginResponse>("/auth/login", json("POST", { email, password })),
+  // mfaToken is omitted after Google sign-in: the backend reads it from an httpOnly cookie.
+  secondFactor: (code: string, mfaToken?: string | null) =>
+    api<LoginResponse>("/auth/login/2fa", json("POST", { code, mfa_token: mfaToken ?? null })),
+  providers: () => api<AuthProviders>("/auth/providers"),
+  googleStartUrl: (next?: string | null) => `/api/auth/sso/google/start${next ? `?next=${encodeURIComponent(next)}` : ""}`,
   logout: () => api<void>("/auth/logout", { method: "POST" }),
-  me: () => api<User>("/auth/me"),
+  me: () => api<Me>("/auth/me"),
+  changePassword: (current_password: string, new_password: string) =>
+    api<void>("/auth/password", json("POST", { current_password, new_password })),
+  totpSetup: () => api<TotpSetup>("/auth/2fa/setup", { method: "POST" }),
+  totpEnable: (code: string) => api<{ recovery_codes: string[] }>("/auth/2fa/enable", json("POST", { code })),
+  totpDisable: (password: string, code: string) => api<void>("/auth/2fa/disable", json("POST", { password, code })),
+  recoveryCodes: (code: string) => api<{ recovery_codes: string[] }>("/auth/2fa/recovery-codes", json("POST", { code })),
+  sessions: () => api<UserSessionInfo[]>("/auth/sessions"),
+  revokeSession: (id: string) => api<void>(`/auth/sessions/${id}`, { method: "DELETE" }),
+  revokeAll: (includeCurrent: boolean) =>
+    api<{ signed_out: number }>("/auth/sessions/revoke-all", json("POST", { include_current: includeCurrent })),
 };
 
 export const clientsApi = {
@@ -184,8 +204,14 @@ export const usersApi = {
   list: () => api<User[]>("/users"),
   create: (data: { email: string; full_name: string; password: string; role: UserRole }) =>
     api<User>("/users", json("POST", data)),
-  update: (id: string, data: Partial<{ full_name: string; role: UserRole; is_active: boolean; password: string }>) =>
+  update: (id: string, data: Partial<{ full_name: string; role: UserRole; is_active: boolean; password: string; must_change_password: boolean }>) =>
     api<User>(`/users/${id}`, json("PATCH", data)),
+  resetTwoFactor: (id: string) => api<User>(`/users/${id}/reset-2fa`, { method: "POST" }),
+  sessions: (id: string) => api<UserSessionInfo[]>(`/users/${id}/sessions`),
+  revokeSessions: (id: string) => api<{ signed_out: number }>(`/users/${id}/sessions/revoke-all`, { method: "POST" }),
+  clientAccess: (id: string) => api<ClientAccess>(`/users/${id}/clients`),
+  setClientAccess: (id: string, clientIds: string[]) =>
+    api<ClientAccess>(`/users/${id}/clients`, json("PUT", { client_ids: clientIds })),
 };
 
 export const auditApi = {

@@ -13,6 +13,8 @@ os.environ["SECRETS_ENCRYPTION_KEY"] = "Jj6m6x6Hk3o0bJz3m6vN9o3pZ0bq0hY9d1Pq3c9K
 os.environ["APP_ENV"] = "test"
 os.environ["FIRST_ADMIN_EMAIL"] = ""
 os.environ["FIRST_ADMIN_PASSWORD"] = ""
+# Most tests sign admins in without 2FA; the Phase 17 tests turn the requirement on explicitly.
+os.environ["REQUIRE_ADMIN_2FA"] = "false"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402

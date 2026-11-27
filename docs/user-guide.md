@@ -49,6 +49,27 @@ Roles:
 6. Sign out, then sign in as the engineer.
    - **Expect:** no Users, Settings or Audit log in the sidebar. Opening `/users` directly says "Admins only".
 
+### 1a. Your account, two-factor sign-in and client access (Phase 17)
+
+1. **First sign-in of a new user:** they sign in with the temporary password and land on **Your account**, which asks
+   them to choose their own password. Nothing else opens until they do.
+2. **Admins must turn on two-factor sign-in.** On **Your account**, click **Set up two-factor sign-in**, scan the QR
+   code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password), type the 6-digit code and
+   click **Turn on**. **Save the ten recovery codes** shown once: each signs you in one time if you lose your phone.
+   Engineers can turn it on the same way (recommended).
+3. **Signing in with 2FA:** after the password (or Google), enter the code from the app. Five wrong codes lock the step
+   for 15 minutes.
+4. **Sign in with Google:** when an admin has set it up, the login page shows **Sign in with Google**. Use your
+   company account. It works only for users that already exist in Launchpad.
+5. **Where you're signed in:** **Your account** lists your sessions (device, IP, when). **Sign out** one, **Sign out
+   other devices**, or **Sign out everywhere**. Changing your password signs out your other devices.
+6. **Admins, on the Users page:**
+   - **Clients**: tick the clients an engineer may see, then **Save access**. Engineers see only those, plus clients
+     they create. Admins always see every client.
+   - **Reset password**: they're signed out and must choose a new one at next sign-in.
+   - **Reset 2FA** (lost phone) and **Sign out** (every device).
+   - Every change appears in the **Audit log**.
+
 ---
 
 ## 2. Create a client

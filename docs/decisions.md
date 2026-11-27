@@ -920,3 +920,46 @@ Proposed by Claude, not objected to:
   (authorisation recorded); arbitrary IPs refused. Scanning hosts you don't own can breach provider terms and law.
 - **Pinned tools:** scanners (nmap, gitleaks, semgrep, bandit, osv-scanner, trivy, hadolint, syft, ZAP) come from a
   pinned scanner image; versions recorded, never installed at runtime.
+
+### D31. Access and accounts (Phase 17, 2026-11-27)
+
+Decided with the user (2026-11-27):
+- **Single sign-on: Google Workspace** (OpenID Connect, authorization code flow with PKCE, state and nonce in a
+  10-minute signed cookie). Only verified accounts of `SSO_ALLOWED_DOMAINS` (default `8848digital.com`; Google's `hd`
+  claim and the email domain must both match). Turned on by `GOOGLE_OAUTH_CLIENT_ID` + `GOOGLE_OAUTH_CLIENT_SECRET`;
+  redirect URI `<LAUNCHPAD_PUBLIC_URL>/api/auth/sso/google/callback`.
+- **No self-sign-up through Google:** SSO only works for users an admin already created (matched by email, case
+  ignored). Unknown or disabled accounts are refused and audited (`auth.sso_failed`).
+- **Admin sign-in IP allowlist** (moved here from Phase 20A): `ADMIN_ALLOWED_CIDRS`, empty = anywhere. Checked at
+  sign-in (password and Google) and on every admin request; engineers aren't limited. The client IP is uvicorn's,
+  resolved from `X-Forwarded-For` of trusted proxies (`FORWARDED_ALLOW_IPS`).
+
+As built:
+- **Forced password change:** users created by an admin, and users whose password an admin resets, get
+  `must_change_password`; until they change it, every API call except `/auth/me`, `/auth/logout`, `/auth/password`,
+  `/auth/2fa/*` and `/auth/sessions*` returns 403 with header `X-Account-Setup: password`, and the UI sends them to
+  **Your account**. Changing the password signs out the user's other sessions.
+- **Two-factor sign-in (TOTP):** RFC 6238 (SHA-1, 6 digits, 30 s, plus or minus one step), implemented in
+  `services/totp.py` and tested against the RFC vectors. The secret is Fernet-encrypted like other secrets and shown
+  once (QR code via `segno`, plus the key for manual entry). A used step can't be replayed. Ten one-time recovery codes,
+  stored as SHA-256 hashes. 5 wrong codes lock the 2FA step for 15 minutes (`MFA_MAX_ATTEMPTS`,
+  `MFA_LOCKOUT_MINUTES`). Optional for engineers, **required for admins** (`REQUIRE_ADMIN_2FA=true`): an admin without
+  it gets the same setup-only gate (`X-Account-Setup: 2fa`) and can't turn it off. Google sign-in replaces the password
+  step only; users with 2FA still enter a code. Admins can reset a user's 2FA (lost phone), which signs them out.
+- **Sessions:** every sign-in creates a `user_sessions` row; the JWT carries its id (`sid`) and a token without a live
+  session is refused, so logout, "sign out everywhere", disabling a user, a password reset and a 2FA reset take effect
+  on the next request. Users see and end their own sessions; admins can sign a user out everywhere. Tokens issued
+  before Phase 17 have no `sid`: **everyone signs in again once after the upgrade.**
+- **Per-client access:** table `user_client_access`. Engineers see only assigned clients plus clients they create
+  (auto-assigned). Enforced once, in `app/core/scope.py`: for an engineer's request, every ORM SELECT on the request's
+  session gets `with_loader_criteria` for each client-owned table (directly, or through deployment, server, site,
+  incident, run, app, stack or project), so other clients' records are 404 and missing from lists, dashboards and
+  reports. Global alert and integration defaults (no client) stay visible. Cross-client uniqueness checks (client name
+  and code, hosting domains, Frappe site names) opt out per query with `skip_client_scope`. The live log streams
+  check access with the scoped session before streaming. Admins, workers and agents have no scope.
+- **Upgrade keeps access:** migration 0020 assigns every existing engineer to every existing client; admins then
+  narrow it on the Users page.
+- **Audit:** sign-ins record the method and whether 2FA was used; new actions `auth.2fa_failed`, `auth.2fa_locked`,
+  `auth.sso_failed`, `auth.blocked_network`, `auth.recovery_code_used`, `user.password_changed`, `user.2fa_enabled`,
+  `user.2fa_disabled`, `user.2fa_reset`, `user.recovery_codes_regenerated`, `session.revoked`, `session.revoked_all`,
+  `user.client_access_changed` (with client names added and removed).
