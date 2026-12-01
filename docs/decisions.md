@@ -1038,3 +1038,37 @@ Builds on D30 (decided with the user). As built:
   `report.downloaded`.
 - **Not yet:** a full-range scan holds one of the worker's two slots for up to an hour (a separate queue would fix
   it if it bites); pull requests without previews aren't checked.
+
+### D33. Client portal and self-service site launch (Phase 21, planned 2026-12-01)
+
+Requested by the user: after 8848 Digital sets up a client's servers, a "Client admin" should be able to create
+websites from Launchpad itself and see a small dashboard; site launch should be as easy as possible.
+
+Proposed by Claude, **to confirm with the user**:
+- **Standing approval (rule change).** "Never execute against servers without an explicit recorded approval"
+  stays, but an admin's recorded approval of a bench's **launch policy** (allowed apps, site quota, domains, disk
+  headroom) counts as the approval for site launches that fit it. Each launch records the policy approval it ran
+  under. Launches outside the policy, and every other change, need normal engineer/admin approval.
+  Alternative: each launch waits for an engineer to approve (slower; requesting is still self-service).
+- **Scope:** only "add a site" (Phase 16 `day2` role, `site_add`) plus SSL. Delete, restore, update and app
+  removal stay with the team; the client requests them from the portal.
+- **Domains:** a wildcard subdomain per launch-ready bench (parent domain: the client's own, or one owned by
+  8848 Digital?) and custom domains verified by a DNS check before SSL is requested.
+- **Roles:** `client_admin` (launch, backups, dashboard) and `client_viewer` (dashboard only), each tied to one
+  client. Client users never see servers, IPs, keys, inventories or raw logs.
+- **No billing** in this phase; quotas are set by the admin.
+
+### D34. Kubernetes tier (Phase 22, planned 2026-12-01)
+
+Requested by the user: bring Kubernetes into the platform.
+
+Proposed by Claude, **to confirm with the user**:
+- **Cluster types:** managed (EKS, AKS, GKE through Phase 13 Terraform) and k3s on VMs (Ansible) for Contabo, bare
+  metal and small clients. Client workloads always run in the client's own cluster, never Launchpad's.
+- **Chart:** the official `frappe/helm` ERPNext chart and frappe_docker images, pinned; values generated from records.
+- **Database:** MariaDB outside the cluster at first (dedicated DB server or managed MariaDB); an in-cluster
+  operator can come later. Backups, Shield and monitoring keep working as they do today.
+- **Images:** built per client app set, scanned (Phase 20D), stored in the client's registry.
+- **When to recommend it:** above thresholds to be agreed before the sizing change (for example many sites per
+  client, or load beyond a Tier 3 with two app servers).
+- **Order:** Phase 21 first on VM benches (quickest value), then Phase 22, which reuses the portal's launch flow.

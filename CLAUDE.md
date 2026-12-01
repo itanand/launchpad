@@ -139,6 +139,8 @@ resuming from the failed step.
 | 18 App hosting | done | yes, 2026-11-23 | to do |
 | 19 Security | done (npm and GitHub advisories, Frappe patches via Phase 16: still to do) | yes, 2026-11-23 | to do |
 | 20 Shield: security centre, exposure scans, DevSecOps | done 2026-11-27 (D30, D32; PR checks without previews: not yet) | no | to do: exposed test VM, planted-secret repo |
+| 21 Client portal: self-service site launch | planned 2026-12-01 (D33, open points to confirm) | no | to do |
+| 22 Kubernetes tier | planned 2026-12-01 (D34, open points to confirm) | no | to do |
 
 Phases 15 and 16 are on branch `feat/phase-14-16` (from `vercel-clone`), not merged yet.
 
@@ -634,6 +636,101 @@ location is flagged; a port scan of a deliberately exposed test VM lists the ope
 critical, the fix closes them and a re-scan passes; a scan of an IP outside every client's scope is refused; a
 test repo with a planted secret and a vulnerable dependency shows both as critical in the deploy checks, and
 they clear after the fix; and all of it shows in the Shield overview and the client's security report.
+
+## Phase 21 — Client portal: self-service site launch (added 2026-12-01, on request)
+
+Goal: once 8848 Digital has set up a client's servers, the client's own admin can launch a new Frappe
+website from Launchpad in a few clicks, without an engineer, and sees a small dashboard of their sites.
+Builds on Phase 16's "add a site to an existing bench" flow (`day2` role, `site_add`); nothing runs on
+servers that isn't a tested role. Design in docs/decisions.md D33 (open points marked there).
+
+### 21A — Client admin role and portal
+- [ ] New role `client_admin`, tied to exactly one client. An admin (or the client's assigned engineer)
+      invites them; 2FA required; Google SSO optional (Phase 17).
+- [ ] Separate portal at `/portal`: no servers, IPs, keys, inventories, runs, raw logs or other clients.
+      Every API route checks the client scope server-side; tenant-isolation tests for every portal endpoint.
+- [ ] Client admins can invite read-only `client_viewer` users for their own client.
+
+### 21B — Launch-ready benches (set up by 8848 Digital)
+- [ ] An admin marks a verified bench as **launch-ready** for a client, with a **launch policy**: allowed
+      apps (from the bench's installed apps), maximum number of sites, required disk headroom, allowed
+      domains (a wildcard subdomain and/or custom domains), default backup schedule.
+- [ ] The admin's approval of the launch policy is recorded like any approval (user and timestamp). Launches
+      that fit the policy run under it; anything outside it goes to an engineer for normal approval.
+- [ ] Production benches: only an admin can set or change their launch policy.
+- [ ] Wildcard DNS record and wildcard certificate per launch-ready bench (Ansible role, set up by an engineer).
+
+### 21C — "Launch website" (client admin)
+- [ ] Three-step form: site address (subdomain from a dropdown, or a custom domain), apps (checkboxes
+      limited to the policy), first user (name and email). Optional: company, country, currency and
+      timezone to pre-fill the Frappe setup wizard.
+- [ ] Checks before anything runs, with plain-language errors: name free, quota left, enough disk, custom
+      domain's DNS points to the bench (CNAME/A check, with copy-paste instructions).
+- [ ] Runs the Phase 16 site-add flow: validate -> plan -> approval (the launch policy) -> execute -> verify ->
+      SSL. Engineers see the usual masked logs; the client sees a simple progress bar (Preparing, Creating
+      database, Installing apps, Securing with SSL, Ready).
+- [ ] The first user gets a set-password email from the new site; no password is shown in Launchpad.
+- [ ] On failure the client sees "Our team has been notified"; an incident is raised for the assigned
+      engineer with the failed step, who fixes and resumes it (Phase 5).
+- [ ] Every launch audited (`portal.site_launch_requested`, `_started`, `_completed`, `_failed`).
+
+### 21D — Client dashboard
+- [ ] Sites list: status (up/down), URL, apps and versions, SSL expiry, last successful backup, disk used,
+      active users, 30-day uptime. Data from Phase 10 monitoring.
+- [ ] Quotas: sites used vs allowed, storage used.
+- [ ] Self-service actions, each audited: open site, backup now, download the latest backup (time-limited
+      link), request an app (goes to an engineer).
+- [ ] Monthly and security reports (Phases 12 and 20, customer copies) downloadable from the portal.
+- [ ] Not in the portal: delete site, restore, updates. The client requests them from the team (D33).
+
+**Done when:** on a test Tier 1 bench marked launch-ready, a client admin who can't see any server details
+launches two sites (one subdomain, one custom domain) with SSL in under 10 minutes each without an engineer;
+a launch over quota or with an app outside the policy is refused with a clear message; a deliberately failed
+launch raises an incident that an engineer resumes; the dashboard shows correct status, backup and SSL data;
+and a client admin of client A gets 403 for every portal call about client B.
+
+## Phase 22 — Kubernetes tier (added 2026-12-01, on request)
+
+Goal: add Kubernetes as a deployment target next to Tiers 1-3, for clients who need autoscaling, many sites
+or high availability. Same rules: tested, pinned components only, plan -> recorded approval -> apply, nothing
+ad hoc. Design in docs/decisions.md D34 (open points marked there).
+
+### 22A — Clusters
+- [ ] Cluster record per client: managed (EKS, AKS, GKE through Phase 13 Terraform modules) or k3s on the
+      client's VMs (Ansible role `k3s`, for Contabo, bare metal and small clients).
+- [ ] Kubeconfig stored encrypted, never shown; a per-client service account with least privilege.
+- [ ] Cluster add-ons as pinned Helm releases: ingress-nginx, cert-manager, metrics-server, a ReadWriteMany
+      storage class (EFS, Azure Files, Filestore, or NFS/Longhorn on k3s). Versions in `ansible/versions.yml`.
+- [ ] Cluster preflight: API reachable, Kubernetes version supported, node resources vs tier minimums, RWX
+      storage class present, ingress has a public IP, DNS.
+
+### 22B — Frappe on Kubernetes
+- [ ] Images: one image per client app set (frappe_docker layered build from an apps list), scanned with the
+      Phase 20D checks, pushed to the client's own registry; tags pinned per deploy.
+- [ ] Deploy with the official `frappe/helm` ERPNext chart (pinned), values generated from the deployment
+      record, never free-form: gunicorn, workers (short/long/default), scheduler, socketio, Redis.
+- [ ] MariaDB outside the cluster by default: a Tier 2-style DB server or managed MariaDB (D34).
+- [ ] Plan = `helm diff upgrade` -> recorded approval -> `helm upgrade --atomic` with live masked logs.
+      Rollback = `helm rollback` to the last good revision.
+- [ ] Sites created by a Kubernetes Job, so Phase 21's "Launch website" also works on Kubernetes benches.
+- [ ] Autoscaling: HPA for gunicorn and workers (min/max per deployment); pod disruption budgets.
+- [ ] Backups as a CronJob to the client's S3 (Phase 5 settings); restore test as a Job.
+
+### 22C — Operations on Kubernetes
+- [ ] Monitoring: Phase 10 agent as a DaemonSet plus kube-state metrics; pod restarts, pending pods, HPA at
+      max and PVC usage raise incidents. Frappe probe runs as a Job.
+- [ ] Day-2 (Phase 16): app add/update and minor updates = new image -> migrate Job -> rolling update, with
+      a backup first and automatic rollback.
+- [ ] Shield (Phase 20): cluster checks (RBAC, public services, privileged pods, network policies, image
+      vulnerabilities), fixes through Helm values.
+- [ ] Sizing (Phase 7) recommends Kubernetes above agreed thresholds; cost comparison (Phase 8) includes
+      managed control-plane and node pool prices.
+- [ ] Migration (Phase 15): move a site from a VM bench onto a Kubernetes bench.
+
+**Done when:** in a throwaway account, a k3s cluster and one managed cluster are created; ERPNext is deployed
+with the Helm chart from the UI after a recorded approval; two sites are launched (one from the client portal);
+a load test scales gunicorn up and back down; an update rolls out without downtime and a failed one rolls back;
+a backup and restore test pass; monitoring shows the cluster; and destroying the stack removes everything.
 
 ---
 
