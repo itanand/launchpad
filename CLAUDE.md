@@ -139,7 +139,7 @@ resuming from the failed step.
 | 18 App hosting | done | yes, 2026-11-23 | to do |
 | 19 Security | done (npm and GitHub advisories, Frappe patches via Phase 16: still to do) | yes, 2026-11-23 | to do |
 | 20 Shield: security centre, exposure scans, DevSecOps | done 2026-11-27 (D30, D32; PR checks without previews: not yet) | no | to do: exposed test VM, planted-secret repo |
-| 21 Client portal: self-service site launch | done 2026-12-01 (D33) | yes, 2026-12-01 | to do: test VM, wildcard DNS, SMTP |
+| 21 Client portal: self-service site launch | done 2026-12-01 (D33) | no (deploy pending: SSH to the host blocked) | to do: test VM, wildcard DNS, SMTP |
 | 22 Kubernetes tier | planned 2026-12-01 (D34, open points to confirm) | no | to do |
 
 Phases 15 and 16 are on branch `feat/phase-14-16` (from `vercel-clone`), not merged yet.
