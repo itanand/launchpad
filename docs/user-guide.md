@@ -342,6 +342,36 @@ Everything security-related is under **Shield** in the sidebar.
 
 ---
 
+## 15f. Client portal: the client launches their own websites (Phase 21)
+
+After you've installed a client's bench, the client's own admin can launch Frappe websites on it from Launchpad,
+without an engineer.
+
+**Set it up (engineer; an admin on production):**
+1. On the client's page, **Client portal accounts → Add**: name, email, first password, role **Portal admin** (can
+   launch, add apps, delete launched sites, back up) or **Viewer** (dashboard only). Share the password safely; they
+   change it at first sign-in, and portal admins must turn on two-factor sign-in.
+2. Ask the client (or do it in their DNS) for a **wildcard record**: `*.sites.clientdomain.com` → the bench's public
+   IP. A name under it works at once, without a DNS change per site.
+3. On the deployment page, **Client portal**: the name the client sees, the parent domain(s) (`sites.clientdomain.com`),
+   which bench apps they may pick, the most sites they may add, the free disk to keep, and whether custom domains,
+   adding apps and deleting sites are allowed. On production: changes wait for the client's maintenance window unless
+   you turn on **Run any time** (admin). **Approve launch policy** records you as the approver. Every change is a new
+   approval. If you're disabled later (or demoted, on production), launches stop until someone approves again.
+
+**What the client does:** signs in at the same address and lands on **Your websites**: each site's status, 30-day
+uptime, SSL days left, last backup, users and storage. **Launch a website** is three steps (address, apps, first user).
+It's usually ready in 5-10 minutes. The first user gets an email (from the alert SMTP settings) with a link to choose
+their password. On launched sites they can **Add app**, **Delete** (type the address; a backup is taken first and the
+folder is kept on the server in `lp-deleted-sites`) and **Back up now** on any site. The monthly and security reports
+are downloadable. They never see servers, IPs (except where to point a custom domain), keys, runs or logs.
+
+**When something fails:** the client sees "Our team has been notified". An incident opens (rule "Client portal request
+failed"). On the deployment's **Client portal** card, open the plan or run, fix the cause, then **Retry** (same policy
+approval) or **Close**. Closing or a successful retry resolves the incident.
+
+---
+
 ## 15b. App hosting (Vercel-style)
 
 For a client's web apps that aren't Frappe: static sites, React, Next.js, Node.js or Python APIs, or anything

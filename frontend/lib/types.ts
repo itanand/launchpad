@@ -1,4 +1,7 @@
-export type UserRole = "admin" | "engineer";
+export type UserRole = "admin" | "engineer" | "client_admin" | "client_viewer";
+
+/** Phase 21: client portal accounts belong to one client and use only /portal. */
+export const isClientRole = (role: UserRole) => role === "client_admin" || role === "client_viewer";
 
 export interface User {
   id: string;
@@ -10,6 +13,7 @@ export interface User {
   created_at: string;
   must_change_password: boolean;
   totp_enabled: boolean;
+  client_id?: string | null;
 }
 
 /** The signed-in user (Phase 17): what they still have to set up, and which clients they can see. */
@@ -17,6 +21,7 @@ export interface Me extends User {
   setup_required: "password" | "2fa" | null;
   two_factor_required: boolean;
   client_ids: string[] | null;
+  client_name?: string | null;
   session_ip: string | null;
   // Phase 20A: the corner badge
   session_place: string | null;

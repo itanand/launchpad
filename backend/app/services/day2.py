@@ -46,6 +46,8 @@ OPS = {
     "app_remove": "Remove an app",
     "site_add": "Add a site to the bench",
     "update": "Minor update (bench update)",
+    "site_delete": "Delete a site",  # Phase 21: backup first, then bench drop-site; the folder is kept
+    "backup": "Back up a site now",  # Phase 21: the backup step only
 }
 PLAN_STEPS = ["Read the bench, its apps and what would change (read-only)"]
 STEPS = ["Backup first (databases and files) and record app commits", "Apply the change", "Migrate and rebuild",
@@ -57,6 +59,9 @@ BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 REPO_URL = re.compile(r"^(https://[^\s/]+/\S+|git@[^\s:]+:\S+)$")
 SITE = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 PROTECTED = {"frappe"}
+EMAIL = re.compile(r"^[^@\s]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$")
+NAME_PART = re.compile(r"^[^<>{}\\\"\n\r\t]{0,80}$")
+TIME_ZONE = re.compile(r"^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$")
 
 
 class Day2Error(Exception):
@@ -92,6 +97,8 @@ def clean_params(dep: Deployment, op: str, raw: dict) -> dict:
     site = (raw.get("site") or dep.site_name).strip().lower()
     if op != "site_add" and site not in sites(dep):
         raise Day2Error(f"{site} isn't a site of this bench")
+    if op == "site_delete" and site == dep.site_name:
+        raise Day2Error(f"{site} is the bench's first site and can't be deleted here")
     params: dict = {"op": op, "site": site}
     if op in ("app_install", "app_update", "app_remove"):
         app = (raw.get("app") or "").strip().lower()
@@ -132,7 +139,41 @@ def clean_params(dep: Deployment, op: str, raw: dict) -> dict:
             raise Day2Error(f"Not on this bench: {', '.join(missing)}. Install them on the bench first")
         order = deploy.ordered_apps([{"name": a} for a in apps])
         params.update(site=new, site_name=new, apps=[a["name"] for a in order], ssl=bool(raw.get("ssl", dep.ssl_enabled)))
+        if raw.get("first_user"):
+            params["first_user"] = clean_first_user(raw["first_user"])
     return params
+
+
+def clean_first_user(raw: dict) -> dict:
+    """The first user of a site launched from the client portal (Phase 21)."""
+    email = str(raw.get("email") or "").strip().lower()
+    if not EMAIL.match(email):
+        raise Day2Error("Enter the first user's email address")
+    out = {"email": email}
+    for k in ("first_name", "last_name"):
+        v = str(raw.get(k) or "").strip()
+        if not NAME_PART.match(v):
+            raise Day2Error("Names can't contain < > { } quotes or line breaks")
+        out[k] = v
+    if not out["first_name"]:
+        raise Day2Error("Enter the first user's first name")
+    tz = str(raw.get("time_zone") or "").strip()
+    if tz:
+        from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+        try:
+            if not TIME_ZONE.match(tz):
+                raise ValueError
+            ZoneInfo(tz)
+        except (ValueError, KeyError, OSError):
+            raise Day2Error(f"{tz} isn't a time zone (e.g. Asia/Kolkata)") from None
+        out["time_zone"] = tz
+    country = str(raw.get("country") or "").strip()
+    if country:
+        if not NAME_PART.match(country) or len(country) > 60:
+            raise Day2Error("Enter the country's name, e.g. India")
+        out["country"] = country
+    return out
 
 
 # --------------------------------------------------------------------------- plan
@@ -199,7 +240,7 @@ def evaluate_plan(dep: Deployment, params: dict, rep: dict, resolver: Callable[[
     changes: list[dict] = []
     blockers: list[str] = []
     notices: list[str] = []
-    if facts.get("error") and op != "site_add":
+    if facts.get("error") and op not in ("site_add", "site_delete"):
         blockers.append(f"The site doesn't open: {facts['error']}")
     if op == "app_install":
         app = params["app"]
@@ -255,6 +296,19 @@ def evaluate_plan(dep: Deployment, params: dict, rep: dict, resolver: Callable[[
                                                                  + (" (Let's Encrypt needs it)" if params.get("ssl") else ""))
         elif web and not set(resolved) & set(web):
             (blockers if params.get("ssl") else notices).append(f"{params['site']} resolves to {', '.join(resolved)}, not {', '.join(web)}")
+    elif op == "site_delete":
+        if facts and not facts.get("site_exists", True):
+            blockers.append(f"{params['site']} isn't on the bench any more")
+        else:
+            changes.append({"what": f"Back up {params['site']} with its files, then delete it: its database is dropped and "
+                                    "its folder is moved to lp-deleted-sites on the server (kept until an engineer removes it)"})
+            changes.append({"what": "nginx without the site; its certificate removed"})
+            notices.append("Users of this site lose access to it. The other sites of the bench aren't changed")
+    elif op == "backup":
+        if facts and not facts.get("site_exists", True):
+            blockers.append(f"{params['site']} isn't on the bench")
+        else:
+            changes.append({"what": f"Back up {params['site']} (database and files) into the site's private/backups"})
     elif op == "update":
         for name, r in sorted(remotes.items()):
             if r.get("error"):
@@ -274,7 +328,7 @@ def evaluate_plan(dep: Deployment, params: dict, rep: dict, resolver: Callable[[
     return {"op": op, "label": OPS[op], "changes": changes, "blockers": blockers, "notices": notices,
             "bench_apps": [{"app": k, "version": v.get("version"), "branch": v.get("branch"), "commit": (v.get("commit") or "")[:10]}
                            for k, v in bench_apps.items()],
-            "summary": {"changes": len(changes), "blockers": len(blockers)}}
+            "summary": {"changes": len(changes), "blockers": len(blockers)}, "disk_free_bytes": free or None}
 
 
 def _resolve(host: str) -> list[str]:
@@ -340,6 +394,7 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
     dep = run.deployment
     params = dict(run.params or {})
     masker = Masker()
+    first_key: str | None = None
     plan_report: dict = {}
     result: dict = {}
     try:
@@ -368,6 +423,11 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
                 admin_pw = pysecrets.token_urlsafe(24)
                 masker.add(admin_pw)
                 extravars["lp_new_site_admin_password"] = admin_pw
+                if params.get("first_user"):
+                    # Phase 21: the key of the first user's set-password link. Emailed to them, never stored.
+                    first_key = pysecrets.token_urlsafe(32)
+                    masker.add(first_key)
+                    extravars["lp_first_user_key"] = first_key
         db.commit()
         log = StepLog(db, run, masker, {} if is_plan else STEP_OF)
         failed_at: list[RunStep] = []
@@ -431,9 +491,17 @@ def execute(db: Session, run: Run, runner: Callable[..., ansible_run.PlaybookOut
             if params["op"] == "site_add" and not bad:
                 secrets.store(db, client_id=dep.client_id, deployment_id=dep.id, kind=SecretKind.admin_password,
                               name=site_admin_secret_name(params["site"]), value=extravars["lp_new_site_admin_password"], actor=None)
+            for k in ("first_user", "deleted_to"):
+                if result.get(k):
+                    run.result = {**run.result, k: result[k]}
     except Exception as exc:  # noqa: BLE001 — any failure must end the run cleanly
         _finish(db, run, False, masker(str(exc)) or exc.__class__.__name__)
     db.commit()
+    if params.get("portal_request_id"):
+        # Phase 21: a client portal request moves on (approval by its launch policy, or the outcome).
+        from app.services import portal  # noqa: PLC0415
+
+        portal.after_run(db, run, first_user_key=first_key)
     return run
 
 
@@ -446,6 +514,19 @@ def _record(db: Session, dep: Deployment, params: dict, run: Run) -> None:
         if params["app"] not in standards.KNOWN_APPS:
             entry.update(repo=params["repo"], branch=params["branch"])
         dep.apps = [*apps, entry]
+    elif op == "app_install" and params["site"] != dep.site_name:  # an added site keeps its app list (Phase 21)
+        dep.extra_sites = [{**s, "apps": [*s.get("apps", []), params["app"]]}
+                           if s["site_name"] == params["site"] and params["app"] not in s.get("apps", []) else s
+                           for s in dep.extra_sites or []]
+    elif op == "app_remove" and params["site"] != dep.site_name:
+        dep.extra_sites = [{**s, "apps": [a for a in s.get("apps", []) if a != params["app"]]}
+                           if s["site_name"] == params["site"] else s for s in dep.extra_sites or []]
+    elif op == "site_delete":
+        from app.models import FrappeSite  # noqa: PLC0415
+
+        dep.extra_sites = [s for s in dep.extra_sites or [] if s["site_name"] != params["site"]]
+        for row in db.scalars(select(FrappeSite).where(FrappeSite.deployment_id == dep.id, FrappeSite.site_name == params["site"])):
+            db.delete(row)
     elif op == "app_remove" and params["site"] == dep.site_name:
         dep.apps = [a for a in apps if a["name"] != params["app"]]
     elif op == "site_add":

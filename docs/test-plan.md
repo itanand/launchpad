@@ -777,3 +777,44 @@ Manual (the phase "Done when", needs a throwaway VM and a test repo):
 5. Expect all of it on the **Shield** overview and in the client's security report (customer PDF without IPs).
 
 Record: _not run yet_
+
+## Phase 21 — Client portal: self-service site launch
+
+Automated (`backend/tests/test_phase21_portal.py`):
+- [x] Client users reach only `/api/portal/` (and their own account): clients, deployments, runs, policies, users,
+      incidents and the staff retry endpoint are 403; staff can't use the portal API
+- [x] Tenant isolation: another client's admin gets 404 for every request, site and policy, and an empty dashboard
+- [x] Launch policy: apps must be on the bench, a domain or custom domains required, wildcard DNS checked, every save a
+      new revision and approval; production needs an admin; unfinished installs refused
+- [x] Launch: plan -> change approved by the policy (approver, approval time, revision recorded on the run) -> site
+      recorded; the set-password key reaches Ansible but no stored result, log or request; audit trail
+- [x] Refusals: app outside the policy, bad names, other parent domains, taken names, quota; custom domain DNS
+      instructions; viewers can't act
+- [x] A failed launch rolls back, tells the client the team was notified, raises a critical incident; an engineer's
+      retry succeeds, closes the old request and resolves the incident; a DNS problem is the client's to fix (no
+      incident)
+- [x] Delete (typed confirmation, launched sites only), add an app (launched sites, allowed apps), back up now;
+      disabled in the policy -> refused; a disabled approver stops launches
+- [x] Production waits for the maintenance window
+- [x] Uptime checks, probe usage (users, storage) ingested, dashboard data
+- [x] Day-2 role: drop-site with the folder kept and moved back on rollback, first-user task, every task that sees a
+      secret has `no_log`; the first-user script makes Frappe use Launchpad's key
+
+Manual (the phase "Done when", needs a throwaway Tier 1 VM and a test domain with a wildcard record):
+1. Install Tier 1 on the VM (staging). Add `*.sites.<test domain>` -> the VM's IP.
+2. On the deployment, approve a launch policy: parent domain `sites.<test domain>`, apps erpnext, 3 sites, custom
+   domains on. On the client page add a portal admin. Set SMTP in Settings (alert notifications).
+3. Sign in as the portal admin in a private window: password change, 2FA. Expect only **Your websites** and **People**;
+   `/clients` and a deployment URL bounce back to `/portal`.
+4. Launch `hr` with ERPNext. Expect the progress bar, ready within 10 minutes, the email with a working set-password
+   link, the setup wizard on first sign-in. Time it.
+5. Launch a custom domain (A record to the VM first). Expect SSL on both.
+6. Try a fourth site (quota), an app outside the policy, and a name already taken: clear refusals.
+7. Break a launch on purpose (e.g. stop MariaDB just after the plan): expect "Our team has been notified", an incident,
+   and a rolled-back site. Start MariaDB, **Retry** on the deployment card: success, incident resolved.
+8. Add HRMS to `hr`, back it up now, delete it (typed confirmation). Expect the folder in `lp-deleted-sites`.
+9. Sign in as another client's portal admin: none of the above is visible.
+10. A day later: uptime, SSL days, last backup and user counts on the dashboard (users need the 1.3.0 probe: rerun the
+    monitoring plan).
+
+Record: _not run yet_

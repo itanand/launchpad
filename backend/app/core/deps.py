@@ -54,13 +54,24 @@ _SETUP_PATHS = ("/api/auth/me", "/api/auth/logout", "/api/auth/password", "/api/
                 "/api/auth/sign-ins")
 
 
+def two_factor_required(user: User) -> bool:
+    """Admins (REQUIRE_ADMIN_2FA) and client admins (REQUIRE_CLIENT_ADMIN_2FA, Phase 21) must use two-factor sign-in."""
+    s = get_settings()
+    return (user.role == UserRole.admin and s.require_admin_2fa) or (
+        user.role == UserRole.client_admin and s.require_client_admin_2fa)
+
+
 def pending_setup(user: User) -> str | None:
     """What the user must do before using Launchpad: 'password', '2fa' or nothing."""
     if user.must_change_password:
         return "password"
-    if user.role == UserRole.admin and get_settings().require_admin_2fa and not user.totp_enabled:
+    if two_factor_required(user) and not user.totp_enabled:
         return "2fa"
     return None
+
+
+# Phase 21: the only API paths a client user (client_admin / client_viewer) may call, besides _SETUP_PATHS.
+_PORTAL_PATHS = ("/api/portal/",)
 
 
 def get_current_user(
@@ -78,6 +89,13 @@ def get_current_user(
         detail = ("Change your password before continuing" if step == "password"
                   else "Set up two-factor sign-in before continuing (required for admins)")
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=detail, headers={"X-Account-Setup": step})
+    if user.is_client_user:
+        # Client users live in the portal only: every other API (servers, runs, keys, logs, other clients) is closed
+        # to them here, in one place, whatever the router does. Their data scope is their own client.
+        if user.client_id is None or not request.url.path.startswith((*_PORTAL_PATHS, *_SETUP_PATHS)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Not available in the client portal")
+        scope.set_scope(db, [user.client_id])
+        return user
     if user.role != UserRole.admin:
         scope.set_scope(db, scope.assigned_client_ids(db, user.id))
     return user

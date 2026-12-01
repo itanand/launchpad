@@ -15,6 +15,7 @@ os.environ["FIRST_ADMIN_EMAIL"] = ""
 os.environ["FIRST_ADMIN_PASSWORD"] = ""
 # Most tests sign admins in without 2FA; the Phase 17 tests turn the requirement on explicitly.
 os.environ["REQUIRE_ADMIN_2FA"] = "false"
+os.environ["REQUIRE_CLIENT_ADMIN_2FA"] = "false"
 # Phase 20: GeoIP files in a throwaway folder (tests write their own), never downloaded.
 os.environ["GEOIP_DIR"] = str(Path(_tmpdir, "geoip"))
 os.environ["GEOIP_DOWNLOAD"] = "false"

@@ -20,6 +20,8 @@ from app.api import (
     projects,
     inventory,
     optimization,
+    portal,
+    portal_admin,
     pricing,
     reports,
     runs,
@@ -73,4 +75,6 @@ api.include_router(migrations.router)
 api.include_router(day2.router)
 api.include_router(shield.router)
 api.include_router(shield.apps_router)
+api.include_router(portal.router)
+api.include_router(portal_admin.router)
 app.include_router(api)

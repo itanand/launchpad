@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # Phase 17: access and accounts.
     # Admins must turn on two-factor sign-in (TOTP) before they can use Launchpad. Engineers may turn it on.
     require_admin_2fa: bool = True
+    # Phase 21: client admins (the client portal) must also turn it on.
+    require_client_admin_2fa: bool = True
     # Wrong 2FA codes allowed before the account's 2FA step locks for mfa_lockout_minutes.
     mfa_max_attempts: int = 5
     mfa_lockout_minutes: int = 15

@@ -9,6 +9,7 @@ import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
 import { Day2Card } from "@/components/Day2";
 import { ExistingSetupView, StageAssign } from "@/components/ExistingSetup";
 import { InstallCard } from "@/components/InstallCard";
+import { LaunchPolicyCard } from "@/components/LaunchPolicy";
 import { PreflightCard } from "@/components/PreflightCard";
 import { SecurityCard } from "@/components/Security";
 import { TierDiagram } from "@/components/TierDiagram";
@@ -136,6 +137,7 @@ function Detail({ id }: { id: string }) {
           </ul>
         </Card>
         <Day2Card dep={dep} />
+        <LaunchPolicyCard dep={dep} />
         </div>
 
         <div className="space-y-6">

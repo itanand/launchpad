@@ -30,9 +30,18 @@ class User(UUIDPk, Timestamps, Base):
     mfa_failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     mfa_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Phase 21: the one client a client_admin / client_viewer belongs to (None for 8848 Digital staff).
+    client_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE", use_alter=True),
+                                                        index=True)
+    invited_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
     @property
     def is_admin(self) -> bool:
         return self.role == UserRole.admin
+
+    @property
+    def is_client_user(self) -> bool:
+        return self.role in (UserRole.client_admin, UserRole.client_viewer)
 
     @property
     def totp_enabled(self) -> bool:

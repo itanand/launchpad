@@ -376,3 +376,17 @@ def geoip_refresh() -> dict:
     from app.services import geoip  # noqa: PLC0415
 
     return geoip.refresh()
+
+
+# --------------------------------------------------------------------------- client portal (Phase 21)
+
+
+@celery_app.task(name="launchpad.site_uptime")
+def site_uptime() -> int:
+    """Every 5 minutes: Launchpad's own HTTPS check of every site it installed (client dashboard uptime)."""
+    from app.services import portal  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        n = portal.check_uptime(db)
+        db.commit()
+        return n

@@ -119,7 +119,7 @@ resuming from the failed step.
 
 ## Phase plan
 
-### Status (updated 2026-11-27)
+### Status (updated 2026-12-01)
 
 | Phase | Built | Live on launchpad.8848digital.com | Real-server "Done when" |
 |---|---|---|---|
@@ -139,7 +139,7 @@ resuming from the failed step.
 | 18 App hosting | done | yes, 2026-11-23 | to do |
 | 19 Security | done (npm and GitHub advisories, Frappe patches via Phase 16: still to do) | yes, 2026-11-23 | to do |
 | 20 Shield: security centre, exposure scans, DevSecOps | done 2026-11-27 (D30, D32; PR checks without previews: not yet) | no | to do: exposed test VM, planted-secret repo |
-| 21 Client portal: self-service site launch | planned 2026-12-01 (D33, open points to confirm) | no | to do |
+| 21 Client portal: self-service site launch | done 2026-12-01 (D33) | yes, 2026-12-01 | to do: test VM, wildcard DNS, SMTP |
 | 22 Kubernetes tier | planned 2026-12-01 (D34, open points to confirm) | no | to do |
 
 Phases 15 and 16 are on branch `feat/phase-14-16` (from `vercel-clone`), not merged yet.
@@ -642,46 +642,56 @@ they clear after the fix; and all of it shows in the Shield overview and the cli
 Goal: once 8848 Digital has set up a client's servers, the client's own admin can launch a new Frappe
 website from Launchpad in a few clicks, without an engineer, and sees a small dashboard of their sites.
 Builds on Phase 16's "add a site to an existing bench" flow (`day2` role, `site_add`); nothing runs on
-servers that isn't a tested role. Design in docs/decisions.md D33 (open points marked there).
+servers that isn't a tested role. Design in docs/decisions.md D33.
 
 ### 21A — Client admin role and portal
-- [ ] New role `client_admin`, tied to exactly one client. An admin (or the client's assigned engineer)
+- [x] New role `client_admin`, tied to exactly one client. An admin (or the client's assigned engineer)
       invites them; 2FA required; Google SSO optional (Phase 17).
-- [ ] Separate portal at `/portal`: no servers, IPs, keys, inventories, runs, raw logs or other clients.
+- [x] Separate portal at `/portal`: no servers, IPs, keys, inventories, runs, raw logs or other clients.
       Every API route checks the client scope server-side; tenant-isolation tests for every portal endpoint.
-- [ ] Client admins can invite read-only `client_viewer` users for their own client.
+- [x] Client admins can invite read-only `client_viewer` users for their own client.
 
 ### 21B — Launch-ready benches (set up by 8848 Digital)
-- [ ] An admin marks a verified bench as **launch-ready** for a client, with a **launch policy**: allowed
+- [x] An admin marks a verified bench as **launch-ready** for a client, with a **launch policy**: allowed
       apps (from the bench's installed apps), maximum number of sites, required disk headroom, allowed
-      domains (a wildcard subdomain and/or custom domains), default backup schedule.
-- [ ] The admin's approval of the launch policy is recorded like any approval (user and timestamp). Launches
-      that fit the policy run under it; anything outside it goes to an engineer for normal approval.
-- [ ] Production benches: only an admin can set or change their launch policy.
-- [ ] Wildcard DNS record and wildcard certificate per launch-ready bench (Ansible role, set up by an engineer).
+      domains (a wildcard subdomain and/or custom domains). Engineers approve it on non-production benches.
+- [x] The approval of the launch policy is recorded like any approval (user, timestamp, revision). Requests
+      that fit the policy run under it; anything outside it is refused with a clear message (an engineer can
+      still make the change through the normal day-2 flow).
+- [ ] Scheduled S3 backups of added sites: the backups role covers each bench's main site only (true since Phase
+      16). Added sites have "Back up now" and their local backups until the role covers every site.
+- [x] Production benches: only an admin can set or change their launch policy.
+- [x] Wildcard DNS record per launch-ready bench (checked when the policy is saved); each site gets its own Let's
+      Encrypt certificate instead of a wildcard one (no DNS provider credentials needed, D33).
 
 ### 21C — "Launch website" (client admin)
-- [ ] Three-step form: site address (subdomain from a dropdown, or a custom domain), apps (checkboxes
-      limited to the policy), first user (name and email). Optional: company, country, currency and
-      timezone to pre-fill the Frappe setup wizard.
-- [ ] Checks before anything runs, with plain-language errors: name free, quota left, enough disk, custom
+- [x] Three-step form: site address (subdomain from a dropdown, or a custom domain), apps (checkboxes
+      limited to the policy), first user (name and email). Optional: time zone and country (set on the site);
+      company and currency are asked by Frappe's own setup wizard at first sign-in.
+- [x] Checks before anything runs, with plain-language errors: name free, quota left, enough disk, custom
       domain's DNS points to the bench (CNAME/A check, with copy-paste instructions).
-- [ ] Runs the Phase 16 site-add flow: validate -> plan -> approval (the launch policy) -> execute -> verify ->
+- [x] Runs the Phase 16 site-add flow: validate -> plan -> approval (the launch policy) -> execute -> verify ->
       SSL. Engineers see the usual masked logs; the client sees a simple progress bar (Preparing, Creating
       database, Installing apps, Securing with SSL, Ready).
-- [ ] The first user gets a set-password email from the new site; no password is shown in Launchpad.
-- [ ] On failure the client sees "Our team has been notified"; an incident is raised for the assigned
-      engineer with the failed step, who fixes and resumes it (Phase 5).
-- [ ] Every launch audited (`portal.site_launch_requested`, `_started`, `_completed`, `_failed`).
+- [x] The first user gets a set-password email (sent by Launchpad, with the new site's own reset link); no
+      password is shown in Launchpad.
+- [x] On failure the client sees "Our team has been notified"; an incident is raised (rule `portal_request`), and
+      an engineer opens the failed run, fixes the cause and retries the request (or closes it).
+- [x] Every request audited (`portal.request_created`, `_started`, `_completed`, `_failed`, `_refused`, `_retried`).
 
 ### 21D — Client dashboard
-- [ ] Sites list: status (up/down), URL, apps and versions, SSL expiry, last successful backup, disk used,
-      active users, 30-day uptime. Data from Phase 10 monitoring.
-- [ ] Quotas: sites used vs allowed, storage used.
-- [ ] Self-service actions, each audited: open site, backup now, download the latest backup (time-limited
-      link), request an app (goes to an engineer).
-- [ ] Monthly and security reports (Phases 12 and 20, customer copies) downloadable from the portal.
-- [ ] Not in the portal: delete site, restore, updates. The client requests them from the team (D33).
+- [x] Sites list: status (up/down), URL, apps and versions, SSL expiry, last successful backup, disk used,
+      active users, 30-day uptime. Uptime from Launchpad's own 5-minute check; the rest from Phase 10 monitoring
+      (users and storage need the Frappe probe 1.3.0).
+- [x] Quotas: sites used vs allowed, storage used.
+- [x] Self-service actions, each audited: open site, back up now, add an app (launched sites), download backups
+      (the site's own Backups page with Frappe's signed links, so backups never pass through Launchpad).
+- [x] Monthly and security reports (Phases 12 and 20, customer copies) downloadable from the portal.
+- [x] Deleting launched sites and adding apps to them are in the portal (decided 2026-12-01); restores, updates and
+      changes to the main site stay with the team (D33).
+
+(Built 2026-12-01 and unit-tested with fake Ansible runs, see docs/decisions.md D33. Not yet run against a real VM: the
+"Done when" below is still to do. See docs/test-plan.md.)
 
 **Done when:** on a test Tier 1 bench marked launch-ready, a client admin who can't see any server details
 launches two sites (one subdomain, one custom domain) with SSL in under 10 minutes each without an engineer;

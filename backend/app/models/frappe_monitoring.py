@@ -43,6 +43,8 @@ class FrappeSite(UUIDPk, Timestamps, Base):
     errors: Mapped[list] = mapped_column(JSON, default=list)        # probe errors for this site
     backup_info: Mapped[dict] = mapped_column(JSON, default=dict)   # {local_bytes, local_count, offsite, checker, last_run}
     last_restore_test: Mapped[dict] = mapped_column(JSON, default=dict)  # {run_id, at, ok, backup, detail}
+    # Phase 21 (probe 1.3.0): {users, active_users_30d, db_bytes, files_bytes}
+    usage: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
 
 
 class FrappeSample(Base):

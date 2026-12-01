@@ -58,6 +58,7 @@ class SiteReport(BaseModel):
     scheduled_job_failures: dict = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list, max_length=20)
     backups: dict = Field(default_factory=dict)
+    usage: dict = Field(default_factory=dict)  # probe 1.3.0 (Phase 21)
 
 
 class ProbeReport(BaseModel):
@@ -181,6 +182,9 @@ def ingest(db: Session, agent: MonitoringAgent, raw: dict) -> dict:
             errors_hour += site.error_log.get("last_hour", 0)
         if s.scheduled_job_failures:
             site.scheduled_job_failures = _job_failures(s.scheduled_job_failures)
+        if s.usage:
+            site.usage = {k: _int(s.usage.get(k)) for k in ("users", "active_users_30d", "db_bytes", "files_bytes")
+                          if s.usage.get(k) is not None}
         if s.backups:
             from app.services import backups  # noqa: PLC0415 (backups imports this module)
 

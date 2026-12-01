@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, Select, Spinner, formatDate } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
 import { ApiError, clientsApi, usersApi } from "@/lib/api";
-import type { Client, User, UserRole } from "@/lib/types";
+import { isClientRole, type Client, type User, type UserRole } from "@/lib/types";
 
 const MIN_PASSWORD = 12;
 
@@ -231,12 +231,23 @@ function UserRow({ user, isMe, clients, onChanged }: { user: User; isMe: boolean
           className="w-auto"
           aria-label={`Role for ${user.email}`}
         >
-          <option value="engineer">Engineer</option>
-          <option value="admin">Admin</option>
+          {isClientRole(user.role) ? (
+            <>
+              <option value="client_admin">Portal admin</option>
+              <option value="client_viewer">Portal viewer</option>
+            </>
+          ) : (
+            <>
+              <option value="engineer">Engineer</option>
+              <option value="admin">Admin</option>
+            </>
+          )}
         </Select>
-        <Button variant="secondary" size="sm" disabled={busy} onClick={() => setAccess(!access)} title="Which clients this user can see">
-          <Building2 className="size-4" /> Clients
-        </Button>
+        {!isClientRole(user.role) && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setAccess(!access)} title="Which clients this user can see">
+            <Building2 className="size-4" /> Clients
+          </Button>
+        )}
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => { setResetting(!resetting); setDone(null); }}>
           <KeyRound className="size-4" /> Reset password
         </Button>

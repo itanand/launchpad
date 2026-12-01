@@ -1044,7 +1044,51 @@ Builds on D30 (decided with the user). As built:
 Requested by the user: after 8848 Digital sets up a client's servers, a "Client admin" should be able to create
 websites from Launchpad itself and see a small dashboard; site launch should be as easy as possible.
 
-Proposed by Claude, **to confirm with the user**:
+Decided with the user (2026-12-01):
+- **Approval: launch policy.** An engineer's (admin's, on production) saved launch policy is the recorded approval for
+  requests that fit it. This refines "never execute without an explicit recorded approval": the approval is recorded on
+  the policy and referenced by every run it covers.
+- **Domains: per bench.** The parent domain(s) for subdomains are set in each bench's policy (the client's own or one
+  of ours), plus custom domains when the policy allows them.
+- **Client admins may also add apps and delete sites** (both switchable per policy), besides launching, backups and the
+  dashboard. (The user ticked "Nothing more" too; read as "nothing beyond these two".)
+
+As built (2026-12-01):
+- **Roles:** `client_admin` and `client_viewer`, with `users.client_id`. `get_current_user` lets client users reach only
+  `/api/portal/...` and the account setup paths, and sets their data scope to their client: the existing scope filter
+  (D31) then hides everything else. Client admins must use 2FA (`REQUIRE_CLIENT_ADMIN_2FA`, default on). Staff add
+  portal accounts on the client page (engineers for their assigned clients); client admins add viewers only.
+- **Policy (`launch_policies`, one per bench):** label, allowed apps (must be on the bench), most added sites, free disk
+  to keep, parent domains (wildcard DNS checked on save), custom domains, add apps, delete sites, run any time
+  (production, admin). Saving bumps the revision and records approver and time. If the approver is later disabled, or
+  isn't an admin on a production bench, the policy stops counting until approved again.
+- **Requests (`portal_requests`):** launch, add app, delete, back up now. Each is a Phase 16 day-2 plan; when the plan
+  comes back clean, `portal.after_run` checks the policy again (apps, disk, approver) and approves the change with
+  `day2.approve` as the policy's approver (production rules and maintenance windows apply as usual; backups don't wait
+  for the window). The run records `approved_by` = approver, `approved_at` = the policy's approval time and
+  `params.approval` = {via: launch_policy, policy, revision}. Added and deleted sites go to `deployments.extra_sites`.
+- **Not in the portal:** the bench's main site can't be deleted or get apps from the portal (backups yes); restores and
+  updates stay with the team.
+- **First user:** created by `lp_portal_user.py` (day-2 role) as System Manager, without Frappe's welcome email; time zone
+  and country set if given. Launchpad generates the set-password key, passes it to the script (no_log) and emails the
+  link `https://<site>/update-password?key=...` itself (alert SMTP settings). The key is never stored or logged. Frappe's
+  setup wizard (company, currency) runs at their first sign-in.
+- **Wildcard certificate: not used.** Each site gets its own Let's Encrypt certificate (HTTP-01, as in Phase 16), so
+  no DNS provider credentials are needed; the wildcard DNS record is enough.
+- **Delete:** backup first, then `bench drop-site --no-backup --archived-sites-path <bench>/../lp-deleted-sites/<run>`;
+  the folder (with the backup) stays on the server; on failure it's moved back and the database restored.
+- **Dashboard data:** Launchpad checks `/api/method/ping` on every installed site every 5 minutes (`site_uptime`, 90
+  days kept); SSL days from the daily certificate check; last backup from backup intelligence; users, active users and
+  storage from the Frappe probe 1.3.0 (`frappe_sites.usage`; older probes show "–" until the monitoring plan runs again).
+  Backup download is the site's own Backups page (signed links from Frappe), so backups never pass through Launchpad.
+- **Failures:** the client gets plain language only; a DNS problem is theirs to fix (refused, no incident); anything
+  else is failed and raises a critical incident (rule `portal_request`) until an engineer retries it successfully or
+  closes it.
+- **Audit:** `portal.policy_saved`, `portal.policy_disabled`, `portal.request_created`, `portal.request_started`,
+  `portal.request_completed`, `portal.request_failed`, `portal.request_refused`, `portal.request_retried`,
+  `portal.request_closed`, `portal.user_invited`, `portal.user_updated`; report downloads as `report.downloaded`.
+
+Proposed by Claude before building (kept for the record):
 - **Standing approval (rule change).** "Never execute against servers without an explicit recorded approval"
   stays, but an admin's recorded approval of a bench's **launch policy** (allowed apps, site quota, domains, disk
   headroom) counts as the approval for site launches that fit it. Each launch records the policy approval it ran

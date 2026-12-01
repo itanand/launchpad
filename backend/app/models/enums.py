@@ -4,6 +4,9 @@ import enum
 class UserRole(str, enum.Enum):
     admin = "admin"
     engineer = "engineer"
+    # Phase 21: a client's own people, tied to one client (User.client_id). They use the portal (/api/portal) only.
+    client_admin = "client_admin"
+    client_viewer = "client_viewer"
 
 
 class Environment(str, enum.Enum):

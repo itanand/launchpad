@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from app.core import scope
 from app.core.config import get_settings
-from app.core.deps import CurrentUser, DbSession, OptionalUser, pending_setup
+from app.core.deps import CurrentUser, DbSession, OptionalUser, pending_setup, two_factor_required
 from app.core.security import (
     create_purpose_token,
     decode_purpose_token,
@@ -194,8 +194,14 @@ def logout(user: OptionalUser, request: Request, response: Response, db: DbSessi
 def me(user: CurrentUser, request: Request, db: DbSession):
     out = MeOut.model_validate(user)
     out.setup_required = pending_setup(user)
-    out.two_factor_required = user.role == UserRole.admin and get_settings().require_admin_2fa
-    out.client_ids = None if user.role == UserRole.admin else scope.assigned_client_ids(db, user.id)
+    out.two_factor_required = two_factor_required(user)
+    out.client_ids = (None if user.role == UserRole.admin else [user.client_id] if user.is_client_user
+                      else scope.assigned_client_ids(db, user.id))
+    if user.client_id:
+        from app.models import Client  # noqa: PLC0415
+
+        c = db.get(Client, user.client_id, execution_options={"skip_client_scope": True})
+        out.client_name = c.name if c else None
     sess = getattr(request.state, "session", None)
     out.session_ip = sess.ip_address if sess is not None else sessions.client_ip(request)
     geo = sess.geo if sess is not None else geoip.lookup(out.session_ip)
@@ -294,8 +300,8 @@ def totp_enable(body: TotpCode, user: CurrentUser, request: Request, db: DbSessi
 def totp_disable(body: TotpDisable, user: CurrentUser, request: Request, db: DbSession):
     if not user.totp_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Two-factor sign-in is off")
-    if user.role == UserRole.admin and get_settings().require_admin_2fa:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Admins must keep two-factor sign-in on")
+    if two_factor_required(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Your account must keep two-factor sign-in on")
     if not verify_password(body.password, user.hashed_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Your password isn't right")
     if not check_second_factor(db, user, body.code, request):

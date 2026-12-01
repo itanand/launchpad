@@ -52,6 +52,8 @@ def _criteria(ids: tuple) -> list:
             m.Secret, m.Incident,
             # Shield (Phase 20)
             m.ScanTarget, m.ExposureScan, m.ScanSchedule, m.CodeCheck, m.FindingSuppression, m.ShieldScore,
+            # Client portal (Phase 21)
+            m.LaunchPolicy, m.PortalRequest,
         )),
         # Client-specific settings; the global defaults (client_id NULL) stay visible.
         *((model, or_(model.client_id.is_(None), model.client_id.in_(ids))) for model in (
@@ -59,7 +61,7 @@ def _criteria(ids: tuple) -> list:
         )),
         # Through the deployment.
         *((model, model.deployment_id.in_(deployments)) for model in (
-            m.Server, m.Run, m.FrappeBench, m.FrappeSite, m.SiteCertificate,
+            m.Server, m.Run, m.FrappeBench, m.FrappeSite, m.SiteCertificate, m.SiteUptime,
         )),
         # Through the server.
         *((model, model.server_id.in_(servers)) for model in (

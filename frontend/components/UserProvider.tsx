@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 import { ApiError, auth } from "@/lib/api";
-import type { Me } from "@/lib/types";
+import { isClientRole, type Me } from "@/lib/types";
 
 const UserContext = createContext<{ user: Me; reload: () => Promise<void> } | null>(null);
 
@@ -23,6 +23,7 @@ export function useReloadUser(): () => Promise<void> {
 
 // Where users finish account setup (forced password change, admin 2FA).
 export const ACCOUNT_PATH = "/account";
+export const PORTAL_PATH = "/portal";
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -51,12 +52,18 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }, [load]);
 
   // Until the password is changed (and admins have 2FA), only the Account page is usable.
+  // Phase 21: client accounts live in the portal (/portal, /account); staff never use the portal pages.
+  const client = user ? isClientRole(user.role) : false;
+  const misplaced = user && !user.setup_required && (client
+    ? !(pathname.startsWith(PORTAL_PATH) || pathname === ACCOUNT_PATH)
+    : pathname.startsWith(PORTAL_PATH));
   useEffect(() => {
     if (user?.setup_required && pathname !== ACCOUNT_PATH) router.replace(ACCOUNT_PATH);
-  }, [user, pathname, router]);
+    else if (misplaced) router.replace(client ? PORTAL_PATH : "/dashboard");
+  }, [user, pathname, router, misplaced, client]);
 
   if (error) return <p className="p-8 text-red-700">{error}</p>;
   if (!user) return <p className="p-8 text-slate-500">Loading…</p>;
-  if (user.setup_required && pathname !== ACCOUNT_PATH) return <p className="p-8 text-slate-500">Loading…</p>;
+  if ((user.setup_required && pathname !== ACCOUNT_PATH) || misplaced) return <p className="p-8 text-slate-500">Loading…</p>;
   return <UserContext.Provider value={{ user, reload: load }}>{children}</UserContext.Provider>;
 }

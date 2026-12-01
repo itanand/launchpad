@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightLeft, Bell, Building2, CalendarRange, ChevronRight, Cloud, Globe, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, Users, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, ShieldHalf, X } from "lucide-react";
+import { AppWindow, ArrowRightLeft, Bell, Building2, CalendarRange, ChevronRight, Cloud, Globe, Siren, Calculator, Eye, DollarSign, FileText, HeartPulse, Settings, TrendingDown, LayoutDashboard, Users, LogOut, Menu, PlayCircle, Plus, Rocket, ShieldCheck, ShieldHalf, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import { SignInBadge } from "@/components/Shield";
 import { cx } from "@/components/ui";
 import { useUser } from "@/components/UserProvider";
 import { auth } from "@/lib/api";
+import { isClientRole } from "@/lib/types";
 
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }> };
 
@@ -47,7 +48,15 @@ const GROUPS: { label: string | null; items: NavItem[]; admin?: boolean }[] = [
     { href: "/audit", label: "Audit log", icon: ShieldCheck },
   ] },
 ];
-const ALL = GROUPS.flatMap((g) => g.items.map((i) => ({ ...i, group: g.label })));
+// Phase 21: what a client's own users see (the client portal).
+const CLIENT_GROUPS: typeof GROUPS = [
+  { label: null, items: [
+    { href: "/portal", label: "Your websites", icon: AppWindow },
+    { href: "/portal/users", label: "People", icon: Users },
+  ] },
+];
+const ALL = [...GROUPS, ...CLIENT_GROUPS].flatMap((g) => g.items.map((i) => ({ ...i, group: g.label })));
+const ROLE_LABEL: Record<string, string> = { client_admin: "Portal admin", client_viewer: "Viewer" };
 
 function initials(name: string) {
   return name
@@ -64,7 +73,7 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 function Breadcrumb({ pathname }: { pathname: string }) {
   const item = [...ALL].sort((a, b) => b.href.length - a.href.length).find((i) => isActive(pathname, i.href));
   const rest = item ? pathname.slice(item.href.length).split("/").filter(Boolean) : [];
-  const tail = rest[0] === "new" ? "New" : rest.length ? "Details" : null;
+  const tail = rest[0] === "new" ? "New" : rest[0] === "launch" ? "Launch a website" : rest.length ? "Details" : null;
   return (
     <nav className="flex min-w-0 items-center gap-1.5 text-sm" aria-label="Breadcrumb">
       {item?.group && <span className="hidden text-slate-400 sm:inline">{item.group}</span>}
@@ -83,6 +92,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const client = isClientRole(user.role);
+  const home = client ? "/portal" : "/dashboard";
+  const groups = client ? CLIENT_GROUPS : GROUPS.filter((g) => !g.admin || user.role === "admin");
 
   async function logout() {
     await auth.logout().catch(() => undefined);
@@ -93,26 +105,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const sidebar = (
     <div className="flex h-full flex-col border-r border-white/[0.06] bg-slate-950 text-slate-400">
       <div className="flex h-14 items-center px-4">
-        <Link href="/dashboard" onClick={() => setOpen(false)}>
+        <Link href={home} onClick={() => setOpen(false)}>
           <Logo dark />
         </Link>
       </div>
-      <div className="px-3 pb-2">
-        <Link
-          href="/deployments/new"
-          onClick={() => setOpen(false)}
-          className="flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3 text-sm font-medium text-slate-950 transition hover:bg-slate-200"
-        >
-          <Plus className="size-4" /> New deployment
-        </Link>
-      </div>
+      {client && user.client_name && <div className="truncate px-5 pb-2 text-xs text-slate-500">{user.client_name}</div>}
+      {(!client || user.role === "client_admin") && (
+        <div className="px-3 pb-2">
+          <Link
+            href={client ? "/portal/launch" : "/deployments/new"}
+            onClick={() => setOpen(false)}
+            className="flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3 text-sm font-medium text-slate-950 transition hover:bg-slate-200"
+          >
+            <Plus className="size-4" /> {client ? "Launch a website" : "New deployment"}
+          </Link>
+        </div>
+      )}
       <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-2">
-        {GROUPS.filter((g) => !g.admin || user.role === "admin").map((g) => (
+        {groups.map((g) => (
           <div key={g.label ?? "main"}>
             {g.label && <div className="mb-1.5 px-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-600">{g.label}</div>}
             <div className="space-y-px">
               {g.items.map(({ href, label, icon: Icon }) => {
-                const active = isActive(pathname, href);
+                const active = href === "/portal" ? pathname === href || pathname.startsWith("/portal/requests") : isActive(pathname, href);
                 return (
                   <Link
                     key={href}
@@ -140,7 +155,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <Link href="/account" onClick={() => setOpen(false)} className="min-w-0 flex-1 rounded hover:text-white" title="Your account: password, two-factor sign-in, sessions">
             <div className="truncate text-[13px] font-medium text-white">{user.full_name}</div>
-            <div className="truncate text-xs text-slate-500 capitalize">{user.role}{user.totp_enabled ? " · 2FA on" : ""}</div>
+            <div className="truncate text-xs text-slate-500 capitalize">{ROLE_LABEL[user.role] ?? user.role}{user.totp_enabled ? " · 2FA on" : ""}</div>
           </Link>
           <button onClick={logout} title="Sign out" className="rounded-md p-1.5 text-slate-500 hover:bg-white/10 hover:text-white">
             <LogOut className="size-4" />
@@ -173,9 +188,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Breadcrumb pathname={pathname} />
           <div className="ml-auto flex items-center gap-2">
             <SignInBadge />
-            <Link href="/incidents" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Incidents">
-              <Bell className="size-4" />
-            </Link>
+            {!client && (
+              <Link href="/incidents" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Incidents">
+                <Bell className="size-4" />
+              </Link>
+            )}
           </div>
         </header>
         <main className="mx-auto max-w-[1200px] px-4 py-8 sm:px-8 lg:py-10">{children}</main>

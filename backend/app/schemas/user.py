@@ -23,6 +23,7 @@ class UserOut(BaseModel):
     created_at: datetime
     must_change_password: bool = False
     totp_enabled: bool = False
+    client_id: uuid.UUID | None = None  # Phase 21: client portal users belong to one client
 
 
 class MeOut(UserOut):
@@ -30,6 +31,8 @@ class MeOut(UserOut):
     setup_required: str | None = None
     two_factor_required: bool = False
     client_ids: list[uuid.UUID] | None = None  # assigned clients (engineers); None = all (admins)
+    # Phase 21: the client of a client portal user.
+    client_name: str | None = None
     session_ip: str | None = None
     # Phase 20A: the corner badge.
     session_place: str | None = None
@@ -109,6 +112,8 @@ class UserCreate(BaseModel):
     full_name: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=12, max_length=256)
     role: UserRole = UserRole.engineer
+    # Phase 21: required for client_admin / client_viewer, not allowed for staff.
+    client_id: uuid.UUID | None = None
 
 
 class UserUpdate(BaseModel):

@@ -6,10 +6,13 @@
 #
 # Vars: lp_day2 {op, site, app, repo, branch, remove_from_bench, site_name, apps, ssl}, lp_sites, lp_site_name,
 #   lp_day2_token, lp_tier, lp_db_host, lp_db_login_scope, lp_ssl_email,
-#   lp_db_root_password*, lp_new_site_admin_password* (site_add).
+#   lp_db_root_password*, lp_new_site_admin_password* (site_add), lp_first_user_key* (site_add from the portal).
+# Phase 21 adds site_delete (backup first, then bench drop-site; the folder is kept in lp-deleted-sites) and backup
+# (the backup step only).
 - name: Note this run's staging directory and the sites it backs up
   ansible.builtin.set_fact:
     lp_day2_staging: "{{ lp_bench_path | dirname }}/lp-day2-{{ lp_day2_token }}"
+    lp_day2_deleted_dir: "{{ lp_bench_path | dirname }}/lp-deleted-sites/{{ lp_day2_token }}"
     lp_day2_backup_sites: "{{ lp_sites if lp_day2.op == 'update' else ([] if lp_day2.op == 'site_add' else [lp_site_name]) }}"
     lp_day2_changed: false
     lp_day2_rollback_ok: true
@@ -114,6 +117,35 @@
       loop: "{{ lp_day2.apps | default([]) }}"
       changed_when: true
 
+    - name: Change - first user of the new site, with a set-password link (client portal)
+      when: lp_day2.op == 'site_add' and (lp_day2.first_user | default({})).email | default('')
+      ansible.builtin.command:
+        argv: ["{{ lp_bench_path }}/env/bin/python", /usr/local/lib/launchpad/lp_portal_user.py]
+        chdir: "{{ lp_bench_path }}/sites"
+        stdin: >-
+          {{ {'site': lp_site_name, 'email': lp_day2.first_user.email, 'first_name': lp_day2.first_user.first_name | default(''),
+              'last_name': lp_day2.first_user.last_name | default(''), 'key': lp_first_user_key,
+              'time_zone': lp_day2.first_user.time_zone | default(''), 'country': lp_day2.first_user.country | default('')} | to_json }}
+      register: lp_day2_first_user
+      changed_when: true
+      no_log: true
+
+    - name: Change - the first user is there
+      when: lp_day2_first_user is not skipped and lp_day2_first_user.stdout_lines is defined
+      ansible.builtin.assert:
+        that: (lp_day2_first_user.stdout_lines | last | default('{}') | from_json).ok | default(false)
+        fail_msg: "The first user wasn't created: {{ (lp_day2_first_user.stdout_lines | last | default('{}') | from_json).error | default('no answer') }}"
+        quiet: true
+
+    - name: Change - delete the site (bench drop-site; its folder is kept in lp-deleted-sites)
+      when: lp_day2.op == 'site_delete'
+      ansible.builtin.command:
+        argv: [bench, drop-site, "{{ lp_site_name }}", --force, --no-backup, --db-root-password, "{{ lp_db_root_password }}",
+               --archived-sites-path, "{{ lp_day2_deleted_dir }}"]
+        chdir: "{{ lp_bench_path }}"
+        removes: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+      no_log: true
+
     - name: Change - minor update on the same branches (bench update)
       when: lp_day2.op == 'update'
       ansible.builtin.command:
@@ -147,15 +179,15 @@
         - [set-maintenance-mode, "off"]
       changed_when: true
 
-    - name: Migrate - nginx for the new site (bench setup nginx)
-      when: lp_day2.op == 'site_add'
+    - name: Migrate - nginx for the new or deleted site (bench setup nginx)
+      when: lp_day2.op in ['site_add', 'site_delete']
       ansible.builtin.command:
         argv: [bench, setup, nginx, --yes]
         chdir: "{{ lp_bench_path }}"
       changed_when: true
 
     - name: Migrate - check and reload nginx
-      when: lp_day2.op == 'site_add'
+      when: lp_day2.op in ['site_add', 'site_delete']
       become_user: root
       ansible.builtin.shell:
         cmd: nginx -t && systemctl reload nginx
@@ -182,7 +214,17 @@
         chdir: "{{ lp_bench_path }}"
       changed_when: true
 
+    - name: Migrate - remove the deleted site's certificate
+      when: lp_day2.op == 'site_delete'
+      become_user: root
+      ansible.builtin.command:
+        argv: [certbot, delete, --cert-name, "{{ lp_site_name }}", --non-interactive]
+      register: lp_day2_cert_delete
+      changed_when: lp_day2_cert_delete.rc == 0
+      failed_when: false
+
     - name: Migrate - restart the bench processes (bench restart)
+      when: lp_day2.op != 'backup'
       ansible.builtin.command:
         argv: [bench, restart]
         chdir: "{{ lp_bench_path }}"
@@ -202,7 +244,15 @@
       delay: 5
       until: lp_day2_sup.stdout_lines | length > 0 and (lp_day2_sup.stdout_lines | reject('search', 'RUNNING') | list | length == 0)
 
+    - name: Check - the deleted site is gone
+      when: lp_day2.op == 'site_delete'
+      ansible.builtin.stat:
+        path: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+      register: lp_day2_deleted
+      failed_when: lp_day2_deleted.stat.exists
+
     - name: Check - apps on the site
+      when: lp_day2.op != 'site_delete'
       ansible.builtin.command:
         argv: [bench, --site, "{{ lp_site_name }}", list-apps, --format, json]
         chdir: "{{ lp_bench_path }}"
@@ -210,6 +260,7 @@
       changed_when: false
 
     - name: Check - the change is in place
+      when: lp_day2.op != 'site_delete'
       ansible.builtin.assert:
         that:
           - lp_day2.op != 'app_install' or lp_day2.app in (lp_day2_apps_after.stdout | from_json)[lp_site_name]
@@ -229,7 +280,7 @@
       retries: 12
       delay: 5
       until: lp_day2_ping.status == 200
-      when: lp_tier | int < 3
+      when: lp_tier | int < 3 and lp_day2.op != 'site_delete'
 
     - name: Check - commits after the change
       ansible.builtin.command:
@@ -245,6 +296,8 @@
           backup: "{{ lp_day2_backup_files | map(attribute='files') | flatten | map(attribute='name') | list }}"
           commits_before: "{{ lp_day2_commits_before }}"
           commits_after: "{{ (lp_day2_commits_after.stdout_lines | last | from_json).commits }}"
+          first_user: "{{ (lp_day2_first_user.stdout_lines | default(['{}']) | last | default('{}') | from_json).user | default('') }}"
+          deleted_to: "{{ (lp_day2_deleted_dir ~ '/' ~ lp_site_name) if lp_day2.op == 'site_delete' else '' }}"
 
   rescue:
     - name: Rollback - note what failed
@@ -277,6 +330,14 @@
             removes: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
           no_log: true
 
+        - name: Rollback - bring the deleted site's folder back
+          when: lp_day2.op == 'site_delete'
+          ansible.builtin.command:
+            argv: [mv, "{{ lp_day2_deleted_dir }}/{{ lp_site_name }}", "{{ lp_bench_path }}/sites/{{ lp_site_name }}"]
+            creates: "{{ lp_bench_path }}/sites/{{ lp_site_name }}/site_config.json"
+            removes: "{{ lp_day2_deleted_dir }}/{{ lp_site_name }}"
+          changed_when: true
+
         - name: Rollback - restore the databases from the backup taken first
           ansible.builtin.command:
             argv: [bench, --site, "{{ item.0 }}", restore, "{{ lp_day2_staging }}/{{ item.0 }}/{{ (item.1.files | selectattr('kind', 'equalto', 'database') | first).name }}",
@@ -288,8 +349,8 @@
           changed_when: true
           no_log: true
 
-        - name: Rollback - nginx without the dropped site
-          when: lp_day2.op == 'site_add'
+        - name: Rollback - nginx as it was (without a created site, with a deleted one back)
+          when: lp_day2.op in ['site_add', 'site_delete']
           ansible.builtin.command:
             argv: [bench, setup, nginx, --yes]
             chdir: "{{ lp_bench_path }}"

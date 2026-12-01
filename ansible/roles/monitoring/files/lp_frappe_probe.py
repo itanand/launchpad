@@ -22,7 +22,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 def _bench_from_python(executable: str) -> str | None:
@@ -143,7 +143,30 @@ def site_info(frappe, now: datetime) -> dict:
         }
     except Exception as exc:  # noqa: BLE001
         out["errors"].append(f"scheduled_jobs: {exc}")
+    try:  # Phase 21: the client dashboard's users and storage (counts and sizes only)
+        month = local_now - timedelta(days=30)
+        system = {"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]}
+        usage = {"users": frappe.db.count("User", system),
+                 "active_users_30d": frappe.db.count("User", {**system, "last_active": [">=", month]})}
+        row = frappe.db.sql("select coalesce(sum(data_length + index_length), 0) from information_schema.tables "
+                            "where table_schema = %s", (frappe.conf.db_name,))
+        usage["db_bytes"] = int(row[0][0] or 0)
+        usage["files_bytes"] = sum(_dir_bytes(frappe.get_site_path(*p)) for p in (("public", "files"), ("private", "files")))
+        out["usage"] = usage
+    except Exception as exc:  # noqa: BLE001
+        out["errors"].append(f"usage: {exc}")
     return out
+
+
+def _dir_bytes(path: str) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
 
 
 def rq_info(conn, now: datetime) -> dict:

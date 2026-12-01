@@ -6,6 +6,7 @@ import { use, useEffect, useState } from "react";
 
 import { EnvBadge, StatusBadge, TierBadge } from "@/components/brand";
 import { IntegrationsForm } from "@/components/IntegrationsForm";
+import { PortalUsersCard } from "@/components/LaunchPolicy";
 import { MaintenanceWindowsCard } from "@/components/MaintenanceWindows";
 import { ProjectsPanel } from "@/components/ProjectsPanel";
 import { SshKeyPanel } from "@/components/SshKeyPanel";
@@ -115,6 +116,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
             {client.notes && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm whitespace-pre-wrap text-slate-600">{client.notes}</p>}
           </Card>
           <MaintenanceWindowsCard client={client} onChange={setClient} />
+          <PortalUsersCard clientId={client.id} />
         </div>
       </div>
 

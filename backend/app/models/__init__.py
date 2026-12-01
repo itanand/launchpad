@@ -11,6 +11,7 @@ from app.models.integration import IntegrationSetting
 from app.models.frappe_monitoring import FrappeBackup, FrappeBench, FrappeSample, FrappeSite, FrappeVersionEvent
 from app.models.migration import SiteMigration
 from app.models.monitoring import MetricRollup, MetricSample, MonitoringAgent, ServerMonthlyUsage
+from app.models.portal import LaunchPolicy, PortalRequest, SiteUptime
 from app.models.pricing import PriceCatalog
 from app.models.project import DEFAULT_STAGES, Project, ProjectStage
 from app.models.enums import (
@@ -31,6 +32,9 @@ from app.models.shield import CodeCheck, ExposureScan, FindingSuppression, ScanS
 from app.models.user import User, UserClientAccess, UserSession
 
 __all__ = [
+    "LaunchPolicy",
+    "PortalRequest",
+    "SiteUptime",
     "HostingAddon",
     "HostingApp",
     "HostingAppState",

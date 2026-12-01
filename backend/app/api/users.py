@@ -12,6 +12,7 @@ from app.services import audit, sessions
 from app.services.audit import AuditAction
 
 router = APIRouter(prefix="/users", tags=["users"])
+CLIENT_ROLES = (UserRole.client_admin, UserRole.client_viewer)
 
 
 @router.get("", response_model=list[UserOut])
@@ -24,11 +25,20 @@ def create_user(body: UserCreate, admin: AdminUser, request: Request, db: DbSess
     email = body.email.lower()
     if db.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="A user with this email already exists")
+    client_role = body.role in CLIENT_ROLES
+    if client_role and body.client_id is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A client portal user needs a client")
+    if not client_role and body.client_id is not None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only client portal users belong to a client")
+    if client_role and db.get(Client, body.client_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unknown client")
     user = User(
         email=email,
         full_name=body.full_name,
         hashed_password=hash_password(body.password),
         role=body.role,
+        client_id=body.client_id if client_role else None,
+        invited_by_id=admin.id,
         # The admin chose this password, so the user replaces it at first sign-in (Phase 17).
         must_change_password=True,
     )
@@ -40,7 +50,7 @@ def create_user(body: UserCreate, admin: AdminUser, request: Request, db: DbSess
         actor=admin,
         target_type="user",
         target_id=str(user.id),
-        details={"email": email, "role": body.role.value},
+        details={"email": email, "role": body.role.value, **({"client_id": str(body.client_id)} if client_role else {})},
         request=request,
     )
     db.commit()
@@ -56,7 +66,11 @@ def update_user(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="User not found")
 
     changes = body.model_dump(exclude_unset=True)
-    demoting_or_disabling = changes.get("role") == UserRole.engineer or changes.get("is_active") is False
+    new_role = changes.get("role")
+    if new_role is not None and (new_role in CLIENT_ROLES) != user.is_client_user:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            detail="Staff and client portal accounts can't be turned into each other. Create a new user")
+    demoting_or_disabling = (new_role is not None and new_role != UserRole.admin) or changes.get("is_active") is False
     if user.role == UserRole.admin and demoting_or_disabling:
         active_admins = db.scalar(
             select(func.count()).select_from(User).where(User.role == UserRole.admin, User.is_active)
@@ -144,6 +158,8 @@ def get_client_access(user_id: uuid.UUID, _: AdminUser, db: DbSession):
 def set_client_access(user_id: uuid.UUID, body: ClientAccessIn, admin: AdminUser, request: Request, db: DbSession):
     """The clients an engineer may see and work on. Admins always see every client."""
     user = _user_or_404(db, user_id)
+    if user.is_client_user:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="A client portal user always sees just their own client")
     wanted = set(body.client_ids)
     known = set(db.scalars(select(Client.id).where(Client.id.in_(wanted)))) if wanted else set()
     unknown = wanted - known

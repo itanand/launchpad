@@ -102,6 +102,10 @@ RULES: list[Rule] = [
          "hosting server). Always critical.", thresholds=False),
     Rule("app_memory", "Hosted app memory", "Hosting", "%", "Memory used by a hosted app, as a share of its limit.", 85, 95,
          max_value=100),
+    # Phase 21: a client's self-service request (launch, app, delete, backup) that failed. Always critical: the client
+    # is waiting. Resolves when an engineer retries it successfully or closes it.
+    Rule("portal_request", "Client portal request failed", "Portal", "",
+         "A site launch, app addition, site deletion or backup a client asked for in the portal failed.", thresholds=False),
 ]
 BY_KEY = {r.key: r for r in RULES}
 
@@ -567,7 +571,13 @@ def findings(db: Session, now: datetime | None = None) -> list[Finding]:
     now = now or utcnow()
     st = Settings(db)
     return (_server_findings(db, st, now) + _frappe_findings(db, st, now) + _security_findings(db, st, now)
-            + _hosting_findings(db, st, now) + _exposure_findings(db, st, now))
+            + _hosting_findings(db, st, now) + _exposure_findings(db, st, now) + _portal_findings(db, st))
+
+
+def _portal_findings(db: Session, st: Settings) -> list[Finding]:
+    from app.services import portal  # noqa: PLC0415
+
+    return [f for f in portal.findings(db) if f.state == "ok" or st.get("portal_request", f.client_id)["enabled"]]
 
 
 def _exposure_findings(db: Session, st: Settings, now: datetime) -> list[Finding]:

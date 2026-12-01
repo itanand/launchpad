@@ -16,6 +16,18 @@ class AuditAction:
     LOGIN_SSO_FAILED = "auth.sso_failed"
     LOGIN_BLOCKED_NETWORK = "auth.blocked_network"
     LOGIN_NEW_LOCATION = "auth.new_location"
+    # Phase 21: client portal
+    PORTAL_POLICY_SAVED = "portal.policy_saved"  # a launch policy approved (or changed: a new approval)
+    PORTAL_POLICY_DISABLED = "portal.policy_disabled"
+    PORTAL_REQUESTED = "portal.request_created"  # site launch, app, delete, backup asked for by a client user
+    PORTAL_REFUSED = "portal.request_refused"
+    PORTAL_STARTED = "portal.request_started"  # the change started under the launch policy's approval
+    PORTAL_COMPLETED = "portal.request_completed"
+    PORTAL_FAILED = "portal.request_failed"
+    PORTAL_RETRIED = "portal.request_retried"
+    PORTAL_CLOSED = "portal.request_closed"
+    PORTAL_USER_INVITED = "portal.user_invited"
+    PORTAL_USER_UPDATED = "portal.user_updated"
     # Phase 20: Shield
     SHIELD_LOOKUP = "shield.lookup"
     SHIELD_SCAN_STARTED = "shield.scan_started"

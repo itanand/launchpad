@@ -31,6 +31,8 @@ celery_app.conf.update(
         # Phase 20: scheduled exposure scans (hourly check for due schedules), GeoIP refresh and Shield scores.
         "shield-hourly": {"task": "launchpad.shield_hourly", "schedule": 3600, "options": {"expires": 3500}},
         "shield-daily": {"task": "launchpad.shield_daily", "schedule": 24 * 3600},
+        # Phase 21: uptime of every Launchpad-installed site, for the client dashboard.
+        "site-uptime-5min": {"task": "launchpad.site_uptime", "schedule": 300, "options": {"expires": 290}},
     },
 )
 
